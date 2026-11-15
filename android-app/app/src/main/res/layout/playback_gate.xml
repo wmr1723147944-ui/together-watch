@@ -4,12 +4,14 @@
     android:visibility="gone" android:background="@drawable/room_screen" android:clickable="true" android:focusable="true">
     <LinearLayout android:layout_width="match_parent" android:layout_height="wrap_content"
         android:gravity="center" android:orientation="vertical" android:padding="16dp">
+        <ImageView android:layout_width="64dp" android:layout_height="48dp" android:layout_marginBottom="10dp"
+            android:importantForAccessibility="no" android:src="@drawable/room_projection" />
         <TextView android:layout_width="wrap_content" android:layout_height="wrap_content" android:letterSpacing="0.16"
-            android:text="SCREENING ROOM" android:textSize="10sp" android:textStyle="bold" android:textColor="#FFBDA6" />
+            android:text="TOGETHER WATCH" android:textSize="10sp" android:textStyle="bold" android:textColor="#D5BAF0" />
         <TextView android:layout_width="wrap_content" android:layout_height="wrap_content" android:layout_marginTop="5dp"
-            android:text="放映准备" android:textSize="23sp" android:textStyle="bold" android:textColor="#F9F2EC" />
+            android:text="准备好就开场" android:textSize="23sp" android:textStyle="bold" android:textColor="#F9F2EC" />
         <TextView android:id="@+id/gateMessage" android:layout_width="wrap_content" android:layout_height="wrap_content"
-            android:gravity="center" android:padding="8dp" android:textColor="#C9BFBA" android:textSize="13sp"/>
+            android:gravity="center" android:padding="8dp" android:textColor="#D2C6D9" android:textSize="13sp"/>
         <Button android:id="@+id/gateRetry" style="@style/RoomGateAction" android:visibility="gone" android:text="重新识别本集"/>
         <LinearLayout android:layout_width="match_parent" android:layout_height="wrap_content" android:gravity="center" android:orientation="horizontal">
             <Button android:id="@+id/gateChoices" style="@style/RoomGateAction" android:visibility="gone" android:text="选线路"/>

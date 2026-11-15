@@ -1,3 +1,3 @@
-<inset xmlns:android="http://schemas.android.com/apk/res/android" android:insetTop="5dp" android:insetBottom="5dp">
-    <ripple android:color="#30FFFFFF"><item><shape><solid android:color="#343134"/><corners android:radius="14dp"/></shape></item></ripple>
+<inset xmlns:android="http://schemas.android.com/apk/res/android" android:insetTop="6dp" android:insetBottom="6dp">
+    <ripple android:color="#30FFFFFF"><item><shape><solid android:color="#332D3B"/><corners android:radius="20dp"/></shape></item></ripple>
 </inset>

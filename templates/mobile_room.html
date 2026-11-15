@@ -6,24 +6,24 @@
     <title>一起看 · 房间</title>
     <link rel="stylesheet" href="{{ url_for('static', filename='css/account.css', v='20261029-account') }}">
     <link rel="stylesheet" href="{{ url_for('static', filename='css/mobile-room.css') }}">
-    <link rel="stylesheet" href="{{ url_for('static', filename='css/client-room-theme.css', v='20261105-screening-room') }}">
+    <link rel="stylesheet" href="{{ url_for('static', filename='css/client-room-theme.css', v='20261115-lounge') }}">
 </head>
 <body>
     <input type="hidden" id="roomData" value="{{ room_id }}">
     <input type="hidden" id="legalNoticeVersion" value="{{ legal_notice_version }}">
     <header class="lounge-head">
-        <div><span class="lounge-kicker" lang="en">SCREENING ROOM</span><h1>放映室<span>聊天</span></h1></div>
-        <button id="joinCallBtn">加入语音</button>
+        <div class="lounge-identity"><span class="lounge-kicker" lang="en">TOGETHER WATCH</span><h1>同看放映厅</h1></div>
+        <div class="lounge-presence" aria-label="房间成员"><span id="memberSeats" aria-hidden="true"></span><span id="onlineCount"></span><strong id="mobileStatus" role="status">连接房间中…</strong></div>
     </header>
-    <div class="lounge-presence"><strong id="mobileStatus">连接房间中…</strong><span id="onlineCount"></span></div>
     <p id="mobilePlayerStatus" role="status">等待 APP 播放器</p>
+    <section class="conversation-head" aria-label="聊天与语音"><h2>房间聊天</h2><button id="joinCallBtn">加入语音</button></section>
     <section id="callDock" class="hidden">
         <span id="callStatus"></span> <span id="callCount"></span> <span id="callNetwork"></span>
         <button id="muteCallBtn">静音</button> <button id="leaveCallBtn">挂断</button>
         <label>通话音量 <input id="callVolumeSlider" type="range" min="0" max="100" value="100"><output id="callVolumeValue">100%</output></label>
         <div id="remoteAudioContainer" class="hidden"></div>
     </section>
-    <main id="chatContainer" aria-label="房间消息" aria-live="polite"><p class="room-welcome">灯光暗了，聊天还开着。<br><small>发条消息，或邀请朋友加入语音。</small></p></main>
+    <main id="chatContainer" aria-label="房间消息" aria-live="polite"><p class="room-welcome">想吐槽哪一幕？<br><small>发第一条消息，和朋友边看边聊。</small></p></main>
     <details class="lounge-settings"><summary><span>房间设置</span><small>弹幕 · 音量 · 账号</small></summary>
     <div class="lounge-preferences">
     <details class="danmaku-options"><summary>弹幕设置 <span>好友 / 公共弹幕</span></summary>
@@ -54,6 +54,6 @@
     <script src="{{ url_for('static', filename='js/account.js', v='20261104-title-history') }}" defer></script>
     <script src="{{ url_for('static', filename='js/danmaku-core.js', v='20261027-history') }}" defer></script>
     <script src="{{ url_for('static', filename='js/room-experience.js', v='20261029-account') }}" defer></script>
-    <script src="{{ url_for('static', filename='js/mobile-room.js', v='20261105-screening-room') }}" defer></script>
+    <script src="{{ url_for('static', filename='js/mobile-room.js', v='20261115-lounge') }}" defer></script>
 </body>
 </html>

@@ -3411,6 +3411,7 @@ def handle_chat(data):
             "room": room_id,
             "username": username,
             "message": message,
+            "sender_id": request.sid,
             "sent_at": int(time.time() * 1000),
         },
         to=room_id,

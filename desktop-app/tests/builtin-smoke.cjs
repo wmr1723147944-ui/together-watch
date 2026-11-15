@@ -37,7 +37,8 @@ exports.run = async ({createDesktop, server, output, until}) => {
                 return {url,status:response.status,headers:Object.fromEntries(response.headers),body:response.body};
             };
             const client = await createDesktop({server, testSource:'http://127.0.0.1:', visible:false,testMediaFetch}); clients.push(client);
-            await client.start({nickname:name,room:'builtin-smoke',source:server+'/discover',consent:true});
+            const nickname=process.env.TW_SMOKE_ROOM_DESIGN_ONLY==='1'?(name==='builtin-alice'?'阿青':'小月'):name;
+            await client.start({nickname,room:'builtin-smoke',source:server+'/discover',consent:true});
             const ses = client.state().video.webContents.session;
             await ses.protocol.handle('https', async request => {
                 if (request.url === 'https://v.qq.com/example') return new Response('<body>Web-only platform fixture</body>', {headers:{'content-type':'text/html'}});
@@ -109,7 +110,7 @@ exports.run = async ({createDesktop, server, output, until}) => {
         await until('built-in reverse play and speed', () => aw.executeJavaScript('!document.querySelector("video").paused && document.querySelector("video").playbackRate===1.5'));
         const room = a.state().roomView.webContents;
         if(process.env.TW_SMOKE_ROOM_DESIGN_ONLY==='1'){
-            await require('./room-design-smoke.cjs').run({client:a,server,output,until});
+            await require('./room-design-smoke.cjs').run({client:a,peer:b,server,output,until});
             return;
         }
         fs.writeFileSync(path.join(output,'windows-builtin-toolbar.png'), (await a.win.webContents.capturePage()).toPNG());

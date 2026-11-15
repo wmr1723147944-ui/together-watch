@@ -62,27 +62,28 @@ nav.room-actions { margin-top:0; }
 #placeholder { width:calc(100% - clamp(300px,29vw,400px)); box-sizing:border-box; padding:clamp(24px,10vh,116px) 16px 20px; text-align:center; color:#536378; }
 #placeholder strong { font-size:20px; color:#263647; }
 #placeholder button { margin:4px; }
-body:has(#tools:not([hidden])) {display:grid;grid-template-columns:minmax(0,1fr) auto;align-content:start;min-height:100vh;background:#151416;color:#f6efe9;color-scheme:dark}
-body:has(#tools:not([hidden]))>header,#tools .room-actions {height:64px;background:#211f20;border:0;border-bottom:1px solid #393536}
+body:has(#tools:not([hidden])) {display:grid;grid-template-columns:minmax(0,1fr) auto;align-content:start;min-height:100vh;background:#16141b;color:#f6efe9;color-scheme:dark}
+body:has(#tools:not([hidden]))>header,#tools .room-actions {height:64px;background:#211d28;border:0;border-bottom:1px solid #38323e}
 body:has(#tools:not([hidden]))>header {min-width:0;gap:14px;padding:8px 18px}
 body:has(#tools:not([hidden])) .mark {width:34px;height:34px}
 body:has(#tools:not([hidden])) .brand {font-size:17px;gap:9px}
-body:has(#tools:not([hidden])) .brand small {color:#c4b7b0}
+body:has(#tools:not([hidden])) .brand small {display:none}
 body:has(#tools:not([hidden])) #status {color:#bbb4b0;font-size:12px}
 #tools:not([hidden]) {display:contents}
 #tools .room-actions {padding:0 18px 0 8px;gap:6px}
-#tools #modeLabel {display:inline-block;margin:0 6px 0 0;padding:5px 9px;border-radius:6px;background:#352d29;color:#edbda7;font-size:11px}
-body:has(#tools:not([hidden]))>header button,#tools button,#placeholder button {border:1px solid #484144;border-radius:12px;background:#2e2a2d;color:#eae3df}
+#tools #modeLabel {display:inline-block;margin:0 6px 0 0;padding:5px 9px;border-radius:6px;background:#332d3c;color:#dbcaed;font-size:11px}
+body:has(#tools:not([hidden]))>header button,#tools button,#placeholder button {border:1px solid #453b50;border-radius:18px;background:#2b2533;color:#eee7f4}
 #tools .room-actions button {height:36px;min-width:48px;padding:0 13px}
-#tools #invite {border-color:#ffad96;color:#361b13;background:#ffad96;font-weight:700}
-#tools #invite:hover {background:#ffc0ab} #tools button:hover,#placeholder button:hover {border-color:#ac8372}
-#tools button:focus-visible,#placeholder button:focus-visible {outline-color:#ffb7a1}
-#tools #roomMore {grid-column:1/-1;background:#221f21;border-color:#403a3c}
+#tools #invite {border-color:#dcc8f6;color:#32213e;background:#dcc8f6;font-weight:700}
+#tools #invite:hover {background:#eedffd} #tools button:hover,#placeholder button:hover {border-color:#9684ac}
+#tools button:focus-visible,#placeholder button:focus-visible {outline-color:#d7c1ff}
+#tools #roomMore {grid-column:1/-1;background:#211d28;border-color:#403a3c}
 #roomMore .extra-row select,#roomMore #currentSource {background:#302c2e;color:#eee7e1;border-color:#4a4445}
 #roomMore :is(strong,label,span,#roomLabel) {color:#c6bcb8}
 #tools #leave {color:#ffb29d} #tools .room-options {border-color:#413b3d}
-body #placeholder {grid-column:1/-1;align-self:start;padding:clamp(36px,15vh,140px) 16px;background:radial-gradient(ellipse at 50% 22%,#342822,transparent 69%);color:#c9bfb9}
-body #placeholder small {display:block;letter-spacing:.18em;color:#ffb69d;font-size:10px;font-weight:700}
+body #placeholder {grid-column:1/-1;align-self:start;padding:clamp(36px,15vh,140px) 16px;background:radial-gradient(ellipse at 50% 22%,#3d304c,transparent 69%);color:#c5bccc}
+body #placeholder small {display:block;letter-spacing:.18em;color:#cfb7e7;font-size:10px;font-weight:700}
+body #placeholder::before {content:"";display:block;width:66px;height:52px;margin:0 auto 14px;background:linear-gradient(90deg,#bc9dcb 0 41%,transparent 41% 59%,#f4c8b4 59%) center bottom/48px 12px no-repeat,linear-gradient(150deg,#eadbf5,#b397c8) center top/62px 32px no-repeat;border-radius:5px}
 body #placeholder strong {display:block;margin-top:9px;font-size:28px;color:#f6eee9}
 body #placeholder p {font-size:14px;margin:10px auto 22px}
 .media-tools { display: flex; align-items: center; gap: 8px; margin-top: 8px; padding-top: 6px; border-top: 1px solid #e1e6ee; }

@@ -8,6 +8,8 @@ document.addEventListener('DOMContentLoaded', () => {
         localStorage.setItem('tw_client_key', clientKey);
     }
     const status = document.getElementById('mobileStatus');
+    const seats = document.getElementById('memberSeats'), count = document.getElementById('onlineCount');
+    function clearMembers() { seats.replaceChildren(); count.textContent = ''; }
     const playerStatus = document.getElementById('mobilePlayerStatus');
     const messages = document.getElementById('chatContainer');
     const input = document.getElementById('chatInput');
@@ -45,10 +47,10 @@ document.addEventListener('DOMContentLoaded', () => {
         if (nativeSession !== null) queueCommand({ type: 'volume', session: nativeSession, value: videoVolume / 100 });
         else if (socket.connected) socket.emit('companion_command', { room, command: 'set_volume', value: videoVolume / 100 });
     });
-    function addMessage(message, author = '') {
+    function addMessage(message, author = '', mine = false) {
         if (!message) return;
         const row = document.createElement('p');
-        row.className = author ? 'chat-line' : 'room-event';
+        row.className = author ? (mine ? 'chat-line own-line' : 'chat-line') : 'room-event';
         if (author) {
             const sender = document.createElement('strong');
             sender.textContent = author;
@@ -73,12 +75,24 @@ document.addEventListener('DOMContentLoaded', () => {
     socket.on('disconnect', () => {
         status.textContent = '房间正在重连…';
         delete status.dataset.connected;
+        clearMembers();
         send.disabled = true;
         call.handleSocketDisconnect();
     });
-    socket.on('connect_error', () => { status.textContent = '连接失败，正在重试…'; delete status.dataset.connected; });
-    socket.on('presence', data => { document.getElementById('onlineCount').textContent = `${data.count} 人在线`; });
-    socket.on('chat_message', data => addMessage(data.message, data.username));
+    socket.on('connect_error', () => { status.textContent = '连接失败，正在重试…'; delete status.dataset.connected; clearMembers(); });
+    socket.on('presence', data => {
+        clearMembers();
+        if (!Number.isSafeInteger(data?.count) || data.count < 0) return;
+        count.textContent = `${data.count} 人在线`;
+        for (const member of (Array.isArray(data.members) ? data.members : []).slice(0, Math.min(3, data.count))) {
+            const name = typeof member?.username === 'string' ? member.username.trim() : '';
+            if (!name) continue;
+            const seat = document.createElement('span');
+            seat.textContent = Array.from(name)[0]; seat.title = name;
+            seats.appendChild(seat);
+        }
+    });
+    socket.on('chat_message', data => addMessage(data.message, data.username, !!socket.id && data.sender_id === socket.id));
     socket.on('status', data => addMessage(data.msg));
     socket.on('app_error', data => addMessage(data.message));
     socket.on('room_program', acceptProgram);

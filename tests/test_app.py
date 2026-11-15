@@ -408,7 +408,7 @@ class TogetherWatchTests(unittest.TestCase):
 
             second.emit(
                 "chat_message",
-                {"room": "test-room", "message": "<img src=x onerror=alert(1)>"},
+                {"room": "test-room", "message": "<img src=x onerror=alert(1)>", "sender_id": "not-my-socket"},
             )
             chat_events = [
                 item["args"][0]
@@ -419,6 +419,9 @@ class TogetherWatchTests(unittest.TestCase):
                 chat_events[-1]["message"],
                 "<img src=x onerror=alert(1)>",
             )
+            members = next(event["args"][0]["members"] for event in received if event["name"] == "presence")
+            expected_sender = next(member["id"] for member in members if member["username"] == "乙")
+            self.assertEqual(chat_events[-1]["sender_id"], expected_sender)
         finally:
             first.disconnect()
             second.disconnect()

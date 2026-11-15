@@ -379,6 +379,7 @@ function mobileHarness() {
             textContent: '', disabled: false, children: [], handlers: {}, dataset: {},
             addEventListener(name, callback) { this.handlers[name] = callback; },
             appendChild(child) { this.children.push(child); },
+            replaceChildren(...children) { this.children=children; },
             click() { this.handlers.click?.({}); },
         });
         return elements.get(id);
@@ -413,15 +414,24 @@ function mobileHarness() {
 test('room styling keeps chat text safe and clears connected indicator on failure', () => {
     const h = mobileHarness(), socket = h.sockets[0]; socket.connect();
     assert.equal(h.element('mobileStatus').dataset.connected, 'true');
+    socket.handlers.presence({count:4,members:[{username:'阿明'},{username:'桃子'},{username:'🌙'},{username:'小雨'}]});
+    assert.deepEqual(h.element('memberSeats').children.map(s=>s.textContent),['阿','桃','🌙']);
+    assert.equal(h.element('onlineCount').textContent,'4 人在线');
     socket.handlers.chat_message({username:'<b>朋友</b>', message:'<img src=x onerror=alert(1)>'});
     const row = h.element('chatContainer').children.at(-1);
     assert.equal(row.className, 'chat-line');
     assert.equal(row.children[0].textContent, '<b>朋友</b>');
     assert.equal(row.children[1].nodeType, 3);
     assert.equal(row.children[1].textContent, '<img src=x onerror=alert(1)>');
+    socket.handlers.chat_message({username:'同名',message:'你好',sender_id:socket.id});
+    assert.equal(h.element('chatContainer').children.at(-1).className,'chat-line own-line');
+    socket.handlers.chat_message({username:'同名',message:'来了',sender_id:'different'});
+    assert.equal(h.element('chatContainer').children.at(-1).className,'chat-line');
     socket.handlers.status({msg:'朋友加入了房间'});
     assert.equal(h.element('chatContainer').children.at(-1).className, 'room-event');
     socket.handlers.connect_error();
+    assert.equal(h.element('memberSeats').children.length,0);
+    assert.equal(h.element('onlineCount').textContent,'');
     assert.equal(h.element('mobileStatus').dataset.connected, undefined);
     socket.connect(); socket.disconnect();
     assert.equal(h.element('mobileStatus').dataset.connected, undefined);

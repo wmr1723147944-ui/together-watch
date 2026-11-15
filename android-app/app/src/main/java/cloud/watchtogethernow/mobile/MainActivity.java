@@ -450,7 +450,7 @@ public final class MainActivity extends ComponentActivity {
         // The web catalogue owns its compact search/header and bottom tabs.
         // Keep native Back / More while changing films in an existing room.
         findViewById(R.id.navigationToolbar).setVisibility(catalogue && !sessionActive?View.GONE:View.VISIBLE);
-        int background=catalogue?0xFFFFFFFF:sessionActive && !finding?0xFF1C1B1D:getColor(R.color.background);
+        int background=catalogue?0xFFFFFFFF:sessionActive && !finding?0xFF211D28:getColor(R.color.background);
         int text=catalogue?0xFF424956:getColor(R.color.text_primary);
         findViewById(R.id.root).setBackgroundColor(background);
         ((Button)findViewById(R.id.previousButton)).setTextColor(text);
