@@ -48,7 +48,14 @@ final class EpisodePickerController {
     private ProgramPolicy.Selection selection;
     private int generation;
     private final String nextScript;
-    private boolean quick,checking;
+    enum Step {
+        PREVIOUS(-1,"上一集"), NEXT(1,"下一集");
+        final int direction;
+        final String label;
+        Step(int direction,String label){this.direction=direction;this.label=label;}
+    }
+    private Step quickStep;
+    private boolean checking;
     private boolean failed;
     private TextView loading;
     private final PickerLoadState loadState=new PickerLoadState();
@@ -81,13 +88,13 @@ final class EpisodePickerController {
     boolean isOpen(){return dialog!=null;}
     private boolean live(int epoch){return epoch==generation && dialog!=null && page!=null && !failed;}
     static boolean supported(ProgramPolicy.Selection p){return p!=null && p.exact() && p.source.matches("cupfox|yhdmoe|huarw|kanju|pkavi|233dm");}
-    void show(ProgramPolicy.Selection program) {show(program,false);}
-    private void show(ProgramPolicy.Selection program,boolean advance) {
+    void show(ProgramPolicy.Selection program) {show(program,null);}
+    private void show(ProgramPolicy.Selection program,Step step) {
         if(isOpen())return;
         if(program==null || !program.source.matches("cupfox|yhdmoe|huarw|kanju|pkavi|233dm")) {
             error.accept("此链接没有可用剧集目录，可到「更多」换片或使用原网页选集。");return;
         }
-        quick=advance;checking=false;failed=false;selection=program;final int epoch=++generation;
+        quickStep=step;checking=false;failed=false;selection=program;final int epoch=++generation;
         loadState.start(SystemClock.elapsedRealtime());
         documentState.start();
         dialog=new Dialog(activity);dialog.requestWindowFeature(Window.FEATURE_NO_TITLE);
@@ -96,7 +103,7 @@ final class EpisodePickerController {
         TextView heading=new TextView(activity);heading.setText("选集 / 换源");heading.setTextColor(0xffedf3ff);heading.setTextSize(16);
         heading.setPadding(dp(16),0,0,0);toolbar.addView(heading,new LinearLayout.LayoutParams(0,dp(52),1));heading.setGravity(Gravity.CENTER_VERTICAL);
         Button retry=toolbarButton("重试");retry.setContentDescription("重新从原站读取最新集数");
-        retry.setOnClickListener(v->{close();freshDirectory=true;show(program,false);});toolbar.addView(retry);
+        retry.setOnClickListener(v->{close();freshDirectory=true;show(program);});toolbar.addView(retry);
         Button dismiss=toolbarButton("关闭");dismiss.setOnClickListener(v->close());toolbar.addView(dismiss);
         shell.addView(toolbar,new LinearLayout.LayoutParams(-1,dp(52)));
         FrameLayout host=new FrameLayout(activity);host.setBackgroundColor(0xff171b25);
@@ -113,8 +120,8 @@ final class EpisodePickerController {
         // can occlude the very content/compositor we are waiting to observe.
         shell.addView(loading,1,new LinearLayout.LayoutParams(-1,-2));
         metadata=new CatalogMetadataController(activity,page,host,adapters,bridge,origin,()->live(epoch) && foreground.getAsBoolean(),configure,disk);
-        if(!freshDirectory && !advance)metadata.preferPlayingPage(playingPage,playingDirectory);
-        metadata.useDirectories(directoryCache,!freshDirectory && !advance);
+        if(!freshDirectory && step==null)metadata.preferPlayingPage(playingPage,playingDirectory);
+        metadata.useDirectories(directoryCache,!freshDirectory && step==null);
         freshDirectory=false;
         page.setWebViewClient(new WebViewClient(){
             @Override public WebResourceResponse shouldInterceptRequest(WebView view,WebResourceRequest request) {
@@ -134,7 +141,7 @@ final class EpisodePickerController {
                 if(!request.isForMainFrame())return !"https".equals(request.getUrl().getScheme());
                 if(!live(epoch) || !request.hasGesture() || !CatalogMetadataPolicy.catalogue(view.getUrl(),origin))return true;
                 ProgramPolicy.Selection next=ProgramPolicy.pickerSelection(request.getUrl().toString(),origin,program);
-                if(next!=null){quick=false;choose.accept(next);}
+                if(next!=null){quickStep=null;choose.accept(next);}
                 return true;
             }
             @Override public void onPageStarted(WebView view,String url,android.graphics.Bitmap icon) {
@@ -189,7 +196,7 @@ final class EpisodePickerController {
     }
     private void fail(String message){
         if(failed || dialog==null)return;
-        failed=true;quick=false;checking=false;handler.removeCallbacksAndMessages(null);
+        failed=true;quickStep=null;checking=false;handler.removeCallbacksAndMessages(null);
         if(metadata!=null){metadata.close();metadata=null;}
         if(page!=null)page.stopLoading();
         if(loading!=null){loading.setText(message);loading.setVisibility(View.VISIBLE);loading.bringToFront();}
@@ -228,45 +235,52 @@ final class EpisodePickerController {
         boolean waiting=state.equals("loading");
         loading.setText("正在读取集数…\n当前影片不会切换；上方可重试或关闭");
         loading.setVisibility(waiting?View.VISIBLE:View.GONE);
-        if(state.equals("ready") && quick && !checking){checking=true;advanceDrawer(generation,0);}
+        if(state.equals("ready") && quickStep!=null && !checking){checking=true;stepDrawer(generation,0,quickStep);}
         return true;
     }
-    private void readNext(WebView web,ProgramPolicy.Selection p,boolean expand,Consumer<String> result) {
-        if(!CatalogMetadataPolicy.catalogue(web.getUrl(),origin) || nextScript.isEmpty()){result.accept("missing");return;}
+    private void readAdjacent(WebView web,ProgramPolicy.Selection p,Step step,boolean expand,Consumer<String> result) {
+        if(web==null || !CatalogMetadataPolicy.catalogue(web.getUrl(),origin) || nextScript.isEmpty()){result.accept("missing");return;}
         String args=JSONObject.quote(origin)+",{source:"+JSONObject.quote(p.source)+",item:"+JSONObject.quote(p.item)+",episode:"+JSONObject.quote(p.episode)+"}";
-        web.evaluateJavascript(nextScript.trim()+"(document,"+args+","+expand+")",raw->{
+        // A suspended catalogue renderer may not answer. Fall back to the drawer
+        // exactly once; a late reply must not switch a second time.
+        java.util.concurrent.atomic.AtomicBoolean done=new java.util.concurrent.atomic.AtomicBoolean();
+        Runnable timeout=()->{if(done.compareAndSet(false,true))result.accept("missing");};
+        handler.postDelayed(timeout,2500);
+        web.evaluateJavascript(nextScript.trim()+"(document,"+args+","+expand+","+step.direction+")",raw->{
+            if(!done.compareAndSet(false,true))return;
+            handler.removeCallbacks(timeout);
             String value="missing";
             try {Object parsed=new org.json.JSONTokener(raw).nextValue();if(parsed instanceof String)value=(String)parsed;}catch(Exception ignored){}
             result.accept(value);
         });
     }
-    private ProgramPolicy.Selection validatedNext(String value,ProgramPolicy.Selection p) {
+    private ProgramPolicy.Selection validatedNeighbor(String value,ProgramPolicy.Selection p) {
         ProgramPolicy.Selection n=ProgramPolicy.handoff(value,origin);
         return n!=null && n.source.equals(p.source) && n.item.equals(p.item) && !n.episode.equals(p.episode)?n:null;
     }
-    void next(ProgramPolicy.Selection program,WebView catalogue) {
+    void step(ProgramPolicy.Selection program,WebView catalogue,Step step) {
         if(!supported(program) || checking || isOpen())return;
         checking=true;final int epoch=++generation;
-        readNext(catalogue,program,false,value->{
+        readAdjacent(catalogue,program,step,false,value->{
             if(epoch!=generation)return;
             checking=false;if(!foreground.getAsBoolean())return;
-            ProgramPolicy.Selection n=validatedNext(value,program);
+            ProgramPolicy.Selection n=validatedNeighbor(value,program);
             if(n!=null)choose.accept(n);
-            else show(program,true); // Re-read even a cached last episode: a new one may be available.
+            else show(program,step); // A cached boundary may be incomplete. Read the current directory.
         });
     }
-    private void advanceDrawer(int epoch,int attempt) {
-        if(!live(epoch) || !quick)return;
-        readNext(page,selection,true,value->{
-            if(!live(epoch) || !quick || !foreground.getAsBoolean())return;
-            ProgramPolicy.Selection n=validatedNext(value,selection);
+    private void stepDrawer(int epoch,int attempt,Step step) {
+        if(!live(epoch) || quickStep!=step)return;
+        readAdjacent(page,selection,step,true,value->{
+            if(!live(epoch) || quickStep!=step || !foreground.getAsBoolean())return;
+            ProgramPolicy.Selection n=validatedNeighbor(value,selection);
             if(n!=null){close();choose.accept(n);return;}
             if(("waiting".equals(value) || "more".equals(value)) && attempt<180){
-                handler.postDelayed(()->advanceDrawer(epoch,attempt+1),250);return;
+                handler.postDelayed(()->stepDrawer(epoch,attempt+1,step),250);return;
             }
-            quick=false;
-            if("end".equals(value)){close();error.accept("当前线路的目录里没有下一集，继续播放本集。");return;}
-            error.accept("未能确认下一集，当前影片没有切换。可以在目录里手动选择。");
+            quickStep=null;checking=false;
+            if("start".equals(value) || "end".equals(value)){close();error.accept("当前线路已读取的目录里没有"+step.label+"，继续播放本集。");return;}
+            error.accept("未能确认"+step.label+"，当前影片没有切换。可以在目录里手动选择。");
         });
     }
     private void watchClose(int epoch) {
@@ -289,7 +303,7 @@ final class EpisodePickerController {
         });
     }
     void close() {
-        quick=false;checking=false;
+        quickStep=null;checking=false;
         ++generation;handler.removeCallbacksAndMessages(null);
         if(metadata!=null){metadata.close();metadata=null;}
         Dialog old=dialog;dialog=null;

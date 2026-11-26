@@ -35,7 +35,7 @@ final class NativePlayerController {
     private String error = "";
     private final DanmakuView danmaku;
     private final PlaybackHold hold = new PlaybackHold();
-    private final android.view.View episodeButton;
+    private final android.view.View previousEpisodeButton, nextEpisodeButton;
     private final FailureListener playbackFailure;
     private final android.os.Handler handler=new android.os.Handler(android.os.Looper.getMainLooper());
     private final PlaybackRecovery recovery = new PlaybackRecovery();
@@ -47,7 +47,7 @@ final class NativePlayerController {
 
     void setFirstFrameListener(Runnable listener) { firstFrameListener = listener; }
 
-    NativePlayerController(Context context, PlayerView view, StatusListener listener, Runnable nextEpisode,
+    NativePlayerController(Context context, PlayerView view, StatusListener listener, Runnable previousEpisode, Runnable nextEpisode,
                            FailureListener playbackFailure) {
         this.playbackFailure=playbackFailure;
         this.context = context;
@@ -55,14 +55,12 @@ final class NativePlayerController {
         this.listener = listener;
         view.setShowFastForwardButton(false);
         view.setShowRewindButton(false);
-        // ExoPlayer owns one media item. Its playlist-next command is therefore
-        // disabled; a room episode change must go through the host's room API.
-        android.view.View stock=view.findViewById(androidx.media3.ui.R.id.exo_next);
-        android.view.ViewGroup center=(android.view.ViewGroup)stock.getParent();
+        // The native playlist has one item: stock Previous seeks to its start.
+        // Neither episode button should issue a local playback/seek command.
+        view.setShowPreviousButton(false);
         view.setShowNextButton(false);
-        episodeButton=android.view.LayoutInflater.from(context).inflate(R.layout.room_next_episode,center,false);
-        center.addView(episodeButton,center.indexOfChild(stock)+1);
-        episodeButton.setOnClickListener(v->nextEpisode.run());
+        previousEpisodeButton=addEpisodeButton(androidx.media3.ui.R.id.exo_prev,R.layout.room_previous_episode,previousEpisode);
+        nextEpisodeButton=addEpisodeButton(androidx.media3.ui.R.id.exo_next,R.layout.room_next_episode,nextEpisode);
         setEpisodeControl(false,false);
         danmaku=new DanmakuView(context,()->player==null?0:player.getCurrentPosition()/1000.0,()->{
             if(player==null || view.getResizeMode()==androidx.media3.ui.AspectRatioFrameLayout.RESIZE_MODE_ZOOM)return 0;
@@ -169,10 +167,20 @@ final class NativePlayerController {
         player.seekTo((long)(PlayerSwipe.clamp(seconds,0,gestureDuration())*1000));
         event("seek"); // Same single user intent as dragging the existing seek bar.
     }
+    private android.view.View addEpisodeButton(int stockId,int layout,Runnable click) {
+        android.view.View stock=view.findViewById(stockId);
+        android.view.ViewGroup center=(android.view.ViewGroup)stock.getParent();
+        android.view.View button=android.view.LayoutInflater.from(context).inflate(layout,center,false);
+        center.addView(button,center.indexOfChild(stock)+1);
+        button.setOnClickListener(v->click.run());
+        return button;
+    }
     void setEpisodeControl(boolean show,boolean enabled) {
-        episodeButton.setVisibility(show?android.view.View.VISIBLE:android.view.View.GONE);
-        episodeButton.setEnabled(enabled);
-        episodeButton.setAlpha(enabled?1f:.35f);
+        for(android.view.View button : new android.view.View[]{previousEpisodeButton,nextEpisodeButton}) {
+            button.setVisibility(show?android.view.View.VISIBLE:android.view.View.GONE);
+            button.setEnabled(enabled);
+            button.setAlpha(enabled?1f:.35f);
+        }
     }
     boolean beginHold() {
         if (player == null || !player.isPlaying() || pendingState != null || events.length() > 0) return false;

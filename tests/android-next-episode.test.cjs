@@ -58,3 +58,27 @@ test('未取得目录时区分正在加载与需要手动重试',()=>{
     assert.equal(next(catalogue([]),origin,program,true),'waiting');
     assert.equal(next(catalogue([],{retry:true}),origin,program,true),'missing');
 });
+
+const previous=(doc,p=program,expand=false)=>next(doc,origin,p,expand,-1);
+test('上一集按当前线路的编号向前，不重播当前集；正序和倒序一致',()=>{
+    const p={source:'pkavi',item:'99',episode:'1-5'};
+    const rows=[link('1-4','第4集',p),link('1-5','第5集 · 正在看',p),link('1-6','第6集',p),link('2-4','第4集',p)];
+    for(const order of [rows,[...rows].reverse()])assert.equal(previous(catalogue(order),p),rows[0].href);
+});
+test('上一集只用已确认的相邻集：首集、缺集、重复集号、其他线路都不跳',()=>{
+    const current=link('ep-xyz','第1集');
+    assert.equal(previous(catalogue([current,link('ep-end','第30集')])),'start');
+    const fifth=link('ep-xyz','第5集');
+    assert.equal(previous(catalogue([fifth,link('ep-3','第3集')])),'ambiguous');
+    assert.equal(previous(catalogue([fifth,link('ep-x','第4集'),link('ep-y','第4集')])),'ambiguous');
+    const p={source:'pkavi',item:'99',episode:'1-5'};
+    assert.ok(!previous(catalogue([link('1-5','正片',p),link('2-4','正片',p)]),p).startsWith('https:'));
+});
+test('上一集支持不透明编号、中文集号和抽屉翻页，不猜选集链接',()=>{
+    const old=link('ep-opaque','原站选集 · 第四集'),current=link('ep-xyz','原站选集 · 第五集');
+    const doc=catalogue([current],{more:[old]});
+    assert.equal(previous(doc),'missing');
+    assert.equal(previous(doc,program,true),'more');
+    assert.equal(previous(doc,program,true),old.href);
+    assert.equal(previous(catalogue([current,old],{filter:'四'})),'missing');
+});

@@ -265,7 +265,8 @@ public final class MainActivity extends ComponentActivity {
         nativePlayerView.setKeepScreenOn(true);
         nativePlayerView.setControllerShowTimeoutMs(2500);
         videoContainer.addView(nativePlayerView, new FrameLayout.LayoutParams(-1, -1));
-        nativePlayer = new NativePlayerController(this, nativePlayerView, this::setStatus, this::nextRoomEpisode, (failure,position)->{
+        nativePlayer = new NativePlayerController(this, nativePlayerView, this::setStatus,
+            ()->stepRoomEpisode(EpisodePickerController.Step.PREVIOUS), ()->stepRoomEpisode(EpisodePickerController.Step.NEXT), (failure,position)->{
             if(destroyed || !sessionActive)return;
             finishPlayerHold(false);
             recoveryPosition=position;
@@ -562,10 +563,10 @@ public final class MainActivity extends ComponentActivity {
         showFinder(originalFinderActive && originalFinderWebView != null);
     }
 
-    private void nextRoomEpisode() {
+    private void stepRoomEpisode(EpisodePickerController.Step step) {
         if(!sessionActive || !foreground || finding || requestBusy || ownerKey.isEmpty() || !nativePlayer.isActive() || !EpisodePickerController.supported(programSelection))return;
         finishPlayerHold(false);
-        episodePicker.next(programSelection,catalogWebView);
+        episodePicker.step(programSelection,catalogWebView,step);
     }
     private void showCurrentEpisodes() {
         if(requestBusy || !sessionActive)return;

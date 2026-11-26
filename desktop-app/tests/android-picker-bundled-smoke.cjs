@@ -49,6 +49,10 @@ async function run(){
         assert.equal(await js('document.querySelector("#discoveryEpisodes a").getAttribute("aria-current")'),'true');
         const next=await js(read('next-episode.js').trim()+'(document,'+JSON.stringify(origin)+','+JSON.stringify(current)+',true)');
         assert.ok(next.endsWith(source==='kanju'?'/ep-two':source==='cupfox'?'/ep2':source==='yhdmoe'?'/EP2':'/1-2'));
+        const prior=p=>js(read('next-episode.js').trim()+'(document,'+JSON.stringify(origin)+','+JSON.stringify(p)+',true,-1)');
+        assert.equal(await prior(current),'start','first episode must not seek or wrap');
+        assert.equal(await prior({...current,episode:new URL(next).pathname.split('/').pop()}),
+            await js('document.querySelector("#discoveryEpisodes a").href'),'previous returns the public first-episode link');
         // Native drawer already provides modality; shared panel needn't depend
         // on a nested HTML top layer. It remains visible in narrow landscape.
         assert.equal(await js('document.querySelector("dialog").matches(":modal")'),false);
@@ -84,6 +88,6 @@ async function run(){
     await until(async()=>await probe()==='notice');
     assert.equal(await js('document.querySelectorAll("#discoveryEpisodes button").length'),2);
     assert.deepEqual(unexpected,[],'never downloads remote homepage/scripts or navigates an original site');
-    console.log('PASS bundled picker: all five sources, offline shell/cache, retry actions, current episode, next, close, portrait and landscape.');
+    console.log('PASS bundled picker: all five sources, offline shell/cache, retry actions, current episode, previous/next, close, portrait and landscape.');
 }
 app.whenReady().then(run).then(()=>{win?.destroy();app.exit(0);}).catch(e=>{console.error(e);win?.destroy();app.exit(1);});

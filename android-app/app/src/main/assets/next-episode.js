@@ -1,6 +1,7 @@
 // Runs only in the trusted TogetherWatch catalogue. Return a public episode
 // handoff already present in the list; never manufacture a media/episode URL.
-(function nextEpisode(doc, origin, program, expand) {
+(function adjacentEpisode(doc, origin, program, expand, direction = 1) {
+    if(direction!==1 && direction!==-1)return 'missing';
     if (doc.location.origin !== origin || !['/', '/discover'].includes(doc.location.pathname)) return 'missing';
     const list=doc.getElementById('discoveryEpisodes');
     if (!list || doc.getElementById('discoveryEpisodeFilter')?.value?.trim()) return 'missing';
@@ -18,6 +19,15 @@
         const numbered=/^(?:第\s*)?(\d+(?:\.\d+)?)\s*(?:集|话|期|回)?$/i.exec(title)
             || /第\s*(\d+(?:\.\d+)?)\s*[集话期回]/.exec(title);
         let n=numbered ? Number(numbered[1]) : null;
+        // Kanju uses opaque IDs; only decode an unambiguous episode label.
+        if(n===null) {
+            const cn=/^第([一二两三四五六七八九]|[一二三四五六七八九]?十[一二三四五六七八九]?)[集话期回]$/.exec(title);
+            if(cn) {
+                const digit=s=>s==='两'?2:'〇一二三四五六七八九'.indexOf(s);
+                const [t,u]=cn[1].split('十');
+                n=u===undefined?digit(t):10*(t?digit(t):1)+(u?digit(u):0);
+            }
+        }
         let line=label.join(' · ');
         if (['pkavi','233dm','huarw'].includes(program.source)) {
             const parts=id.split('-'), ordinal=parts[parts.length-1];line+=':'+parts.slice(0,-1).join('-');
@@ -28,11 +38,14 @@
     const current=rows.find(r=>r.id===program.episode);
     const partial=more && !more.hidden;
     if (current && current.n!==null) {
-        const later=rows.filter(r=>r.line===current.line && r.n!==null && r.n>current.n).sort((a,b)=>a.n-b.n);
-        const first=later[0];
-        if (first && first.n<=Math.floor(current.n)+1 && (!later[1] || later[1].n!==first.n)
+        const neighbors=rows.filter(r=>r.line===current.line && r.n!==null && direction*(r.n-current.n)>0)
+            .sort((a,b)=>direction*(a.n-b.n));
+        const first=neighbors[0];
+        if (first && (direction===1 ? first.n<=Math.floor(current.n)+1 : first.n>=Math.ceil(current.n)-1)
+            && (!neighbors[1] || neighbors[1].n!==first.n)
             && rows.filter(r=>r.line===current.line && r.n===current.n).length===1) return first.href;
-        if(!partial) return !later.length && rows.every(r=>r.line!==current.line || r.n!==null) ? 'end' : 'ambiguous';
+        if(!partial) return !neighbors.length && rows.every(r=>r.line!==current.line || r.n!==null)
+            ? (direction===1?'end':'start') : 'ambiguous';
     }
     if(partial && expand){more.click();return 'more';}
     if(!rows.length && !list.querySelector('button'))return 'waiting';
