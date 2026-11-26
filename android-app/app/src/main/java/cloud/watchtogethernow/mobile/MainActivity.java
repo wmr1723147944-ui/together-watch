@@ -428,9 +428,12 @@ public final class MainActivity extends ComponentActivity {
             .setNegativeButton("关闭",null).show();
     }
 
-    private void updateRoomControls() {
+    private void updateEpisodeControls() {
         if(nativePlayer!=null)nativePlayer.setEpisodeControl(sessionActive && !finding && EpisodePickerController.supported(programSelection),
             !requestBusy && !ownerKey.isEmpty());
+    }
+    private void updateRoomControls() {
+        updateEpisodeControls();
         updatePlaybackGate();
         updateCatalogChrome();
         boolean watching=sessionActive && !finding;
@@ -566,7 +569,7 @@ public final class MainActivity extends ComponentActivity {
     private void stepRoomEpisode(EpisodePickerController.Step step) {
         if(!sessionActive || !foreground || finding || requestBusy || ownerKey.isEmpty() || !nativePlayer.isActive() || !EpisodePickerController.supported(programSelection))return;
         finishPlayerHold(false);
-        episodePicker.step(programSelection,catalogWebView,step);
+        episodePicker.step(programSelection,step);
     }
     private void showCurrentEpisodes() {
         if(requestBusy || !sessionActive)return;
@@ -675,6 +678,7 @@ public final class MainActivity extends ComponentActivity {
     private void requestProgram(String route,String method,ProgramPolicy.Selection selection,String owner,ProgramResult result) {
         if(requestBusy)return;
         requestBusy=true;final int epoch=++flowGeneration;
+        updateEpisodeControls();
         findViewById(R.id.openVideoButton).setEnabled(false);
         setStatus("正在读取房间片源…");
         networkExecutor.execute(()->{
@@ -709,6 +713,7 @@ public final class MainActivity extends ComponentActivity {
             mainHandler.post(()->{
                 if(destroyed || epoch!=flowGeneration)return;
                 requestBusy=false;findViewById(R.id.openVideoButton).setEnabled(true);
+                updateEpisodeControls();
                 if(response==null)reportError(message);else result.accept(response);
             });
         });

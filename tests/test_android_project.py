@@ -88,6 +88,25 @@ class AndroidProjectTests(unittest.TestCase):
         self.assertIn('episodes.setOnClickListener(v->showCurrentEpisodes())',java)
         self.assertIn('findViewById(R.id.findAgainButton).setOnClickListener(view -> showCurrentEpisodes())',java)
 
+    def test_episode_step_is_visible_retryable_and_unlocks_after_room_request(self):
+        src = ANDROID / 'app/src/main/java/cloud/watchtogethernow/mobile'
+        activity = (src / 'MainActivity.java').read_text(encoding='utf-8')
+        picker = (src / 'EpisodePickerController.java').read_text(encoding='utf-8')
+        entry = activity.split('private void stepRoomEpisode(',1)[1].split('private void showCurrentEpisodes',1)[0]
+        self.assertIn('episodePicker.step(programSelection,step)', entry)
+        self.assertNotIn('catalogWebView', entry)
+        step = picker.split('void step(ProgramPolicy.Selection',1)[1].split('private void stepDrawer',1)[0]
+        self.assertIn('show(program,step,false)', step)
+        self.assertIn('close();show(program,step,true)', picker)
+        self.assertIn('attempt.expire(SystemClock.elapsedRealtime())', picker)
+        self.assertIn('attempt.finishRead(SystemClock.elapsedRealtime())', picker)
+        stop = activity.split('protected void onStop()',1)[1].split('super.onStop()',1)[0]
+        self.assertIn('episodePicker.close()', stop)
+        request = activity.split('private void requestProgram(',1)[1].split('private ProgramPolicy.Selection validatedProgram',1)[0]
+        start, finish = request.split('requestBusy=false;',1)
+        self.assertIn('updateEpisodeControls()', start.split('requestBusy=true;',1)[1])
+        self.assertIn('updateEpisodeControls()', finish.split('if(response==null)',1)[0])
+
     def test_catalogue_query_does_not_reintroduce_jdk_only_regex_flags(self):
         # JVM unit tests accepted this flag; Android's ICU engine rejects it
         # before any original-site page is opened. Guard the platform boundary.

@@ -87,7 +87,26 @@ async function run(){
     await js('__twMetadataQueue.complete('+JSON.stringify(batch.token)+','+JSON.stringify(batch.requests[0].id)+',{status:"unavailable"})');
     await until(async()=>await probe()==='notice');
     assert.equal(await js('document.querySelectorAll("#discoveryEpisodes button").length'),2);
+    // A timed-out Next request is discarded. Deliver its reply to the newly
+    // opened retry drawer before the actual reply, using the new request ID.
+    // Only the directory from this attempt may supply the next episode.
+    const openAttempt=async()=>{
+        await win.loadURL(origin+'/discover?picker=1&native=1');
+        assert.equal(await probe(),'loading');
+        const {token,requests}=await js('__twMetadataQueue.drain()');
+        return {token,id:requests.find(row=>row.kind==='detail').id};
+    };
+    const stale=await openAttempt(), retry=await openAttempt();
+    assert.notEqual(stale.token,retry.token);
+    const reply=(token,id,neighbor)=>js('__twMetadataQueue.complete('+JSON.stringify(token)+','+JSON.stringify(id)+','+
+        JSON.stringify({status:'ok',title:'目录回归',episodes:[{id:'ep-one',title:'第1集'},{id:neighbor,title:'第2集'}]})+')');
+    await reply(stale.token,retry.id,'wrong-episode');
+    assert.equal(await probe(),'loading');
+    await reply(retry.token,retry.id,'ep-two');
+    await until(async()=>await probe()==='ready');
+    assert.equal(await js(read('next-episode.js').trim()+'(document,'+JSON.stringify(origin)+','+JSON.stringify(current)+',true,1)'),
+        origin+'/discover/play/kanju/drama/ep-two');
     assert.deepEqual(unexpected,[],'never downloads remote homepage/scripts or navigates an original site');
-    console.log('PASS bundled picker: all five sources, offline shell/cache, retry actions, current episode, previous/next, close, portrait and landscape.');
+    console.log('PASS bundled picker: five sources, offline shell/cache, next after stale reply and retry, current episode, previous/next, close, portrait and landscape.');
 }
 app.whenReady().then(run).then(()=>{win?.destroy();app.exit(0);}).catch(e=>{console.error(e);win?.destroy();app.exit(1);});
