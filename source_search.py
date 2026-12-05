@@ -15,6 +15,7 @@ import certifi
 import urllib3
 
 from source_discovery import OPEN_FILMS, normalize_query
+from title_matching import matches_title
 import catalog_sources
 from poster_policy import poster_candidates, poster_attribute_candidates
 
@@ -243,7 +244,7 @@ def parse_results(provider, body, query):
             url = detail_url(provider, item.get("url"))
             slug = item.get("slug")
             if (not title or not url or not isinstance(slug, str) or urlsplit(url).path != "/movie/" + slug
-                    or url in seen or not all(word in searchable for word in query.casefold().split())):
+                    or url in seen or not matches_title(searchable, query)):
                 continue
             seen.add(url)
             year = str(item.get("year", ""))
@@ -262,7 +263,7 @@ def parse_results(provider, body, query):
             if not isinstance(channel, dict) or channel.get("name") != "blender_open_movies" or channel.get("host") != provider["host"]:
                 continue
             title = _text(video.get("name"))
-            if (not title or not all(word in title.casefold() for word in query.casefold().split())
+            if (not title or not matches_title(title, query)
                     or re.search(r"making.of|trailer|teaser|behind.the.scenes|showreel", title, re.I)):
                 continue
             url = detail_url(provider, video.get("url"))
@@ -285,7 +286,7 @@ def parse_results(provider, body, query):
             continue
         url = card["links"][0]
         # Never include recommendations just because they occurred on a search page.
-        if url in seen or not all(word in title.casefold() for word in query.casefold().split()):
+        if url in seen or not matches_title(title, query):
             continue
         seen.add(url)
         year = _text("".join(card["year"]), 4)

@@ -71,7 +71,7 @@ window.desktop.onStatus(data => {
     if (data.gateText) $('gateText').textContent=data.gateText;
     if (typeof data.manualWeb === 'boolean') manualWeb=data.manualWeb;
     if (typeof data.inline === 'boolean') inline=data.inline;
-    $('modeLabel').textContent=inline?'兼容播放 · 仅视频':manualWeb?'网页播放':'内置播放';
+    if(data.playbackPhase)$('modeLabel').textContent=({inline:'兼容播放 · 仅视频',web:'网页播放',builtin:'内置播放',source_failed:'来源未就绪',awaiting_frame:'等待首帧',identifying:'正在识别'})[data.playbackPhase]||'准备播放';
     if (typeof data.host === 'boolean') $('gateChange').hidden=!data.host;
     if (data.message) { $('status').textContent = data.message; $('status').title = data.message; }
     if (data.finder) finder();

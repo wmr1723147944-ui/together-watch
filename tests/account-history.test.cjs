@@ -35,6 +35,14 @@ function harness(existing){
 }
 const record=(store,program=p,time=40)=>store.record(program,{ready:true,time,duration:300});
 
+test('补全账号历史标题不修改观看时间或进度',async()=>{
+    const h=harness();await h.api.refresh();await h.api.authenticate('login',{username:'alice'});
+    record(h.api.store,p,41);await h.api.flush();
+    const before=h.api.store.list()[0];h.api.store.enrich(p,{title:'片名',label:'第3集'});await h.api.flush();
+    const saved=h.db.get('alice').rows[0];
+    assert.deepEqual([saved.title,saved.label,saved.time,saved.updated],['片名','第3集',41,before.updated]);
+});
+
 test('account history groups legacy episodes from different devices, syncs a whole-card deletion, and preserves guest history',async()=>{
     const h=harness(),other={...p,item:'other'};
     record(h.local,p,30);await h.api.refresh();await h.api.authenticate('login',{username:'alice'});

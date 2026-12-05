@@ -26,6 +26,18 @@
     // Episode identity remains the unit for recording, sync and resume tickets.
     // Group only the reading view; legacy rows need no destructive migration.
     function titleKey(p) { return identity(p) ? p.source + ':' + encodeURIComponent(p.item) : ''; }
+    // The newest episode represents each of 100 films. Independently keep
+    // the 100 newest episode positions; overlapping records are stored once.
+    function retainRows(rows) {
+        const titles=new Set(), kept=[];
+        const sorted=rows.filter(r=>identity(r) && Number.isFinite(r.time)).sort((a,b)=>b.updated-a.updated);
+        for(const [index,row] of sorted.entries()){
+            const title=titleKey(row),representative=titles.size<100 && !titles.has(title);
+            if(representative)titles.add(title);
+            if(index<100 || representative)kept.push(row);
+        }
+        return kept;
+    }
     function listTitles(rows) {
         const titles = new Map();
         const byRecency = rows.filter(r => identity(r) && Number.isFinite(r.time))
@@ -60,7 +72,7 @@
         return {
             enabled: () => read().enabled !== false,
             setEnabled(value) { const s = read(); s.enabled = !!value; return write(s); },
-            list: () => read().rows.filter(r => identity(r) && Number.isFinite(r.time)).slice(0, 100),
+            list: () => retainRows(read().rows),
             metadata(p) { const key = identity(p), s = read(); return s.meta[key] || s.rows.find(r => identity(r) === key) || null; },
             remember(p, meta) {
                 const key = identity(p), s = read(); if (!key || s.enabled === false) return;
@@ -75,6 +87,23 @@
                 delete s.meta[key]; s.meta[key] = next; s.deleted = s.deleted.filter(k => k !== key);
                 for (const old of Object.keys(s.meta).slice(0, -150)) delete s.meta[old]; write(s);
             },
+            enrich(p, meta) {
+                const key=identity(p),s=read();
+                if(!key || s.enabled===false || s.deleted.includes(key))return false;
+                const row=s.rows.find(r=>identity(r)===key);
+                const next=cleanMeta(p,{...row,...s.meta[key]});
+                let changed=false;
+                for(const [field,placeholder,id,limit] of [['title',p.source+' · 观看记录',p.item,160],['label','上次观看的集数',p.episode,80]]){
+                    const value=typeof meta?.[field]==='string'?meta[field].trim().slice(0,limit):'';
+                    if(!value || value===placeholder || value===id)continue;
+                    if(next[field]===placeholder || next[field]===id){next[field]=value;changed=true;}
+                    if(row && (!row[field] || row[field]===placeholder || row[field]===id)){row[field]=next[field];changed=true;}
+                }
+                if(!changed)return false;
+                s.meta[key]=next;
+                for(const old of Object.keys(s.meta).slice(0,-150))delete s.meta[old];
+                return write(s);
+            },
             record(p, sample) {
                 const key = identity(p), s = read();
                 if (!key || s.enabled === false || s.deleted.includes(key) || !sample?.ready || sample.active === false || sample.seeking
@@ -87,9 +116,9 @@
                 const meta = s.meta[key] || previous || cleanMeta(p, { title:sample.title });
                 const row = { ...cleanMeta(p, meta), time:sample.time,
                     duration:Number.isFinite(sample.duration) ? Math.max(0, Math.min(604800, sample.duration)) : 0, updated };
-                s.rows = [row, ...s.rows.filter(r => identity(r) !== key)].sort((a,b)=>b.updated-a.updated).slice(0, 100); return write(s);
+                s.rows = retainRows([row, ...s.rows.filter(r => identity(r) !== key)]); return write(s);
             },
-            remove(p) { const key = identity(p), s = read(); s.rows = s.rows.filter(r => identity(r) !== key); delete s.meta[key]; s.deleted = [...s.deleted.filter(k => k !== key), key].slice(-100); if (s.resume?.key === key) delete s.resume; write(s); },
+            remove(p) { const key = identity(p), s = read(); s.rows = s.rows.filter(r => identity(r) !== key); delete s.meta[key]; s.deleted = [...s.deleted.filter(k => k !== key), key].slice(-199); if (s.resume?.key === key) delete s.resume; write(s); },
             removeTitle(p) {
                 const title=titleKey(p), s=read();
                 if(!title)return [];
@@ -97,7 +126,7 @@
                 if(!keys.size)return [];
                 s.rows=s.rows.filter(r=>!keys.has(identity(r)));
                 for(const key of Object.keys(s.meta))if(key.startsWith(title+':'))delete s.meta[key];
-                s.deleted=[...s.deleted.filter(k=>!keys.has(k)),...keys].slice(-100);
+                s.deleted=[...s.deleted.filter(k=>!keys.has(k)),...keys].slice(-199);
                 if(s.resume?.key?.startsWith(title+':'))delete s.resume;
                 return write(s)?[...keys]:[];
             },
@@ -111,7 +140,7 @@
             },
         };
     }
-    const api = { identity, listTitles, createStore, posterMetadata, KEY };
+    const api = { identity, listTitles, retainRows, createStore, posterMetadata, KEY };
     if (typeof module === 'object' && module.exports) module.exports = api;
     else {
         try { api.store = createStore(root.localStorage); } catch { api.store = createStore({ getItem() {}, setItem() { throw Error('storage unavailable'); } }); }

@@ -4,6 +4,7 @@ import re
 import unicodedata
 from urllib.parse import quote, urlencode, urlparse
 from site_directory import DIRECTORY, site_entries
+from title_matching import matches_title
 
 
 REVIEW_DATE = "2026-10-14"
@@ -170,14 +171,13 @@ def discovery_context(query="", disabled_providers=(), disabled_films=(),
     query = normalize_query(query)
     source_type = source_type if source_type in SOURCE_TYPES else "all"
     quality = "4k" if quality == "4k" else "all"
-    tokens = query.lower().split()
     films = []
     for film in OPEN_FILMS:
         if film["id"] in disabled_films:
             continue
         searchable = normalize_query(" ".join((film["title"], film["aliases"]))).lower()
         films.append({**film, "searchable": searchable, "matches":
-                      all(token in searchable for token in tokens)
+                      matches_title(searchable, query)
                       and (quality != "4k" or film.get("has_4k_evidence", False))})
     sources = []
     for source in FREE_SOURCES:

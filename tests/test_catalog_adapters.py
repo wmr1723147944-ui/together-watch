@@ -15,6 +15,13 @@ class CatalogAdaptersTests(unittest.TestCase):
         search._cache.clear(); application.rate_buckets.clear()
         self.client=application.app.test_client()
 
+    def test_search_response_keeps_equivalent_seasons_but_not_season_twenty(self):
+        body='<a href="/mv/123.html">示例剧 第二季</a><a href="/mv/456.html">示例剧 第20季</a>'
+        for query in ('示例剧 S2','示例剧第2季','示例剧 第二季'):
+            with self.subTest(query=query),patch.object(search,'_fetch_path',return_value=body):
+                response=self.client.post('/api/discover/search',json=dict(source='pkavi',q=query))
+                self.assertEqual([r['title'] for r in response.json['results']],['示例剧 第二季'])
+
     def test_search_and_detail_public_metadata_to_exact_invitation(self):
         for source,item,page,play in CASES:
             with self.subTest(source=source):

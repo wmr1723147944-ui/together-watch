@@ -3,6 +3,7 @@ import re
 from html.parser import HTMLParser
 from urllib.parse import quote, unquote, urljoin, urlsplit
 from poster_policy import poster_candidates, poster_attribute_candidates
+from title_matching import matches_title
 
 PROVIDERS = {
     'kanju': dict(id='kanju', name='看剧 AI', host='www.kanju.ai', path='/collections/browse', param='q',
@@ -121,7 +122,7 @@ def search_rows(source, body, query):
         if not item: continue
         recognized = True
         title = clean(a['title'] or ''.join(a['text']))
-        if not title or item in seen or not all(t in title.casefold() for t in query.casefold().split()): continue
+        if not title or item in seen or not matches_title(title, query): continue
         seen.add(item)
         rows.append(dict(title=title, page_url='https://' + PROVIDERS[source]['host'] + public_path(source, a['href']),
                          source_id=source, source_name=PROVIDERS[source]['name'], playback_verified=False,

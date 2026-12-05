@@ -189,6 +189,7 @@ public final class MainActivity extends ComponentActivity {
     private String playerAgent = "", webSyncScript = "", catalogScript = "", pageLayoutScript = "";
     private JSONObject currentHistoryContext, nativeHistoryContext;
     private int historyContextPage = -1;
+    private long nativeHistoryProbeAt;
     private String playerBridgeNotice = "";
     private volatile int videoPageGeneration = 0;
     private ProgramPolicy.Selection pendingSetupSelection = null;
@@ -692,6 +693,7 @@ public final class MainActivity extends ComponentActivity {
                 if(!owner.isEmpty())connection.setRequestProperty("Authorization","Bearer "+owner);
                 if(selection!=null){
                     JSONObject s=new JSONObject().put("source",selection.source).put("item",selection.item).put("episode",selection.episode);
+                    if(selection.line!=null)s.put("line",selection.line);
                     byte[] body=new JSONObject().put("selection",s).toString().getBytes(StandardCharsets.UTF_8);
                     connection.setDoOutput(true);connection.setRequestProperty("Content-Type","application/json");
                     try(java.io.OutputStream out=connection.getOutputStream()){out.write(body);}
@@ -723,7 +725,8 @@ public final class MainActivity extends ComponentActivity {
         if(data==null || data.optLong("revision")<1 || data.optLong("revision")>9007199254740991L)return null;
         JSONObject p=data.optJSONObject("program");if(p==null)return null;
         ProgramPolicy.Selection selection=ProgramPolicy.create(p.optString("source"),p.optString("item"),p.optString("episode"));
-        return selection!=null && selection.page.equals(p.optString("page")) && selection.exact()==p.optBoolean("exact_episode") ? selection:null;
+        if(selection==null || !selection.page.equals(p.optString("page")) || selection.exact()!=p.optBoolean("exact_episode"))return null;
+        return !p.has("line")?selection:(p.opt("line") instanceof String?ProgramPolicy.withLine(selection,p.optString("line")):null);
     }
 
     private void chooseSelection(ProgramPolicy.Selection selection) {
@@ -924,7 +927,24 @@ public final class MainActivity extends ComponentActivity {
         return actual!=null && actual.source.equals(programSelection.source) && actual.item.equals(programSelection.item) && actual.episode.equals(programSelection.episode);
     }
     private void samplePlayer(int generation) {
-        if(nativePlayer.isActive()) {currentHistoryContext=nativeHistoryContext;samplePlayerWithHistory(generation);return;}
+        if(nativePlayer.isActive()) {
+            final JSONObject locked=nativeHistoryContext;
+            long now=android.os.SystemClock.elapsedRealtime();
+            if(locked!=null && (locked.optString("title").isEmpty() || locked.optString("label").isEmpty()) && now-nativeHistoryProbeAt>8000){
+                nativeHistoryProbeAt=now;
+                final int page=videoPageGeneration;
+                videoWebView.evaluateJavascript(catalogScript+";TogetherWatchCatalogAdapters.historyContext(document,location.href)",result->{
+                    if(!bridgeCurrent(generation) || page!=videoPageGeneration || locked!=nativeHistoryContext || !nativePlayer.isActive())return;
+                    try{
+                        if(result==null || result.length()>4096)return;
+                        JSONObject fresh=new JSONObject(result), a=locked.getJSONObject("program"), b=fresh.getJSONObject("program");
+                        for(String k:new String[]{"source","item","episode"})if(!a.getString(k).equals(b.getString(k)))return;
+                        for(String k:new String[]{"title","label"})if(locked.optString(k).isEmpty())locked.put(k,fresh.optString(k));
+                    }catch(Exception ignored){}
+                });
+            }
+            currentHistoryContext=locked;samplePlayerWithHistory(generation);return;
+        }
         if(finding || awaitingEpisode || videoLoading) {currentHistoryContext=null;samplePlayerWithHistory(generation);return;}
         final int page=videoPageGeneration;
         final long revision=programRevision;
@@ -997,6 +1017,9 @@ public final class MainActivity extends ComponentActivity {
             sample.put("title",videoWebView.getTitle()==null?"":videoWebView.getTitle().substring(0,Math.min(160,videoWebView.getTitle().length())));
             sample.put("history_context",currentHistoryContext==null?JSONObject.NULL:currentHistoryContext);
             sample.put("program_revision",revision);
+            sample.put("playback_phase",!preferWebThisPage && !preparationFailure.isEmpty()?"source_failed":
+                sample.optBoolean("active")?(sample.optBoolean("ready")?(nativePlayer.isActive()?"builtin":"web"):"awaiting_frame"):
+                preferWebThisPage && !awaitingEpisode && !videoLoading?"web":"identifying");
         }catch(Exception ignored){}
         boolean apply=revision>0 && appliedProgramRevision!=revision && !awaitingEpisode && !finding && programSelection!=null && sample.optBoolean("active");
         String script="(function(){const b=window.TogetherWatchMobile;if(!b)return null;b.context?.({owner:"+(!ownerKey.isEmpty())+"});"

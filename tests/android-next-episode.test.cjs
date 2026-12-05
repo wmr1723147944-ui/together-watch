@@ -22,6 +22,13 @@ test('看剧 AI：按集数而非倒序列表位置或不透明 ID 选择',()=>{
     const doc=catalogue([correct,link('ep-xyz','原站选集 · 第12集 · 正在看'),link('ep-zzz','原站选集 · 第11集')]);
     assert.equal(next(doc,origin,program,false),correct.href);
 });
+test('原站仅呈现一页时，两端边界都不能当作全剧首尾；中文百位可相邻',()=>{
+    const current=link('ep-xyz','第一百零四集'),other=link('ep-next','第一百零五集');
+    const d=catalogue([current]);d.getElementById('discoveryEpisodes').getAttribute=()=>'loaded_page';
+    for(const direction of [-1,1])assert.equal(next(d,origin,program,false,direction),'incomplete');
+    assert.equal(next(catalogue([other,current]),origin,program,false),other.href);
+    assert.notEqual(next(catalogue([link('ep-xyz','第一百四集'),other]),origin,program,false),other.href);
+});
 
 test('第四集下一集是第五集，即使目录第一项为最后一集',()=>{
     const p={...program,episode:'ep-id4'};

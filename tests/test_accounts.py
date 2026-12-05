@@ -162,6 +162,15 @@ class AccountTests(unittest.TestCase):
         self.post('history',dict(revision=2,upserts=[dict(row('next'),updated=1,time=10)]))
         self.assertEqual(next(r for r in self.history().json['rows'] if r['episode']=='next')['time'],25)
 
+    def test_long_series_does_not_evict_other_film(self):
+        self.register()
+        self.post('history',dict(revision=0,upserts=[dict(row(),item='film',updated=1)]))
+        self.post('history',dict(revision=1,upserts=[dict(row('ep'+str(i)),updated=i+2) for i in range(100)]))
+        rows=self.history().json['rows']
+        self.assertEqual(len(rows),101)
+        self.assertEqual(rows[0]['episode'],'ep99')
+        self.assertEqual(rows[-1]['item'],'film')
+
     def test_password_change_invalidates_other_sessions_and_delete_cascades(self):
         self.register()
         old=self.client.get_cookie('session').value

@@ -41,6 +41,24 @@ class WatchRoomTests(unittest.TestCase):
         self.assertEqual(selection, response.json)
         self.assertNotIn('owner', str(events))
 
+    def test_guest_receives_updated_line_for_same_episode(self):
+        sel=dict(source='kanju',item='film',episode='ep-one',line='public:one')
+        created=self.client.post('/api/watch-rooms',json={'selection':sel}).json
+        route='/api/watch-rooms/'+created['room']+'/program'
+        guest=application.app.test_client()
+        p=guest.get(route).json['program']
+        self.assertEqual(p['line'],'public:one')
+        self.assertEqual(p['page'],'https://www.kanju.ai/player/film?episode=one')
+        socket=application.socketio.test_client(application.app)
+        self.sockets.append(socket)
+        socket.emit('join',dict(room=created['room'],username='host',role='companion'))
+        socket.emit('video_event',dict(room=created['room'],type='seek',time=35,program_revision=1))
+        self.client.put(route,json={'selection':dict(sel,line='two')},headers={'Authorization':'Bearer '+created['owner']})
+        self.assertEqual(guest.get(route).json['program'],dict(p,line='two'))
+        self.assertEqual(application.room_states[created['room']]['time'],35)
+        for bad in [dict(sel,line=[]),dict(sel,line='a&token=x'),dict(SINTEL,line='x'),dict(sel,episode='page')]:
+            self.assertIsNone(normalize_program(bad,{'kanju'}))
+
     def test_only_owner_can_change_and_cannot_change_other_room(self):
         a, b = self.create(), self.create()
         route = '/api/watch-rooms/' + a['room'] + '/program'

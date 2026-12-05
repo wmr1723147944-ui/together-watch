@@ -23,6 +23,21 @@ test('resume does not overwrite last position until the player reaches it',()=>{
     h.receive(10);assert.deepEqual(h.seeks,[380]);assert.equal(h.store.list()[0].time,380);
     h.experience.destroy();assert.equal(h.store.list()[0].time,380);
 });
+test('late metadata updates the card, not the timestamp; a deleted row stays deleted',()=>{
+    const h=harness();h.receive(25,{playing:false,session:1,history_context:{program:p}});
+    const original=h.store.list()[0];
+    h.advance(7000);const ctx={program:p,title:'测试剧',label:'第5集'};
+    h.receive(25,{playing:false,session:1,history_context:ctx});
+    assert.deepEqual(h.store.list()[0],{...original,title:ctx.title,label:ctx.label});
+    h.store.remove(p);h.advance(7000);h.receive(39,{session:1,history_context:{...ctx,title:'又到达的标题'}});
+    assert.deepEqual(h.store.list(),[]);
+});
+test('watching a hundred episodes of one title retains the other film locally',()=>{
+    const h=harness();h.store.record(p,{ready:true,time:40});
+    for(let i=1;i<=101;i++){h.advance(1000);h.store.record({...p,item:'other',episode:'ep-'+i},{ready:true,time:5+i});}
+    assert.equal(h.store.list().length,101);assert.equal(h.store.list().find(r=>r.item===p.item).time,40);
+    assert.equal(h.store.list()[0].episode,'ep-101');
+});
 test('resume retries then accepts confirmed position or explicit manual seek',()=>{
     const h=harness();h.store.record(p,{ready:true,time:380});h.store.prepare(p);
     h.receive(10);h.advance(5000);h.receive(15);assert.equal(h.seeks.length,2);

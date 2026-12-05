@@ -56,10 +56,10 @@
     function replay(op){
         const s=read();
         if(op.type==='put'){
-            s.rows=[op.row,...(s.rows||[]).filter(r=>H.identity(r)!==H.identity(op.row))].slice(0,100);
+            s.rows=H.retainRows([op.row,...(s.rows||[]).filter(r=>H.identity(r)!==H.identity(op.row))]);
             s.deleted=(s.deleted||[]).filter(k=>k!==H.identity(op.row));
         } else if(op.type==='delete'){
-            s.rows=(s.rows||[]).filter(r=>H.identity(r)!==op.key);s.deleted=[...new Set([...(s.deleted||[]),op.key])].slice(-100);
+            s.rows=(s.rows||[]).filter(r=>H.identity(r)!==op.key);s.deleted=[...new Set([...(s.deleted||[]),op.key])].slice(-199);
         } else if(op.type==='clear'){s.rows=[];s.meta={};delete s.resume;}
         else if(op.type==='enabled')s.enabled=op.value;
         s.pending=[...(s.pending||[]),op];write(s);
@@ -162,13 +162,13 @@
         })();return flushing;
     }
     const store={};
-    for(const method of ['enabled','list','metadata','remember','record','remove','removeTitle','clear','prepare','takeResume','setEnabled'])store[method]=(...args)=>{
+    for(const method of ['enabled','list','metadata','remember','enrich','record','remove','removeTitle','clear','prepare','takeResume','setEnabled'])store[method]=(...args)=>{
         if(!ready)return method==='list'?[]:method==='enabled'?false:method==='takeResume'?null:undefined;
         const active=user?accountStore():local;
         const result=active[method](...args);
         if(user){
             if(method==='remember' && H.identity(args[0])){const s=read();s.reopened=[...new Set([...(s.reopened||[]),H.identity(args[0])])].slice(-100);write(s);}
-            if(method==='record'&&result){const row=active.list().find(r=>H.identity(r)===H.identity(args[0]));if(row)enqueue({type:'put',row});}
+            if((method==='record'||method==='enrich')&&result){const row=active.list().find(r=>H.identity(r)===H.identity(args[0]));if(row)enqueue({type:'put',row});}
             else if(method==='remove'){const s=read();s.reopened=(s.reopened||[]).filter(k=>k!==H.identity(args[0]));write(s);enqueue({type:'delete',key:H.identity(args[0])});}
             else if(method==='removeTitle' && result.length){
                 const keys=new Set(result),s=read();s.reopened=(s.reopened||[]).filter(k=>!keys.has(k));write(s);
@@ -197,7 +197,7 @@
         const current=new Map(store.list().map(r=>[H.identity(r),r]));
         let count=0;
         for(const row of local.list())if(!current.has(H.identity(row))||row.updated>current.get(H.identity(row)).updated){
-            const s=read();s.rows=[row,...(s.rows||[]).filter(r=>H.identity(r)!==H.identity(row))].slice(0,100);write(s);enqueue({type:'put',row});count++;
+            const s=read();s.rows=H.retainRows([row,...(s.rows||[]).filter(r=>H.identity(r)!==H.identity(row))]);write(s);enqueue({type:'put',row});count++;
         }
         await flush();return count;
     }

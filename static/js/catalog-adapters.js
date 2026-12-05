@@ -57,6 +57,21 @@
     const publicId = value => typeof value==='string' && /^[A-Za-z0-9_-]{1,160}(?::[A-Za-z0-9_-]{1,80})?$/.test(value);
     const text = (value, max=160) => typeof value === 'string'
         ? value.replace(/[\x00-\x1f\x7f\u202a-\u202e\u2066-\u2069]/g,' ').replace(/\s+/g,' ').trim().slice(0,max) : '';
+    function seasonText(value) {
+        const digits='〇一二三四五六七八九';
+        return String(value??'').normalize('NFKC').toLowerCase()
+            .replace(/(^|[^a-z0-9])(?:season\s*|s)(\d{1,3})(?![a-z0-9])/g,(_,before,n)=>before+'第'+Number(n)+'季')
+            .replace(/第\s*(\d{1,3}|[一二两三四五六七八九]?十[一二两三四五六七八九]?|[一二两三四五六七八九])\s*([季部])/g,(_,num,unit)=>{
+                const [t,u]=num.replace(/两/g,'二').split('十');
+                const n=/^\d+$/.test(num)?Number(num):u===undefined?digits.indexOf(t):(t?digits.indexOf(t):1)*10+(u?digits.indexOf(u):0);
+                return '第'+n+unit;
+            });
+    }
+    function filmKey(value) {return seasonText(value).replace(/[\s\u200b-\u200d\ufeff·•:._\-—]+/g,'');}
+    function matchesTitle(value,query) {
+        const hay=filmKey(value);
+        return seasonText(query).trim().split(/\s+/).filter(Boolean).every(word=>hay.includes(filmKey(word)));
+    }
     function urlFor(source, value) {
         if (typeof source !== 'string' || !Object.hasOwn(sources, source)) return null;
         const rule = sources[source];
@@ -99,7 +114,11 @@
         for (const [source, rule] of Object.entries(sources)) {
             if(source==='kanju') {
                 const u=urlFor(source,value), d=detail(source,value);
-                if(d && u.searchParams.has('episode')) return selection(source,d.item,'ep-'+u.searchParams.get('episode'));
+                if(d && u.searchParams.has('episode')) {
+                    const s=selection(source,d.item,'ep-'+u.searchParams.get('episode'));
+                    const line=u.searchParams.get('line');
+                    return s && line ? {...s,line,page:s.page+'&line='+encodeURIComponent(line)} : s;
+                }
                 continue;
             }
             const u=urlFor(source,value), match=u && rule.play.exec(u.pathname);
@@ -140,7 +159,7 @@
         if (req.kind==='search') {
             for (const row of (Array.isArray(raw.results)?raw.results:[]).slice(0,120)) {
                 const d=detail(req.source,row?.page_url), title=text(row?.title);
-                if (!d || !title || seen.has(d.page) || !req.q.toLowerCase().split(/\s+/).every(t=>title.toLowerCase().includes(t))) continue;
+                if (!d || !title || seen.has(d.page) || !matchesTitle(title,req.q)) continue;
                 seen.add(d.page); result.results.push({title,page_url:d.page,source_id:req.source,source_name:sources[req.source].name,
                     kind:'third_party_index',playback_verified:false,synchronization_verified:false,quality:'未核实',access:'以原站为准',
                     poster_url:posterCandidates([row.poster_url,...(Array.isArray(row.poster_candidates)?row.poster_candidates:[])],'https://'+sources[req.source].host)[0]||null,
@@ -320,5 +339,5 @@
         return {program:{source:program.source,item:program.item,episode:program.episode},
             title:text(doc.querySelector('h1')?.textContent||'',160),label};
     }
-    return {sources,text,publicId,urlFor,detail,selection,fromPage,request,expectedPage,normalizeResult,readDocument,pollDirectory,episodeReady,historyContext,posterDomains,safePosterUrl,posterCandidates,elementPosters};
+    return {sources,text,filmKey,matchesTitle,publicId,urlFor,detail,selection,fromPage,request,expectedPage,normalizeResult,readDocument,pollDirectory,episodeReady,historyContext,posterDomains,safePosterUrl,posterCandidates,elementPosters};
 });

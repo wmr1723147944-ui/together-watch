@@ -10,9 +10,12 @@ import java.util.regex.Pattern;
 final class ProgramPolicy {
     static final String PUBLIC_ID = "[A-Za-z0-9_-]{1,160}(?::[A-Za-z0-9_-]{1,80})?";
     static final class Selection {
-        final String source, item, episode, page;
+        final String source, item, episode, page, line;
         Selection(String source, String item, String episode, String page) {
-            this.source=source; this.item=item; this.episode=episode; this.page=page;
+            this(source,item,episode,page,null);
+        }
+        private Selection(String source, String item, String episode, String page, String line) {
+            this.source=source; this.item=item; this.episode=episode; this.page=page; this.line=line;
         }
         boolean exact() { return !episode.equals("page"); }
         boolean needsConfirmation() { return source.equals("cupfox") || source.equals("yhdmoe") || source.equals("kanju"); }
@@ -48,6 +51,10 @@ final class ProgramPolicy {
         }
         return page==null ? null : new Selection(source,item,episode,page);
     }
+    static Selection withLine(Selection base,String line) {
+        if(base==null || !base.source.equals("kanju") || !base.exact() || base.line!=null || !matches(line,PUBLIC_ID))return null;
+        return new Selection(base.source,base.item,base.episode,base.page+"&line="+encode(line),line);
+    }
     static Selection handoff(String value, String server) {
         try {
             URI u=new URI(value);
@@ -69,15 +76,17 @@ final class ProgramPolicy {
             if(!"https".equals(u.getScheme()) || u.getUserInfo()!=null || u.getPort()!=-1) return null;
             if("www.kanju.ai".equals(u.getHost()) || "kanju.ai".equals(u.getHost())) {
                 if(u.getFragment()!=null || !u.getPath().startsWith("/player/")) return null;
-                String ep="page";java.util.Set<String> seen=new java.util.HashSet<>();
+                String ep="page",line=null;java.util.Set<String> seen=new java.util.HashSet<>();
                 if(u.getRawQuery()!=null) for(String part:u.getRawQuery().split("&")) {
                     String[] kv=part.split("=",2);String k=decode(kv[0]);
                     if(!matches(k,"episode|line|from|resume|adult") || !seen.add(k)) return null;
                     String v=kv.length==2?decode(kv[1]):"";
                     if((k.equals("episode") || k.equals("line")) && !matches(v,PUBLIC_ID)) return null;
                     if(k.equals("episode")) ep="ep-"+v;
+                    if(k.equals("line")) line=v;
                 }
-                return create("kanju",u.getPath().substring(8),ep);
+                Selection base=create("kanju",u.getPath().substring(8),ep);
+                return line==null || ep.equals("page")?base:withLine(base,line);
             }
             if(u.getRawQuery()!=null) return null;
             String p=u.getPath();Matcher m;

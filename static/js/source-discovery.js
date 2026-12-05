@@ -277,8 +277,7 @@
             .replace(/\s+/g, ' ').trim()).slice(0, 80).join('').trim();
     }
     function matches(text, query) {
-        const haystack = String(text).normalize('NFKC').toLowerCase();
-        return normalizeQuery(query).toLowerCase().split(' ').filter(Boolean).every(word => haystack.includes(word));
+        return adapters.matchesTitle(text,normalizeQuery(query));
     }
     function searchUrl(base, param, home, query) {
         const value = normalizeQuery(query);

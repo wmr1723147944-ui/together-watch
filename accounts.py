@@ -110,7 +110,7 @@ def snapshot(db, user_id):
     user = db.execute('SELECT enabled,revision FROM users WHERE id=?', (user_id,)).fetchone()
     return dict(enabled=bool(user['enabled']), revision=user['revision'],
                 rows=[json.loads(r['payload']) for r in db.execute(
-                    'SELECT payload FROM history WHERE user_id=? ORDER BY updated DESC LIMIT 100', (user_id,))],
+                    'SELECT payload FROM history WHERE user_id=? ORDER BY updated DESC,rowid DESC LIMIT 199', (user_id,))],
                 deleted=[r['key'] for r in db.execute('SELECT key FROM history_deleted WHERE user_id=?', (user_id,))])
 
 
@@ -335,10 +335,17 @@ def register_accounts(app, rate_limit):
                                'SET payload=excluded.payload,updated=excluded.updated WHERE excluded.updated>=history.updated',
                                (uid, key, json.dumps(row, ensure_ascii=False), row['updated']))
                     db.execute('DELETE FROM history_deleted WHERE user_id=? AND key=?', (uid, key))
-            db.execute('DELETE FROM history WHERE user_id=? AND key NOT IN '
-                       '(SELECT key FROM history WHERE user_id=? ORDER BY updated DESC LIMIT 100)', (uid, uid))
+            titles, evicted = set(), []
+            for index, entry in enumerate(db.execute('SELECT key FROM history WHERE user_id=? ORDER BY updated DESC,rowid DESC', (uid,))):
+                key = entry['key']
+                title = key.rsplit(':', 1)[0]
+                if title not in titles and len(titles) < 100:
+                    titles.add(title)
+                elif index >= 100:
+                    evicted.append((uid, key))
+            db.executemany('DELETE FROM history WHERE user_id=? AND key=?', evicted)
             db.execute('DELETE FROM history_deleted WHERE user_id=? AND key NOT IN '
-                       '(SELECT key FROM history_deleted WHERE user_id=? ORDER BY updated DESC LIMIT 100)', (uid, uid))
+                       '(SELECT key FROM history_deleted WHERE user_id=? ORDER BY updated DESC,rowid DESC LIMIT 199)', (uid, uid))
             db.execute('UPDATE users SET enabled=?,revision=revision+1 WHERE id=?', (int(enabled), uid))
             return jsonify(**snapshot(db, uid))
 

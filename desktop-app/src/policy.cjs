@@ -113,7 +113,7 @@ function pickerSelection(value, current, server = SERVER) {
 }
 function programSelection(value, server = SERVER) {
     const original=catalogAdapters.fromPage(value);
-    if (original) return {source:original.source,item:original.item,episode:original.episode};
+    if (original) return {source:original.source,item:original.item,episode:original.episode,...(original.line?{line:original.line}:{})};
     const selection = playSelection(value, server);
     if (selection) {
         const parts = new URL(value).pathname.split('/');
@@ -138,7 +138,12 @@ function programTarget(value, server = SERVER) {
     let page = selection?.page;
     if (p.source === 'sample' && ['sintel','bunny'].includes(p.item) && p.episode === 'video') page = `https://media.w3.org/2010/05/${p.item}/trailer.mp4`;
     if (p.source === 'kanju' && catalogAdapters.publicId(p.item) && p.episode === 'page') page = `https://www.kanju.ai/player/${encodeURIComponent(p.item)}`;
-    return page && page === p.page ? {...selection, page, revision:value.revision, exact:p.exact_episode === true} : null;
+    if (!page || page!==p.page) return null;
+    if (Object.hasOwn(p,'line')) {
+        if(p.source!=='kanju' || !p.episode.startsWith('ep-') || !catalogAdapters.publicId(p.line))return null;
+        page+='&line='+encodeURIComponent(p.line);
+    }
+    return {...selection,page,revision:value.revision,exact:p.exact_episode===true};
 }
 function isKanju(value) {
     try { const u = new URL(value); return u.protocol === 'https:' && ['www.kanju.ai','kanju.ai'].includes(u.host) && !u.username && !u.password; } catch { return false; }

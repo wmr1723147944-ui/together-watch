@@ -6,7 +6,7 @@
         const timeline=new root.TogetherWatchDanmaku.Timeline();
         let selection=null,revision=0,sample=null,owner=false,count=0,publicRows=[],roomRows=[],epoch=0,lastSaved=0,contextReady=false,resumeChecked=false;
         let available=false,controller=null,lastHistoryRequest=0,recordable=null;
-        let historyKey='',resumePending=null,recordScope=null,lastMedia=null,confirmedMedia=null;
+        let historyKey='',lastMetadata='',resumePending=null,recordScope=null,lastMedia=null,confirmedMedia=null;
         const scope=()=>root.TogetherWatchAccount?.user?.id || 'guest';
         function saveHistory(){
             if(recordable && recordScope===scope() && root.TogetherWatchAccount?.ready!==false)
@@ -86,7 +86,11 @@
                 confirmedMedia={context,session:data.session};
                 if(historyKey!==nextKey || recordScope!==scope()){
                     saveHistory();recordable=null;historyKey=nextKey;recordScope=scope();resumeChecked=false;resumePending=null;lastSaved=0;
-                    if(context.title || context.label)store.remember(program,{title:context.title,label:context.label});
+                    lastMetadata='';
+                }
+                if(context.title || context.label){
+                    const signature=JSON.stringify([context.title,context.label]);
+                    if(signature!==lastMetadata){store.enrich(program,context);lastMetadata=signature;}
                 }
                 if(Date.now()-lastHistoryRequest>15000)requestRoom();
                 // Wait for ownership/presence before recording the startup frame.

@@ -263,7 +263,7 @@ TURN_CONFIGURED = any(
 
 
 app = Flask(__name__)
-CATALOG_UI_VERSION = "20261205-long-directory"
+CATALOG_UI_VERSION = "20261205-room-followups"
 app.jinja_env.globals["catalog_ui_version"] = CATALOG_UI_VERSION
 app.config["CLIENT_RELEASE_DIR"] = os.environ.get("CLIENT_RELEASE_DIR", str(BASE_DIR / "client-releases"))
 app.config.update(
@@ -2407,12 +2407,18 @@ def watch_room_program(room_id):
             if not secrets.compare_digest(supplied.encode("utf-8"), ("Bearer " + entry["owner"]).encode("utf-8")):
                 abort(403)
             if program != entry["program"]:
+                same_episode = all(program[k] == entry["program"][k] for k in ("source","item","episode"))
                 entry.update(program=program, revision=entry["revision"] + 1)
-                room_states.pop(room_id, None)
+                if not same_episode:
+                    room_states.pop(room_id, None)
+                    room_danmaku.pop(room_id, None)
+                else:
+                    # A new route to the same episode is not a restart.
+                    for message in room_danmaku.get(room_id, ()):
+                        message["program_revision"] = entry["revision"]
                 room_playback_leaders.pop(room_id, None)
                 room_buffering.pop(room_id, None)
                 rooms_paused_for_buffering.discard(room_id)
-                room_danmaku.pop(room_id, None)
             room_activity[room_id] = time.time()
             socketio.emit("room_program", public_room_program(room_id), to=room_id)
         return program_response(public_room_program(room_id))

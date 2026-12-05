@@ -4,9 +4,9 @@
     <meta charset="UTF-8">
     <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
     <title>一起看 · 房间</title>
-    <link rel="stylesheet" href="{{ url_for('static', filename='css/account.css', v='20261029-account') }}">
+    <link rel="stylesheet" href="{{ url_for('static', filename='css/account.css', v=catalog_ui_version) }}">
     <link rel="stylesheet" href="{{ url_for('static', filename='css/mobile-room.css') }}">
-    <link rel="stylesheet" href="{{ url_for('static', filename='css/client-room-theme.css', v='20261115-lounge') }}">
+    <link rel="stylesheet" href="{{ url_for('static', filename='css/client-room-theme.css', v=catalog_ui_version) }}">
 </head>
 <body>
     <input type="hidden" id="roomData" value="{{ room_id }}">
@@ -51,9 +51,9 @@
     <script src="{{ url_for('static', filename='js/native-sync.js', v='20261013-solo') }}" defer></script>
     <script src="{{ url_for('static', filename='js/catalog-adapters.js', v=catalog_ui_version) }}" defer></script>
     <script src="{{ url_for('static', filename='js/watch-history.js', v=catalog_ui_version) }}" defer></script>
-    <script src="{{ url_for('static', filename='js/account.js', v='20261104-title-history') }}" defer></script>
+    <script src="{{ url_for('static', filename='js/account.js', v=catalog_ui_version) }}" defer></script>
     <script src="{{ url_for('static', filename='js/danmaku-core.js', v='20261027-history') }}" defer></script>
-    <script src="{{ url_for('static', filename='js/room-experience.js', v='20261029-account') }}" defer></script>
-    <script src="{{ url_for('static', filename='js/mobile-room.js', v='20261115-lounge') }}" defer></script>
+    <script src="{{ url_for('static', filename='js/room-experience.js', v=catalog_ui_version) }}" defer></script>
+    <script src="{{ url_for('static', filename='js/mobile-room.js', v=catalog_ui_version) }}" defer></script>
 </body>
 </html>

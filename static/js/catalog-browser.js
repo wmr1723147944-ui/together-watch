@@ -23,15 +23,7 @@
 
     // Ignore typography, never season/part/edition words. Unknown years can
     // join an unambiguous title; conflicting known remake years stay separate.
-    function filmKey(title) {
-        const digits={'一':1,'二':2,'两':2,'三':3,'四':4,'五':5,'六':6,'七':7,'八':8,'九':9};
-        return String(title || '').normalize('NFKC').toLowerCase().replace(/[\s\u200b-\u200d\ufeff·•:._\-—]+/g, '')
-            .replace(/第([一二两三四五六七八九十\d]+)(季|部)/g,(all,n,unit)=>{
-                if(!/^(?:\d+|[一二两三四五六七八九]|[一二两三四五六七八九]?十[一二两三四五六七八九]?)$/.test(n))return all;
-                const parts=n.split('十'),number=/^\d+$/.test(n)?Number(n):parts.length===2?(digits[parts[0]]||1)*10+(digits[parts[1]]||0):digits[n];
-                return number?'第'+number+unit:all;
-            });
-    }
+    const filmKey=adapters.filmKey;
     function groupResults(records, limit = 12) {
         const groups = new Map(), seen = new Set(), titles = new Map(), entries = [];
         for (const record of records) for (const row of (record.rows || []).slice(0, limit)) {

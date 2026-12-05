@@ -51,8 +51,10 @@ public class ProgramPolicyTest {
         assertNull(ProgramPolicy.create("unknown","x","page"));
         assertNull(ProgramPolicy.create("pkavi","123","0-2"));
     }
-    @Test public void publicNavigationHintsAreRemovedFromInvitations() {
+    @Test public void onlyPublicLineIsRetainedForAnExactEpisode() {
         ProgramPolicy.Selection s=ProgramPolicy.fromPage("https://kanju.ai/player/abc?episode=3&line=2&from=search&resume=25&adult=false");
-        assertNotNull(s);assertEquals("https://www.kanju.ai/player/abc?episode=3",s.page);
+        assertNotNull(s);assertEquals("2",s.line);assertEquals("https://www.kanju.ai/player/abc?episode=3&line=2",s.page);
+        assertNull(ProgramPolicy.withLine(ProgramPolicy.create("kanju","abc","ep-3"),"a&other=x"));
+        assertNull(ProgramPolicy.withLine(ProgramPolicy.create("kanju","abc","page"),"2"));
     }
 }

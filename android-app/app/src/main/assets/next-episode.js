@@ -21,11 +21,12 @@
         let n=numbered ? Number(numbered[1]) : null;
         // Kanju uses opaque IDs; only decode an unambiguous episode label.
         if(n===null) {
-            const cn=/^第([一二两三四五六七八九]|[一二三四五六七八九]?十[一二三四五六七八九]?)[集话期回]$/.exec(title);
+            const cn=/^第\s*([零〇一二两三四五六七八九十百千]+)\s*[集话期回]$/.exec(title);
             if(cn) {
-                const digit=s=>s==='两'?2:'〇一二三四五六七八九'.indexOf(s);
-                const [t,u]=cn[1].split('十');
-                n=u===undefined?digit(t):10*(t?digit(t):1)+(u?digit(u):0);
+                const digits=cn[1].replace(/两/g,'二').replace(/〇/g,'零').replace(/[零一二三四五六七八九]/g,c=>'零一二三四五六七八九'.indexOf(c));
+                if(/^\d{1,4}$/.test(digits))n=Number(digits);
+                else if(/^(?:[1-9]千(?:0(?=[1-9])|(?=[1-9]百)|$))?(?:[1-9]百(?:0(?=[1-9])|(?=[1-9]十)|$))?(?:[1-9]?十)?[1-9]?$/.test(digits))
+                    n=Array.from(digits.matchAll(/(\d?)([千百十])|([1-9])$/g)).reduce((v,m)=>v+(m[2]?Number(m[1]||1)*({千:1000,百:100,十:10}[m[2]]):Number(m[3])),0);
             }
         }
         let line=label.join(' · ');
@@ -44,7 +45,7 @@
         if (first && (direction===1 ? first.n<=Math.floor(current.n)+1 : first.n>=Math.ceil(current.n)-1)
             && (!neighbors[1] || neighbors[1].n!==first.n)
             && rows.filter(r=>r.line===current.line && r.n===current.n).length===1) return first.href;
-        if(!partial && list.getAttribute?.('data-selection-scope')==='partial' && !neighbors.length)return 'incomplete';
+        if(!partial && ['partial','loaded_page'].includes(list.getAttribute?.('data-selection-scope')) && !neighbors.length)return 'incomplete';
         if(!partial) return !neighbors.length && rows.every(r=>r.line!==current.line || r.n!==null)
             ? (direction===1?'end':'start') : 'ambiguous';
     }

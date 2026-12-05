@@ -11,6 +11,15 @@ document.addEventListener('DOMContentLoaded', () => {
     const seats = document.getElementById('memberSeats'), count = document.getElementById('onlineCount');
     function clearMembers() { seats.replaceChildren(); count.textContent = ''; }
     const playerStatus = document.getElementById('mobilePlayerStatus');
+    function phaseText(phase) {
+        switch(phase){
+            case 'source_failed':return '来源未能打开，可重试或换源';
+            case 'awaiting_frame':return '播放器已打开，等待首帧…';
+            case 'web':return '网页播放 · 在上方页面操作';
+            case 'identifying':return '正在识别本集的视频…';
+            default:return '等待播放器就绪…';
+        }
+    }
     const messages = document.getElementById('chatContainer');
     const input = document.getElementById('chatInput');
     const send = document.getElementById('sendBtn');
@@ -178,12 +187,15 @@ document.addEventListener('DOMContentLoaded', () => {
         },
         receive(data) {
             receivedAt = Date.now();
-            if (roomProgram && roomProgram.revision !== appliedProgramRevision) return;
+            if (roomProgram && roomProgram.revision !== appliedProgramRevision) {
+                if(!data?.active && data?.program_revision===roomProgram.revision)playerStatus.textContent=phaseText(data.playback_phase);
+                return;
+            }
             if(data?.program_revision && data.program_revision!==appliedProgramRevision)return;
             if (!data?.active) {
                 experience.receive(data,false);
                 if (companion) stopNative();
-                playerStatus.textContent = '网页播放 · 在上方页面操作';
+                playerStatus.textContent = phaseText(data?.playback_phase);
                 return;
             }
             const actual=data.history_context?.program;
@@ -197,7 +209,7 @@ document.addEventListener('DOMContentLoaded', () => {
             }
             if (nativeSession !== data.session) startNative(data.session);
             if (!companion?.connected) {
-                playerStatus.textContent = data.error || '播放器已打开，正在连接房间同步…';
+                playerStatus.textContent = data.error || (!data.ready?phaseText('awaiting_frame'):'播放器已打开，正在连接房间同步…');
                 return;
             }
             if (Date.now() - lastProbe > 10000) {
@@ -207,8 +219,9 @@ document.addEventListener('DOMContentLoaded', () => {
             }
             sync.receive(data, data.events || []);
             experience.receive(data,sync.initialized && !sync.awaitingCommand);
-            playerStatus.textContent = data.error || (!data.ready ? '内置播放器正在缓冲…'
-                : !sync.initialized ? '正在获取房间进度…' : '内置播放 · 同步已连接');
+            const mode=data.playback_phase==='web'?'网页播放':data.playback_phase==='inline'?'房间播放':data.playback_phase==='builtin'?'内置播放':'播放';
+            playerStatus.textContent = data.error || (!data.ready ? phaseText('awaiting_frame')
+                : !sync.initialized ? '正在获取房间进度…' : mode+' · 同步已连接');
             if (sync.roomDuration > 0 && data.duration > 0 && Math.abs(sync.roomDuration - data.duration) > 10) {
                 playerStatus.textContent = '影片时长不同，请确认双方打开同一集、同一版本';
             }
