@@ -423,6 +423,7 @@
                         meta:{title:detailTitle,label,poster:artwork[0]||'',poster_candidates:artwork,year:row.year||previous?.year,fromPicker:!!row.current_episode||!!row.in_room} });
                 }
                 const found = episodes.length;
+                list.setAttribute?.('data-selection-scope',data.selection_scope||'');
                 renderEpisodes(); if (filter) filter.hidden = found <= 100;
                 status.textContent = found ? `${found} 个选集 · Windows ${source==='huarw'?'0.6.4':source==='kanju'?'0.6.0':hasAdapter(source)?'0.5.0':'0.4.0'} / 安卓 ${['kanju','pkavi','233dm'].includes(source)?'0.3.11':'0.3.0'} 可选好再建房，朋友粘贴邀请自动跟随。`
                     : data.status === 'client_required' ? '看剧 AI 的统一选集需要 Windows 0.6.0 或安卓 0.3.11；网页和旧版请改用原站选集。'
@@ -435,6 +436,8 @@
                 if (data.selection_scope==='loaded_page') status.textContent += ' 这里只显示原站当前已加载的集数，其余请在原站选择；不表示已验证可播放。';
                 if (found && row.current_episode) status.textContent='选择另一集后，会在当前房间换集，朋友自动跟随。'+(data.selection_scope==='loaded_page'?' 仅显示原站已加载的集数。':'');
                 if (found && row.in_room && !row.current_episode) status.textContent='确认下方集数后换源，朋友自动跟随。不同来源剪辑可能不同，将从所选集开头播放。';
+                if(found && data.selection_scope==='partial')status.textContent='暂时读到 '+found+' 集，原站目录还未读全。可重试读取其余集数。';
+                if(found && data.selection_scope==='partial')retryActions();
                 if (!found) retryActions(data.status!=='client_required');
                 hooks.onLoaded?.({source,page:url,title:detailTitle,currentTitle:data.episodes.find(e=>e?.id===row.current_episode)?.title||''});
             } catch (_) {

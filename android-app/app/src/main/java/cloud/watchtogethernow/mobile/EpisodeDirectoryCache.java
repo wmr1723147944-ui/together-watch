@@ -12,7 +12,7 @@ final class EpisodeDirectoryCache {
     private static String key(JSONObject req) {return req.optString("source")+"|"+req.optString("item");}
     void remember(JSONObject req,JSONObject data,long now) {
         if(!"detail".equals(req.optString("kind")) || !"ok".equals(data.optString("status"))
-            || !req.optString("source").equals(data.optString("source_id"))
+            || "partial".equals(data.optString("selection_scope")) || !req.optString("source").equals(data.optString("source_id"))
             || !req.optString("item").equals(data.optString("item_id")) || !req.optString("url").equals(data.optString("page_url")))return;
         try {
             JSONArray rows=data.optJSONArray("episodes"),clean=new JSONArray();
@@ -28,6 +28,7 @@ final class EpisodeDirectoryCache {
             JSONObject saved=new JSONObject().put("source_id",req.optString("source")).put("item_id",req.optString("item"))
                 .put("page_url",req.optString("url")).put("status","ok").put("episodes",clean)
                 .put("title",data.optString("title").substring(0,Math.min(160,data.optString("title").length())));
+            if(data.has("selection_scope"))saved.put("selection_scope",data.optString("selection_scope"));
             entries.remove(key(req));entries.put(key(req),new Entry(now,saved.toString()));
             while(entries.size()>8)entries.remove(entries.keySet().iterator().next());
         }catch(Exception ignored){}

@@ -53,6 +53,25 @@ exports.run=async({createDesktop,server,until})=>{
         assert.equal(b.state().current.room,secondRoom);assert.equal(b.state().roomView.webContents,secondView);
         const unchanged=await (await net.fetch(server+'/api/watch-rooms/'+secondRoom+'/program')).json();
         assert.equal(unchanged.revision,1);assert.equal(unchanged.program.episode,'ep-five');
+        const stalled=await guest(await room('invite_no_confirmation'),0),client=stalled.c;
+        const source=client.state().video.webContents, roomBefore=client.state().roomView;
+        const execute=source.executeJavaScriptInIsolatedWorld.bind(source);
+        let lost=0;
+        source.executeJavaScriptInIsolatedWorld=(id,scripts,...rest)=>{
+            if(scripts.some(s=>s.code.includes(';TogetherWatchCatalogAdapters.episodeReady(document,'))){
+                lost++;return new Promise(()=>{});
+            }
+            return execute(id,scripts,...rest);
+        };
+        await until('no renderer reply still exposes same-room retry',()=>client.win.webContents.executeJavaScript(
+            '!placeholder.hidden && gateText.textContent.includes("没确认")'),48000);
+        assert.ok(lost>1);assert.equal(client.state().roomView,roomBefore);assert.equal(client.state().builtin,null);
+        source.executeJavaScriptInIsolatedWorld=execute;
+        await client.action('retry-source');
+        await until('retry after missing confirmation opens the correct episode',async()=>{
+            const wc=client.state().builtin?.webContents;return wc&&await wc.executeJavaScript('window.__twBuiltin.state().ready');
+        },18000);
+        assert.equal(client.state().roomView,roomBefore);
         console.log('INVITE RECOVERY PASS: Android-style programme -> invite-only Windows; first-load failure retries; decoded current episode; room retained; bounded failures show recovery panel; original explicitly reloads failed URL.');
     }finally{for(const c of clients)if(!c.win.isDestroyed())c.close();}
 };

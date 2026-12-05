@@ -104,6 +104,22 @@ class AccountTests(unittest.TestCase):
         self.assertEqual(self.post('history',dict(revision=0,user_id=alice['id'],upserts=[row('ep2')])).status_code,200)
         self.assertEqual(self.history().json['rows'][0]['episode'],'ep2')
 
+    def test_colon_ids_account_sync_and_delete_keep_legacy_and_other_series(self):
+        self.register()
+        new = dict(row('ep-episode:200'), item='variant:test')
+        old = row()
+        put = self.post('history', dict(revision=0, upserts=[new, old]))
+        self.assertEqual(put.status_code, 200)
+        self.assertEqual({r['episode'] for r in self.history().json['rows']}, {'ep-episode:200','ep1'})
+        key = 'kanju:variant%3Atest:ep-episode%3A200'
+        self.assertEqual(accounts.history_key(new), key)
+        for invalid in (key.lower(), key.replace('%3A','%2F'), 'kanju:variant:test:ep-episode:200'):
+            self.assertEqual(self.post('history',dict(revision=1,deletes=[invalid])).status_code, 400)
+        self.assertEqual(self.post('history',dict(revision=1,deletes=[key])).status_code, 200)
+        snap=self.history().json
+        self.assertIn(key,snap['deleted'])
+        self.assertEqual([r['episode'] for r in snap['rows']], ['ep1'])
+
     def test_history_conflicts_deletions_disable_and_no_sensitive_fields(self):
         self.register()
         item=row();item.update(cookie='secret',owner='secret',media_url='https://private/?token=secret')

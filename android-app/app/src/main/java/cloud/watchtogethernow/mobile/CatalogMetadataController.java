@@ -238,7 +238,8 @@ final class CatalogMetadataController {
                         if(result.optString("status").equals("ok") && result.optString("source_id").equals(source)
                             && result.optString("item_id").equals(req.optString("item")) && result.optString("page_url").equals(req.optString("url"))
                             && result.optJSONArray("episodes")!=null && result.optJSONArray("episodes").length()>0) {
-                            finish(job,result,true);return;
+                            if(!"partial".equals(result.optString("selection_scope"))){finish(job,result,true);return;}
+                            job.partial=result;
                         }
                     }
                 }catch(Exception ignored){}
@@ -295,7 +296,7 @@ final class CatalogMetadataController {
         // shared adapter's bounded, public title/episode metadata is returned.
         // Metadata may already be present while slow images/ads keep the page loading.
         String code="(()=>{if(location.href!=="+JSONObject.quote(at)+" || !document.body)return null;"
-            +adapters+";const a=window.TogetherWatchCatalogAdapters,r="+job.req+";return {expected:a.expectedPage(r,location.href),data:a.readDocument(document,r)};})()";
+            +adapters+";const a=window.TogetherWatchCatalogAdapters,r="+job.req+";return {expected:a.expectedPage(r,location.href),data:a.pollDirectory(document,r,"+JSONObject.quote(job.id)+")};})()";
         // WebView callbacks can be lost on renderer failure. Keep a deadline
         // watchdog, independent of the JavaScript callback.
         job.watchdog=()->timeout(job);
@@ -314,7 +315,9 @@ final class CatalogMetadataController {
                 if(envelope.optBoolean("expected") && (state.equals("ok") || state.equals("no_episodes"))) {
                     boolean empty=state.equals("no_episodes") || job.req.optString("kind").equals("search") && result.optJSONArray("results")!=null && result.optJSONArray("results").length()==0;
                     if(!empty){
-                        job.partial=result;
+                        if(!result.optBoolean("directory_pending") || job.partial==null || job.partial.optJSONArray("episodes")==null
+                            || result.optJSONArray("episodes").length()>=job.partial.optJSONArray("episodes").length())job.partial=result;
+                        if(result.optBoolean("directory_pending")){handler.postDelayed(job.poll,400);return;}
                         publish(job,result);
                         JSONArray rows=result.optJSONArray("results");boolean missing=false;
                         if(job.req.optString("kind").equals("search") && rows!=null)for(int i=0;i<rows.length();i++) {

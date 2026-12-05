@@ -86,7 +86,7 @@ function createMetadataBrowser(parent,session,{hidden=false}={}) {
                 const result=await wc.debugger.sendCommand('Runtime.evaluate',{
                     contextId:executionContextId,returnByValue:true,timeout:1500,
                     expression:'(()=>{'+script+';return location.href !== '+JSON.stringify(at)
-                        +' || document.readyState === "loading" ? {status:"unavailable"} : TogetherWatchCatalogAdapters.readDocument(document,'+JSON.stringify(req)+');})()',
+                        +' || document.readyState === "loading" ? {status:"unavailable"} : TogetherWatchCatalogAdapters.pollDirectory(document,'+JSON.stringify(req)+','+JSON.stringify(id)+');})()',
                 });
                 return result.exceptionDetails?{status:'unavailable'}:result.result?.value;
             }
@@ -117,6 +117,7 @@ function createMetadataBrowser(parent,session,{hidden=false}={}) {
                                     // Some SPAs render titles before lazy poster attributes.
                                     // Wait for metadata only, never for image downloads.
                                     partial=raw;
+                                    if(raw.directory_pending)return;
                                     const missing=req.kind==='search' && raw.results?.some(row=>!row.poster_url);
                                     if(!posterSince)posterSince=Date.now();
                                     if(!missing || Date.now()-posterSince>=1500 || deadline-Date.now()<600){finish(raw);return;}

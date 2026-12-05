@@ -44,6 +44,7 @@
         if (first && (direction===1 ? first.n<=Math.floor(current.n)+1 : first.n>=Math.ceil(current.n)-1)
             && (!neighbors[1] || neighbors[1].n!==first.n)
             && rows.filter(r=>r.line===current.line && r.n===current.n).length===1) return first.href;
+        if(!partial && list.getAttribute?.('data-selection-scope')==='partial' && !neighbors.length)return 'incomplete';
         if(!partial) return !neighbors.length && rows.every(r=>r.line!==current.line || r.n!==null)
             ? (direction===1?'end':'start') : 'ambiguous';
     }

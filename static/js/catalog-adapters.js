@@ -150,7 +150,7 @@
             }
         } else {
             result.title=text(raw.title); result.description=text(raw.description,500);
-            if(req.source==='kanju') result.selection_scope='loaded_page';
+            if(req.source==='kanju') result.selection_scope=['complete','partial'].includes(raw.selection_scope)?raw.selection_scope:'loaded_page';
             for (const e of (Array.isArray(raw.episodes)?raw.episodes:[]).slice(0,6000)) {
                 const selected=selection(req.source,req.item,e?.id), title=text(e?.title,60);
                 if (!selected || !title || seen.has(e.id)) continue;
@@ -208,7 +208,9 @@
         if(req.source==='kanju') {
             const episodes=Array.from(doc.querySelectorAll('button[data-directory-episode]')).slice(0,6000)
                 .map(el=>({id:'ep-'+el.getAttribute('data-directory-episode'),title:text(el.getAttribute('title')||el.textContent,60)}));
-            return normalizeResult(req,{status:episodes.length?'ok':visibleLogin(doc)?'verification_required':'unavailable',title:doc.querySelector('h1')?.textContent||doc.title,episodes});
+            const count=kanjuTotal(doc), countRead=new Set(episodes.filter(e=>publicId(e.id.slice(3))).map(e=>e.id)).size;
+            const selection_scope=count && count===countRead?'complete':count>countRead || doc.querySelector('button.movie-episode-range-tab,button.movie-episode-expand-button')?'partial':'loaded_page';
+            return normalizeResult(req,{status:episodes.length?'ok':visibleLogin(doc)?'verification_required':'unavailable',title:doc.querySelector('h1')?.textContent||doc.title,episodes,selection_scope});
         }
         const episodes=[];
         for (const a of links) {
@@ -222,6 +224,56 @@
         }
         return normalizeResult(req,{status:episodes.length?'ok':'no_episodes',title:doc.querySelector('h1')?.textContent || doc.title,
             description:doc.querySelector('meta[name="description"]')?.getAttribute('content'),episodes});
+    }
+    function kanjuTotal(doc) {
+        const match=/当前[：:][^/]{0,100}\/\s*共\s*(\d{1,5})\s*集/.exec((doc.body?.textContent||'').slice(0,160000));
+        return match ? Number(match[1]) : 0;
+    }
+    // Only the separate metadata view may open the provider's directory or
+    // change its range. Never click an episode or navigate the actual player.
+    function pollDirectory(doc,req,job) {
+        const raw=readDocument(doc,req);
+        if(req.source!=='kanju' || req.kind!=='detail' || !expectedPage(req,doc.location?.href)
+            || !['ok','unavailable'].includes(raw.status) || visibleLogin(doc))return raw;
+        const controls=selector=>Array.from(doc.querySelectorAll(selector)).filter(b=>!b.disabled && !b.hasAttribute('data-directory-episode') && b.getClientRects().length);
+        const key=JSON.stringify([job,req.item]), slot=Symbol.for('tw.catalogue.directory');
+        if(doc[slot]?.key!==key)doc[slot]={key,rows:new Map(),clicked:new Set(),readGroups:new Set(),expanded:false,expected:0};
+        const s=doc[slot];
+        for(const row of raw.episodes||[])if(s.rows.size<6000)s.rows.set(row.id,row);
+        const ordinal=title=>Number((/^(\d+)$/.exec(title)||/第\s*(\d+)\s*[集话期]/.exec(title))?.[1])||0;
+        const rows=[...s.rows.values()], numbers=new Set(rows.map(r=>ordinal(r.title)));
+        if(rows.every(r=>ordinal(r.title)))rows.sort((a,b)=>ordinal(a.title)-ordinal(b.title));
+        s.expected=Math.max(s.expected,kanjuTotal(doc));
+        const result=(scope,pending=false)=>({...raw,status:rows.length?'ok':raw.status,episodes:rows,selection_scope:scope,directory_pending:pending});
+        if(s.expected && rows.length===s.expected)return result('complete');
+        const range=label=>/^(?:第\s*)?(\d{1,4})\s*(?:集\s*)?[-~～至–—－]\s*(\d{1,4})\s*集?$/.exec(label.trim());
+        const tabs=controls('button.movie-episode-range-tab[role="tab"]').slice(0,150);
+        const more=controls('button[aria-label^="查看更多，"]').slice(0,1);
+        const groups=[...tabs,...more].map(b=>{
+            const m=range(b.getAttribute('aria-label')?.replace(/^查看更多，/,'')||b.textContent);
+            return m && +m[1]>0 && +m[2]>=+m[1] && +m[2]<=6000 && {b,lo:+m[1],hi:+m[2]};
+        }).filter(Boolean).sort((a,b)=>a.lo-b.lo);
+        const covered=g=>{if(s.readGroups.has(g.lo+'-'+g.hi))return true;for(let i=g.lo;i<=g.hi;i++)if(!numbers.has(i))return false;return true;};
+        const selected=groups.find(g=>g.b.getAttribute('aria-selected')==='true');
+        const ids=(raw.episodes||[]).map(e=>e.id);
+        if(selected && ids.length===selected.hi-selected.lo+1 && !ids.some((_,i)=>ordinal(raw.episodes[i].title))
+            && (!s.before || ids.some(id=>!s.before.has(id))))s.readGroups.add(selected.lo+'-'+selected.hi);
+        const expand=controls('button.movie-episode-expand-button[aria-label="展开选集"]')[0];
+        if(!tabs.length && !s.expanded && expand){s.expanded=true;expand.click();return result('partial',true);}
+        for(const g of groups){
+            if(covered(g))continue;
+            const name=g.lo+'-'+g.hi;
+            if(!s.clicked.has(name) && g.b.getAttribute('aria-selected')!=='true'){
+                s.clicked.add(name);s.before=new Set(ids);g.b.click();return result('partial',true);
+            }
+            // React can select a tab before replacing the old episode buttons.
+            // Wait for this range instead of treating the stale DOM as a new page.
+            if(g.b.getAttribute('aria-selected')==='true' || s.clicked.has(name))return result('partial',true);
+        }
+        if(!s.expected && groups.length && groups[0].lo===1 && groups.every(covered)
+            && rows.length===Math.max(...groups.map(g=>g.hi)) && !more.length)return result('complete');
+        if(s.expected>rows.length || s.expanded && !groups.length && !rows.length)return result('partial',true);
+        return result(groups.length?'partial':raw.selection_scope||'loaded_page');
     }
     // Confirmation uses the original UI's selected episode marker, not just its
     // URL (a page can ignore a query or still be loading the previous episode).
@@ -268,5 +320,5 @@
         return {program:{source:program.source,item:program.item,episode:program.episode},
             title:text(doc.querySelector('h1')?.textContent||'',160),label};
     }
-    return {sources,text,publicId,urlFor,detail,selection,fromPage,request,expectedPage,normalizeResult,readDocument,episodeReady,historyContext,posterDomains,safePosterUrl,posterCandidates,elementPosters};
+    return {sources,text,publicId,urlFor,detail,selection,fromPage,request,expectedPage,normalizeResult,readDocument,pollDirectory,episodeReady,historyContext,posterDomains,safePosterUrl,posterCandidates,elementPosters};
 });

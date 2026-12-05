@@ -18,12 +18,14 @@
     }
     function identity(p) {
         if (!p || !sources.has(p.source) || p.exact_episode === false || p.episode === 'page') return '';
-        if (![p.item, p.episode].every(v => typeof v === 'string' && /^[A-Za-z0-9_.-]{1,240}$/.test(v) && !v.includes('..'))) return '';
-        return [p.source, p.item, p.episode].join(':');
+        const legacy = [p.item, p.episode].every(v => typeof v === 'string' && /^[A-Za-z0-9_.-]{1,240}$/.test(v) && !v.includes('..'));
+        if (!legacy && !(p.source==='kanju' && (adapters || root.TogetherWatchCatalogAdapters)?.selection('kanju',p.item,p.episode))) return '';
+        // Keep existing keys byte-for-byte; encode colons inside identifiers, not the separators.
+        return [p.source, encodeURIComponent(p.item), encodeURIComponent(p.episode)].join(':');
     }
     // Episode identity remains the unit for recording, sync and resume tickets.
     // Group only the reading view; legacy rows need no destructive migration.
-    function titleKey(p) { return identity(p) ? p.source + ':' + p.item : ''; }
+    function titleKey(p) { return identity(p) ? p.source + ':' + encodeURIComponent(p.item) : ''; }
     function listTitles(rows) {
         const titles = new Map();
         const byRecency = rows.filter(r => identity(r) && Number.isFinite(r.time))

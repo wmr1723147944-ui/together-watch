@@ -16,6 +16,7 @@ from flask import Blueprint, current_app, g, jsonify, request, session
 from werkzeug.security import check_password_hash, generate_password_hash
 
 from poster_policy import poster_url, poster_candidates
+from catalog_sources import selection as catalog_selection
 
 SOURCES = {'kanju', 'huarw', 'cupfox', 'blender', 'yhdmoe', '233dm', 'pkavi'}
 HASH_SLOTS = threading.BoundedSemaphore(2)
@@ -116,11 +117,11 @@ def snapshot(db, user_id):
 def history_key(row):
     if not isinstance(row, dict) or row.get('source') not in SOURCES or row.get('exact_episode') is False or row.get('episode') == 'page':
         raise ValueError('历史记录的来源或集数无效')
-    for name in ('item', 'episode'):
-        value = row.get(name)
-        if not isinstance(value, str) or not re.fullmatch(r'[A-Za-z0-9_.-]{1,240}', value) or '..' in value:
-            raise ValueError('历史记录的条目或集数无效')
-    return ':'.join(row[k] for k in ('source', 'item', 'episode'))
+    item, episode = row.get('item'), row.get('episode')
+    legacy = all(isinstance(v, str) and re.fullmatch(r'[A-Za-z0-9_.-]{1,240}', v) and '..' not in v for v in (item, episode))
+    if not legacy and not (row['source'] == 'kanju' and catalog_selection('kanju', item, episode)):
+        raise ValueError('历史记录的条目或集数无效')
+    return ':'.join((row['source'], item.replace(':', '%3A'), episode.replace(':', '%3A')))
 
 
 def clean_history(row):
@@ -306,7 +307,9 @@ def register_accounts(app, rate_limit):
                 for key in deletes:
                     if not isinstance(key, str) or len(key.split(':')) != 3:
                         raise ValueError('历史标识无效')
-                    history_key(dict(zip(('source', 'item', 'episode'), key.split(':'))))
+                    source, item, episode = key.split(':')
+                    if history_key(dict(source=source, item=item.replace('%3A', ':'), episode=episode.replace('%3A', ':'))) != key:
+                        raise ValueError('无效的历史记录编号')
             except (ValueError, TypeError):
                 return jsonify(error='历史记录格式无效'), 400
             db.execute('BEGIN IMMEDIATE')

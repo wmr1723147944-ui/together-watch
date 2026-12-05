@@ -284,7 +284,7 @@ final class EpisodePickerController {
             if("waiting".equals(value) || "more".equals(value)){
                 handler.postDelayed(()->stepDrawer(epoch,step),250);return;
             }
-            showStepNotice(("start".equals(value) || "end".equals(value)?"当前目录里没有":"未能确认")+step.label+"，继续播放本集。可重试或手动选集。");
+            showStepNotice(("incomplete".equals(value)?"原站目录还未读全，暂未读到":"start".equals(value) || "end".equals(value)?"当前目录里没有":"未能确认")+step.label+"，继续播放本集。可重试或手动选集。");
         });
     }
     private void watchClose(int epoch) {
