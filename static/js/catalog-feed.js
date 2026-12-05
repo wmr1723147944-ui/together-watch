@@ -159,7 +159,7 @@
                         old.group.poster = group.poster;
                         old.cover.replaceChildren();
                         addPoster(doc, old.cover, group.poster, old.group.choices[0].row.page_url, group.title,old.group);
-                        old.cover.append(el('span', '查看影片 / 选集 →', 'catalog-hover-action'));
+                        old.cover.append(el('span', '查看详情', 'catalog-hover-action'));
                         if (featured === old.group) setHero(old.group);
                     }
                     old.facts.textContent = cardFacts(old.group);
@@ -169,8 +169,7 @@
                 const cover = el('button', null, 'catalog-film-poster'); cover.type = 'button';
                 cover.setAttribute('aria-label', '查看 ' + group.title + ' 的来源和集数');
                 addPoster(doc, cover, group.poster, group.choices[0].row.page_url, group.title,group);
-                if (group.choices[0].row.genre) cover.append(el('span', group.choices[0].row.genre, 'catalog-film-badge'));
-                cover.append(el('span', '查看影片 / 选集 →', 'catalog-hover-action'));
+                cover.append(el('span', '查看详情', 'catalog-hover-action'));
                 const title = el('button', group.title, 'catalog-title'); title.type = 'button';
                 const facts = el('p', cardFacts(group));
                 card.append(cover, title, facts); grid.append(card);
@@ -243,7 +242,7 @@
             entries.clear(); seen.clear(); grid.replaceChildren(); featured = null; programme = []; previewPicked = false;
             $('catalogHeroImage').hidden = true; $('catalogHeroOpen').hidden = true;
             $('catalogHeroTitle').textContent = '今天，想看点什么？';
-            $('catalogHeroTagline').textContent = '找一部喜欢的，留个位置给朋友。';
+            $('catalogHeroTagline').textContent = '';
             $('catalogHeroFacts').textContent = '电影 · 剧集 · 动漫 · 纪录片';
             states = configs.filter(s => s.categories.includes(category)).map(s => ({ ...s, page: 1, done: false, error: '', emptyRounds: 0 }));
             renderStatus(); return load();

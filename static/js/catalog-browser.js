@@ -418,7 +418,7 @@
             const category = button.dataset.catalogCategory;
             if (activeQuery) home(false);
             for (const tab of root.querySelectorAll('[data-catalog-category]')) tab.setAttribute('aria-pressed', String(tab.dataset.catalogCategory === category));
-            $('recommendationTitle').textContent = category === 'all' ? '发现更多好片' : (button.dataset.categoryLabel || button.textContent.trim()) + '片单';
+            $('recommendationTitle').textContent = category === 'all' ? '浏览片库' : (button.dataset.categoryLabel || button.textContent.trim()) + '片单';
             feed?.reset(category);
             doc.defaultView?.scrollTo?.({top:0,behavior:'instant'});
         });

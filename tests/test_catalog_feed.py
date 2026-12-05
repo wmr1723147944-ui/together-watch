@@ -60,7 +60,9 @@ class CatalogFeedTests(unittest.TestCase):
         rows, more = feed.parse_page('cupfox', 'all', 1, body)
         self.assertEqual(rows[0]['title'], '片目乙')
         self.assertIsNone(rows[0]['year'])
-        self.assertEqual(rows[0]['poster_url'], 'https://www.cupfox.in/simg/20221234.jpg')
+        self.assertEqual(rows[0]['poster_url'], 'https://www.cupfox.in/uimg/20221234.jpg')
+        self.assertEqual(rows[0]['poster_candidates'], ['https://www.cupfox.in/uimg/20221234.jpg',
+                                                      'https://www.cupfox.in/simg/20221234.jpg'])
         self.assertFalse(more)
 
     def test_cupfox_archive_requires_real_same_category_next_link(self):

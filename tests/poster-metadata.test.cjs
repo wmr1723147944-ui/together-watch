@@ -104,6 +104,14 @@ test('responsive/lazy cover selection prefers useful resolution and retains safe
     assert.equal(normalized.results[0].poster_url,urls[0]);
 });
 
+test('long responsive list reserves one fallback for a substantial declared size upgrade',()=>{
+    const base='https://yhdmoe.com';
+    const srcset=[400,640,720,800,860,900,920,1280,1600,4096].map(s=>'/'+s+'.jpg '+s+'w').join(', ');
+    const urls=a.elementPosters({getAttribute:k=>k==='srcset'?srcset:k==='src'?'/fallback.jpg':''},base);
+    assert.deepEqual(urls.slice(0,2),[base+'/640.jpg',base+'/1600.jpg']);assert.ok(urls.length<=6);
+    assert.ok(urls.slice(0,4).includes(base+'/fallback.jpg'));
+});
+
 const posterRow=(title,year,source='huarw',id=1)=>({title,year,source_id:source,source_name:source,
     page_url:source==='huarw'?`https://huarw.com/movie/${id}`:`https://www.kanju.ai/player/test${id}`,
     poster_url:`https://image.tmdb.org/t/p/w500/${source}${id}.jpg`});
@@ -159,6 +167,32 @@ test('artwork frames follow loaded portrait, landscape and square proportions; b
         binding.dispose();
     }
 });
+test('a HD handset uses an inset until a landscape has enough pixels; resize reevaluates without another request',()=>{
+    const {doc,node}=posterDom(),cover=node('div'),row=posterRow('测试','2024');
+    let width=600,resize,detached=false;
+    doc.defaultView={devicePixelRatio:2,ResizeObserver:class{constructor(cb){resize=cb;}observe(){}disconnect(){detached=true;}}};
+    cover.id='catalogHeroImage';cover.getBoundingClientRect=()=>({width,height:width*9/16});
+    const binding=addPoster(doc,cover,row.poster_url,row.page_url,row.title,row);
+    const img=cover.children.find(n=>n.tag==='img');assert.equal(img.loading,'eager');
+    Object.assign(img,{naturalWidth:640,naturalHeight:360});img.handlers.load();
+    assert.equal(cover.dataset.artLayout,'inset');
+    width=320;resize();assert.equal(cover.dataset.artLayout,'banner');
+    assert.equal(cover.children.filter(n=>n.tag==='img').length,1);
+    binding.dispose();assert.equal(detached,true);
+});
+
+test('failed Cupfox detail artwork falls back to the actual listing image for the same film',()=>{
+    const {doc,node}=posterDom(),cover=node('button'),base='https://www.cupfox.in';
+    const row={title:'片目乙',source_id:'cupfox',page_url:base+'/vod-detail/123.html',
+        poster_url:base+'/uimg/123.jpg',poster_candidates:[base+'/uimg/123.jpg',base+'/simg/123.jpg']};
+    const binding=addPoster(doc,cover,row.poster_url,row.page_url,row.title,row);
+    const first=cover.children.find(n=>n.tag==='img');assert.equal(first.src,row.poster_url);first.handlers.error();
+    const second=cover.children.find(n=>n.tag==='img');assert.equal(second.src,row.poster_candidates[1]);
+    Object.assign(second,{naturalWidth:140,naturalHeight:200});second.handlers.load();
+    assert.equal(cover.children[0].hidden,true);
+    binding.dispose();
+});
+
 test('broken card recovers when another source arrives late and labels borrowed artwork',()=>{
     const {doc,node}=posterDom(),cover=node('button'),row=posterRow('测试','2024','kanju');
     const binding=addPoster(doc,cover,row.poster_url,row.page_url,row.title,row);

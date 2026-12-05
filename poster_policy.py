@@ -55,6 +55,21 @@ def poster_candidates(values, base):
     return list(dict.fromkeys(url for value in values[:48] if (url := poster_url(value, base))))[:6]
 
 
+def film_poster_candidates(values, page, base):
+    """Prefer Cupfox's detail artwork only for the same verified film ID.
+
+    Keep the actual listing image as a fallback. Do not rewrite arbitrary
+    image paths, query parameters, third-party CDNs or neighbouring film IDs.
+    """
+    urls = poster_candidates(values, base)
+    match = re.fullmatch(r'https://www\.cupfox\.in/vod-detail/([0-9]{1,20})\.html', page)
+    if match:
+        thumb = f'https://www.cupfox.in/simg/{match[1]}.jpg'
+        if thumb in urls:
+            urls.insert(urls.index(thumb), f'https://www.cupfox.in/uimg/{match[1]}.jpg')
+    return poster_candidates(urls, page)
+
+
 def poster_attribute_candidates(attrs, base):
     """Select declared responsive covers near 640px/2x; retain safe fallbacks."""
     responsive = []
@@ -67,11 +82,22 @@ def poster_attribute_candidates(attrs, base):
                     responsive.append((size, m[1]))
     responsive.sort(key=lambda v: (0, v[0]) if v[0] >= 640 else (1, -v[0]))
     values = [v[1] for v in responsive]
+    # Leave room in the six-URL budget for a real upgrade on a wide or high-DPI
+    # screen. Do not download it unless the first image proves insufficient.
+    if responsive:
+        hd = max((v for v in responsive if responsive[0][0] < v[0] <= 1920),
+                 key=lambda v: v[0], default=None)
+        if hd:
+            values.insert(1, hd[1])
     values.extend(attrs.get(k) for k in ('data-original', 'data-src', 'data-lazy-src', 'data-background', 'src'))
     match = re.search(r'''(?:background-image|background)\s*:\s*url\(\s*['"]?([^'"\s)]+)['"]?\s*\)''', attrs.get('style') or '', re.I)
     if match:
         values.append(match[1])
-    return poster_candidates(values, base)
+    urls = poster_candidates(values, base)
+    fallback = poster_url(attrs.get('src'), base)
+    if fallback and fallback not in urls:
+        urls.insert(2, fallback)
+    return urls[:6]
 
 
 def poster_attributes(attrs, base):

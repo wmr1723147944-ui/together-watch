@@ -66,7 +66,8 @@
         const name=doc.createElement('strong'); name.textContent=title.slice(0,40);
         const hint=doc.createElement('small'); hint.textContent='暂无封面';
         fallback.append(name,hint); container.append(fallback);
-        let display=null,pending=null,timer=null,observer=null,disposed=false,unsubscribe=()=>{};
+        let display=null,pending=null,timer=null,observer=null,layoutObserver=null,disposed=false,unsubscribe=()=>{};
+        const hero=container.id==='catalogHeroImage';
         let mounting=container.isConnected===false, meta=metadata;
         const attempted=new Set(),recovered=new Set();
         const credit=doc.createElement('span');credit.className='discovery-poster-credit';credit.hidden=true;
@@ -79,19 +80,29 @@
             if(Number.isFinite(ratio) && ratio>0) {
                 container.dataset.posterShape=ratio<.9?'portrait':ratio>1.15?'landscape':'square';
                 container.style?.setProperty('--poster-ratio',String(Math.max(.5,Math.min(2.4,ratio))));
+                if(hero){
+                    const rect=container.getBoundingClientRect?.(), dpr=Math.min(2,doc.defaultView?.devicePixelRatio||1);
+                    // Only a landscape with enough real pixels gets the full stage.
+                    // Otherwise the CSS draws a separate, size-limited poster on it.
+                    const density=rect?.width && rect.height?Math.min(candidate.width/rect.width,candidate.height/rect.height):0;
+                    container.dataset.artLayout=ratio>=1.3 && density>=dpr*.85?'banner':'inset';
+                    container.style?.setProperty('--poster-native-width',candidate.width+'px');
+                }
             } else {
                 delete container.dataset.posterShape;container.style?.removeProperty('--poster-ratio');
+                if(hero){delete container.dataset.artLayout;container.style?.removeProperty('--poster-native-width');}
             }
         }
         fitFrame(null);
         function clear(){clearTimeout(timer);timer=null;observer?.disconnect();observer=null;}
-        function dispose(){disposed=true;clear();unsubscribe();}
+        function dispose(){disposed=true;clear();layoutObserver?.disconnect();unsubscribe();}
         function density(info){
             if(!info?.width || !info?.height)return 0;
             const rect=container.getBoundingClientRect?.(),dpr=Math.min(3,doc.defaultView?.devicePixelRatio||1);
             const w=(rect?.width||300)*dpr,h=(rect?.height||190)*dpr;
             // Portrait artwork is contained, not enlarged and cropped to a landscape.
-            return info.height>info.width*1.15?Math.max(info.width/w,info.height/h):Math.min(info.width/w,info.height/h);
+            if(hero && info.width/info.height<1.3)return Math.max(info.width/(w*.32),info.height/(h*.79));
+            return !hero && info.height>info.width*1.15?Math.max(info.width/w,info.height/h):Math.min(info.width/w,info.height/h);
         }
         function fail(node,url){
             if(disposed || node!==pending?.node && node!==display?.node)return;
@@ -132,7 +143,8 @@
             attempted.add(next.url);if(!display)hint.textContent='正在加载封面…';
             const node=doc.createElement('img'),url=next.url;
             pending={node,choice:next};
-            node.className='discovery-poster-image';node.alt='';node.loading='lazy';node.decoding='async';node.referrerPolicy='no-referrer';
+            node.className='discovery-poster-image';node.alt='';node.loading=hero?'eager':'lazy';node.decoding='async';node.referrerPolicy='no-referrer';
+            if(hero)node.fetchPriority='high';
             node.hidden=false;node.dataset.loading='true';
             node.addEventListener('load',()=>{
                 if(disposed || node!==pending?.node)return;
@@ -165,6 +177,10 @@
             queueMicrotask(()=>{mounting=false;refresh();});
         } else refresh();
         unsubscribe=pool.subscribe(refresh);
+        if(hero && doc.defaultView?.ResizeObserver){
+            layoutObserver=new doc.defaultView.ResizeObserver(()=>{if(!disposed && display){fitFrame(display);refresh();}});
+            layoutObserver.observe(container);
+        }
         const binding={dispose,update(next){meta=next||meta;pool.register(meta);refresh();}};
         posterBindings.set(container,binding);return binding;
     }

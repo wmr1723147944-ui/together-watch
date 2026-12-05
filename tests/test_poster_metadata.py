@@ -6,7 +6,7 @@ import unittest
 import app as application
 import catalog_sources
 import source_search
-from poster_policy import POSTER_DOMAINS, poster_url, poster_attributes, poster_attribute_candidates
+from poster_policy import POSTER_DOMAINS, poster_url, poster_attributes, poster_attribute_candidates, film_poster_candidates
 
 
 class PosterMetadataTests(unittest.TestCase):
@@ -135,6 +135,24 @@ class PosterMetadataTests(unittest.TestCase):
         body = '<div class="public-list-box search-box"><a href="/movie/12">'+image+'</a><h3>测试</h3></div>'
         row = source_search.parse_results(source_search.PROVIDERS['huarw'], body, '测试')[0]
         self.assertEqual(row['poster_candidates'], expected)
+
+    def test_only_same_cupfox_film_gets_detail_art_and_retains_its_original(self):
+        base = 'https://www.cupfox.in'
+        page = base + '/vod-detail/123.html'
+        self.assertEqual(film_poster_candidates(['simg/123.jpg'], page, base),
+                         [base+'/uimg/123.jpg', base+'/simg/123.jpg'])
+        for path in ['/simg/124.jpg', '/simg/123.jpg?w=140', 'https://image.tmdb.org/simg/123.jpg']:
+            self.assertEqual(film_poster_candidates([path], page, base), [poster_url(path, base)])
+        self.assertEqual(film_poster_candidates(['/simg/123.jpg'], 'https://yhdmoe.com/watch/123', base),
+                         [base+'/simg/123.jpg'])
+
+    def test_long_responsive_list_keeps_both_card_and_showcase_sizes(self):
+        base = 'https://yhdmoe.com'
+        attrs = {'src':'/fallback.jpg', 'srcset': ', '.join(f'/{s}.jpg {s}w' for s in [400,640,720,800,860,900,920,1280,1600,4096])}
+        urls = poster_attribute_candidates(attrs, base)
+        self.assertEqual(urls[:2], [base+'/640.jpg', base+'/1600.jpg'])
+        self.assertIn(base+'/fallback.jpg', urls[:4])
+        self.assertLessEqual(len(urls), 6)
 
     def test_image_csp_does_not_relax_scripts_or_playback(self):
         page = application.app.test_client().get('/discover')

@@ -7,21 +7,20 @@
     </div>
     <section id="discoveryWelcome" aria-label="推荐片单">
         <div class="catalog-channel-bar">
-            <div class="channel-heading"><span class="channel-mark" aria-hidden="true">▶</span><div><strong>发现好片</strong><small>一起看，更有意思</small></div></div>
+            <div class="channel-heading"><span class="channel-mark" aria-hidden="true">▶</span><strong>片库</strong></div>
             <div class="catalog-channels" role="group" aria-label="筛选推荐片单">
                 {% for key, label in [('all','推荐'),('movie','电影'),('series','剧集'),('animation','动漫'),('documentary','纪录片')] %}
                 <button type="button" data-catalog-category="{{ key }}" aria-pressed="{{ 'true' if loop.first else 'false' }}">{{ label }}</button>
                 {% endfor %}
             </div>
-            <span class="channel-tip">选一部，邀请朋友一起看</span>
         </div>
         <div class="catalog-spotlight">
         <div class="catalog-hero-image" id="catalogHeroImage" aria-hidden="true" hidden></div>
         <div class="catalog-hero" id="catalogHero">
             <div class="catalog-hero-copy">
-                <span class="catalog-eyebrow"><i aria-hidden="true"></i> 找一部，和喜欢的人一起看</span>
+                <span class="catalog-eyebrow"><i aria-hidden="true"></i> 本期片单</span>
                 <h1 id="catalogHeroTitle">今天，想看点什么？</h1>
-                <p class="hero-tagline" id="catalogHeroTagline">找一部喜欢的，留个位置给朋友。</p>
+                <p class="hero-tagline" id="catalogHeroTagline"></p>
                 <p class="hero-facts" id="catalogHeroFacts">电影 · 剧集 · 动漫 · 纪录片</p>
                 <button type="button" class="catalog-primary" id="catalogHeroOpen" hidden><svg viewBox="0 0 16 16" width="15" height="15" aria-hidden="true"><path fill="currentColor" d="M3 2.7c0-.6.7-1 1.2-.7l9 5.3c.5.3.5 1.1 0 1.4l-9 5.3c-.5.3-1.2-.1-1.2-.7z"/></svg>查看详情</button>
             </div>
@@ -33,7 +32,7 @@
         </div>
         <div id="catalogSpotlightGrid" class="catalog-spotlight-grid" aria-label="切换推荐影片预览" hidden></div>
         </div>
-        <header class="catalog-section-title programme-heading"><div><h2 id="recommendationTitle">发现更多好片</h2></div><button type="button" id="catalogFeedRefresh" class="catalog-refresh"><span aria-hidden="true">↻</span> 刷新片单</button></header>
+        <header class="catalog-section-title programme-heading"><div><h2 id="recommendationTitle">浏览片库</h2></div><button type="button" id="catalogFeedRefresh" class="catalog-refresh"><span aria-hidden="true">↻</span> 刷新片单</button></header>
         <div id="catalogFeedGrid" class="catalog-grid catalog-recommendations" aria-busy="true"></div>
         <div id="catalogFeedSkeleton" class="catalog-grid" aria-hidden="true">{% for i in range(8) %}<div class="catalog-skeleton"></div>{% endfor %}</div>
         <div id="catalogFeedSentinel" class="catalog-feed-more"><button type="button" id="catalogFeedMore">加载更多影片</button></div>

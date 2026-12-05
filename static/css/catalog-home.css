@@ -1,0 +1,60 @@
+/* Recommendation surfaces only. The player, episode picker and search results
+   have their own layouts. Artwork dimensions come from the decoded file. */
+.catalog-cinema:not(.episode-picker) #discoveryWelcome .catalog-spotlight {
+    overflow:hidden;
+    border-radius:18px;
+    background:linear-gradient(115deg,#252329 0%,#332b2b 45%,#1b2025 78%,#16191c 100%);
+}
+#discoveryWelcome #catalogHeroImage[data-art-layout=inset] {
+    mask-image:none; -webkit-mask-image:none; opacity:1;
+}
+#discoveryWelcome #catalogHeroImage[data-art-layout=inset] img {
+    inset:10% auto auto 49%;
+    width:min(25%,var(--poster-native-width));
+    height:78%;
+    object-fit:scale-down;
+    object-position:center;
+    transform:none;
+}
+.catalog-cinema #discoveryWelcome .catalog-spotlight:has([data-art-layout=inset])::before {
+    background:linear-gradient(105deg,#211e2560,transparent 47%,transparent 75%,#16191c28);
+}
+.catalog-cinema #catalogFeedGrid .catalog-film-poster[data-poster-shape] {
+    aspect-ratio:var(--poster-ratio);
+}
+.catalog-cinema #catalogFeedGrid .catalog-film-poster img {
+    object-fit:scale-down; object-position:center; transform:none;
+}
+@media(min-width:681px) {
+    .catalog-cinema #discoveryWelcome .catalog-spotlight {
+        --stage:clamp(320px,26vw,410px); padding-inline:clamp(16px,2.1vw,40px);
+    }
+    .catalog-cinema #discoveryWelcome .programme-choice { min-height:62px; padding-block:4px }
+    .catalog-cinema #discoveryWelcome .catalog-spotlight-film .catalog-film-poster { width:36px; height:50px }
+    .catalog-cinema #discoveryWelcome .hero-browse { left:18px }
+    .catalog-cinema #discoveryWelcome .catalog-hero-copy { padding-top:28px; padding-bottom:72px }
+}
+@media(min-width:681px) and (max-width:1150px) {
+    #discoveryWelcome #catalogHeroImage[data-art-layout=inset] img {
+        inset:18px auto auto 62%; height:calc(var(--stage)*.86);
+    }
+    .catalog-cinema #discoveryWelcome .catalog-spotlight-grid { padding-bottom:12px }
+}
+@media(max-width:680px) {
+    #discoveryWelcome #catalogHeroImage[data-art-layout=inset] img {
+        inset:7% 6% auto auto; width:min(36%,var(--poster-native-width)); height:70%;
+    }
+    .catalog-cinema #discoveryWelcome .catalog-spotlight:has([data-art-layout=inset]) .catalog-hero-copy {
+        max-width:57%; justify-content:center; padding:12px 0 38px 18px;
+    }
+    .catalog-cinema #discoveryWelcome .catalog-spotlight:has([data-art-layout=inset]) .hero-facts:not(:empty) {
+        display:block; margin-top:7px; color:#ddd3cf; font-size:12px; line-height:1.4;
+    }
+    .catalog-cinema #discoveryWelcome .programme-heading {
+        margin:18px 0 10px; justify-content:space-between; align-items:center;
+    }
+    .catalog-cinema #discoveryWelcome .programme-heading h2 {
+        position:static; width:auto; height:auto; margin:0; clip-path:none;
+        font-size:18px; line-height:1.4;
+    }
+}

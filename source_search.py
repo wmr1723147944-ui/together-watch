@@ -17,7 +17,7 @@ import urllib3
 from source_discovery import OPEN_FILMS, normalize_query
 from title_matching import matches_title
 import catalog_sources
-from poster_policy import poster_candidates, poster_attribute_candidates
+from poster_policy import film_poster_candidates, poster_candidates, poster_attribute_candidates
 
 
 SEARCH_VERSION = "20261029-retire-huarw"
@@ -217,7 +217,7 @@ class _Cards(HTMLParser):
 
 
 def _row(provider, title, url, year=None, episode="", duration=None, poster=None):
-    posters = poster_candidates(poster if isinstance(poster, list) else [poster], 'https://' + provider['host'])
+    posters = film_poster_candidates(poster if isinstance(poster, list) else [poster], url, 'https://' + provider['host'])
     return {"title": title, "page_url": url, "year": year, "episode_label": episode,
             "duration_seconds": duration, "source_id": provider["id"], "source_name": provider["name"],
             "playback_verified": False, "synchronization_verified": False,

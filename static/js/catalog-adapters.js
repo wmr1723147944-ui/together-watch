@@ -41,9 +41,16 @@
         responsive.sort((a,b)=>Number(b.size>=640)-Number(a.size>=640)
             || (a.size>=640?a.size-b.size:b.size-a.size));
         const values=[...responsive.map(v=>v.url),...['data-original','data-src','data-lazy-src','data-background','src'].map(get)];
+        // Match the server's candidate budget: medium for a card, a declared
+        // larger version for a showcase or high-density screen if needed.
+        let hd=null;
+        for(const v of responsive)if(v.size>responsive[0].size && v.size<=1920 && (!hd || v.size>hd.size))hd=v;
+        if(hd)values.splice(1,0,hd.url);
         const background=/(?:background-image|background)\s*:\s*url\(\s*['"]?([^'"\s)]+)['"]?\s*\)/i.exec(get('style'));
         if(background)values.push(background[1]);
-        return posterCandidates(values,base);
+        const urls=posterCandidates(values,base), fallback=safePosterUrl(get('src'),base);
+        if(fallback && !urls.includes(fallback))urls.splice(2,0,fallback);
+        return urls.slice(0,6);
     }
     const sources = {
         huarw: {host:'huarw.com', name:'华人影院', detail:/^\/movie\/(\d{1,20})$/,
