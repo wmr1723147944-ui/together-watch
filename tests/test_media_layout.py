@@ -36,11 +36,15 @@ class MediaLayoutTests(unittest.TestCase):
 
     def test_health_and_catalog_assets_report_the_same_deployment_version(self):
         version = self.client.get('/health').json['catalog_ui_version']
-        self.assertEqual(version, '20261206-mobile-full-posters')
+        self.assertEqual(version, '20261206-history-spotlight')
         for path in ('/', '/discover', '/discover?picker=1'):
             html = self.client.get(path).text
             self.assertIn(f'data-catalog-version="{version}"', html)
             self.assertIn(f'catalog-handset.css?v={version}', html)
+            self.assertIn(f'watch-history.css?v={version}', html)
+            self.assertIn(f'catalog-mobile.js?v={version}', html)
+            self.assertLess(html.index('id="catalogSpotlightGrid"'),html.index('id="continueWatching"'))
+            self.assertLess(html.index('id="continueWatching"'),html.index('id="catalogFeedGrid"'))
             for asset in ('source-discovery.js', 'catalog-browser.js'):
                 self.assertIn(f'{asset}?v={version}', html)
                 with self.client.get(f'/static/js/{asset}?v={version}') as response:
@@ -111,7 +115,7 @@ class MediaLayoutTests(unittest.TestCase):
             self.assertNotIn('id="catalogHeroBackdrop"', html)
             self.assertIn('20261101-full-stage', html)
             self.assertIn('catalog-handset.css', html)
-            self.assertIn('20261101-cover-masthead', html)
+            self.assertIn('id="catalogHeroWash"', html)
             self.assertIn('id="catalogMobileAtmosphere"', html)
             self.assertLess(html.index('catalog-theater.css'), html.index('catalog-handset.css'))
             self.assertIn('aria-label="筛选推荐片单"', html)

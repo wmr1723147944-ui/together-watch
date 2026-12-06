@@ -82,7 +82,7 @@
         function fitFrame(candidate) {
             // Every artwork surface gets its loaded shape, including the
             // spotlight. The hero uses this to switch from banner to poster+copy.
-            const card=container.classList?.contains('discovery-title-art') || container.classList?.contains('catalog-film-poster');
+            const card=container.classList?.contains('discovery-title-art') || container.classList?.contains('catalog-film-poster') || container.classList?.contains('history-cover');
             if(!card && !['catalogDetailPoster','catalogHeroImage'].includes(container.id))return;
             const ratio=candidate?.width/candidate?.height;
             if(Number.isFinite(ratio) && ratio>0) {

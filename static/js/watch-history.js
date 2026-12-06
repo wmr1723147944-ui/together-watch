@@ -13,8 +13,24 @@
             cupfox:'https://www.cupfox.in/vod-detail/', yhdmoe:'https://yhdmoe.com/watch/',
             '233dm':'https://www.233dm.com/anime/', pkavi:'https://www.pkavi.com/mv/', blender:'https://video.blender.org/videos/watch/' };
         if (!identity(row)) return {};
+        const saved=covers([row.poster,...(Array.isArray(row.poster_candidates)?row.poster_candidates:[])]);
+        const ordered=[];
+        for(const url of saved) {
+            // Legacy history stores the image URL, not necessarily a cover from
+            // the playback host. Upgrade only the exact same public image file.
+            let larger;
+            if(/^https:\/\/yhdmoe\.com\/static\/img0?\/poster_s\/\d{1,20}\.jpg$/.test(url))
+                larger=url.replace('/poster_s/','/poster/');
+            else if(/^https:\/\/www\.cupfox\.in\/simg\/\d{1,20}\.jpg$/.test(url))
+                larger=url.replace('/simg/','/uimg/');
+            else if(/^https:\/\/image\.tmdb\.org\/t\/p\/(?:w92|w154|w185|w342)\/[a-zA-Z0-9]+\.jpg$/.test(url))
+                larger=url.replace(/\/w\d+\//,'/w500/');
+            if(larger && !ordered.includes(larger) && ordered.length<5)ordered.push(larger);
+            if(!ordered.includes(url))ordered.push(url);
+        }
+        const candidates=covers(ordered);
         return {source_id:row.source, page_url:pages[row.source]+encodeURIComponent(row.item)+(['cupfox','233dm','pkavi'].includes(row.source)?'.html':''),
-            title:row.title, year:row.year, poster_url:row.poster, poster_candidates:row.poster_candidates};
+            title:row.title, year:row.year, poster_url:candidates[0] || '', poster_candidates:candidates};
     }
     function identity(p) {
         if (!p || !sources.has(p.source) || p.exact_episode === false || p.episode === 'page') return '';
@@ -49,8 +65,9 @@
             // playback position or duration of an older viewing session.
             if (!latest.title || latest.title === latest.source + ' · 观看记录') latest.title = row.title || latest.title;
             if (!latest.year) latest.year = row.year;
-            if (!latest.poster && (row.poster || row.poster_candidates?.length)) {
-                const artwork = covers([row.poster,...(Array.isArray(row.poster_candidates)?row.poster_candidates:[])]);
+            if (row.poster || row.poster_candidates?.length) {
+                const artwork = covers([latest.poster,...(Array.isArray(latest.poster_candidates)?latest.poster_candidates:[]),
+                    row.poster,...(Array.isArray(row.poster_candidates)?row.poster_candidates:[])]);
                 if (artwork.length) { latest.poster=artwork[0]; latest.poster_candidates=artwork; }
             }
         }
@@ -175,10 +192,16 @@
                         if (path) { link.href = path; link.addEventListener('click', () => { api.store.remember(row,row); api.store.prepare(row); }); }
                         const art = doc.createElement('div'); art.className = 'history-cover';
                         const metadata = path ? posterMetadata(row) : {};
-                        root.TogetherWatchDiscovery?.addPoster(doc,art,path ? row.poster : '',metadata.page_url,row.title,metadata);
+                        root.TogetherWatchDiscovery?.addPoster(doc,art,metadata.poster_url || '',metadata.page_url,row.title,metadata);
                         const title = doc.createElement('strong'); title.textContent = row.title;
                         const info = doc.createElement('small'); info.textContent = `${path ? '' : '来源已移除或未启用 · '}${row.label} · 看到 ${format(row.time)}${row.duration ? ' / '+format(row.duration) : ''}`;
-                        link.append(art,title,info); article.append(link);
+                        const caption=doc.createElement('div');caption.className='history-caption';caption.append(title,info);
+                        if(!removable && Number.isFinite(row.duration) && row.duration>0){
+                            const progress=doc.createElement('progress');progress.max=row.duration;
+                            progress.value=Math.min(row.duration,Math.max(0,row.time));progress.setAttribute('aria-label','观看进度');
+                            caption.append(progress);
+                        }
+                        link.append(art,caption); article.append(link);
                         if (removable) { const remove = doc.createElement('button'); remove.type = 'button'; remove.textContent = '删除整部记录'; remove.title = '删除此片源下这部作品的各集历史'; remove.onclick = () => { api.store.removeTitle(row); render(); }; article.append(remove); }
                         return article;
                     }

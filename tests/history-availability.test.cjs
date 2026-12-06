@@ -5,6 +5,7 @@ const H=require('../static/js/watch-history.js');
 function fixture(enabled='kanju,cupfox') {
     function node(tag='div') { return {tagName:tag,children:[],handlers:{},dataset:{},hidden:false,textContent:'',
         append(...items){this.children.push(...items);},replaceChildren(...items){this.children=items;},
+        setAttribute(k,v){this[k]=v;},
         addEventListener(event,handler){this.handlers[event]=handler;},showModal(){this.open=true;},close(){this.open=false;}}; }
     const ids=['watchHistoryDialog','watchHistoryList','continueWatching','continueWatchingList','watchHistoryEnabled',
         'watchHistoryClose','watchHistoryClear','watchHistoryConfirm','watchHistoryConfirmNo','watchHistoryConfirmYes'];
@@ -32,7 +33,7 @@ test('withdrawn history stays readable/deletable but is not linked or offered in
     const retired=cards[0],active=cards[1];
     assert.equal(retired.children[0].tagName,'div');assert.equal(retired.children[0].href,undefined);
     assert.equal(retired.children[0].handlers.click,undefined);
-    assert.match(retired.children[0].children[2].textContent,/来源已移除或未启用/);
+    assert.match(retired.children[0].children[1].children[1].textContent,/来源已移除或未启用/);
     assert.equal(f.posters[0],'','do not request artwork from the withdrawn source');
     assert.equal(active.children[0].tagName,'a');assert.equal(active.children[0].href,'/discover/play/kanju/av-test/ep-1');
     assert.equal(f.elements.get('continueWatchingList').children.length,1);
@@ -63,7 +64,7 @@ test('both history surfaces show one card per source/item and resume the most re
     assert.equal(f.elements.get('watchHistoryList').children.length,2);assert.equal(shelf.length,1);
     for(const c of [card,shelf[0]]){
         assert.equal(c.children[0].href,'/discover/play/kanju/av-test/ep-1');
-        assert.match(c.children[0].children[2].textContent,/第1集 · 看到 0:45/);
+        assert.match(c.children[0].children[1].children[1].textContent,/第1集 · 看到 0:45/);
     }
     assert.equal(f.original.list().length,3,'display grouping does not erase episode progress');
     shelf[0].children[0].handlers.click();assert.equal(f.original.takeResume(original,true,true),45);

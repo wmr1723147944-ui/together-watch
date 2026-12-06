@@ -73,6 +73,28 @@ server.serve_forever()`],{cwd:root,stdio:['ignore','pipe','pipe'],windowsHide:tr
     assert.equal(png.readUInt32BE(16),1080);assert.equal(png.readUInt32BE(20),2340);
     fs.writeFileSync(path.join(directory,'recommendations-1080.png'),png);
     console.log('Saved mobile feed preview');
+    // A legacy record storing just poster_s must upgrade without a migration.
+    await js(`(()=>{
+        const h=TogetherWatchHistory.store,p={source:'yhdmoe',item:'20220001',episode:'EP210'};
+        h.remember(p,{title:'斗破苍穹 年番',label:'第210集',poster:'https://yhdmoe.com/static/img/poster_s/345781.jpg'});
+        h.record(p,{ready:true,time:848,duration:1290});
+        window.dispatchEvent(new Event('tw-history-change'));
+        const next=[...document.querySelectorAll('.programme-choice')].find(b=>b.getAttribute('aria-label').includes('斗罗大陆2'));
+        next?.click();window.scrollTo(0,0);
+    })()`);
+    for(let j=0;j<50;j++){
+        if(await js("document.querySelector('#continueWatchingList img[data-loading=false]')?.naturalWidth>=500 && document.querySelector('#catalogHeroWash:not([hidden])')?.naturalWidth>0"))break;
+        await delay(200);
+    }
+    const actual=await js(`(()=>{
+        const s=document.querySelector('#continueWatching'),i=s.querySelector('img[data-loading=false]');
+        return [i?.naturalWidth,i?.naturalHeight,s.querySelector('progress')?.value,s.querySelector('a')?.pathname,
+            s.getBoundingClientRect().top>=document.querySelector('.catalog-spotlight').getBoundingClientRect().bottom,
+            document.querySelector('#catalogHeroWash:not([hidden])')?.currentSrc===document.querySelector('#catalogHeroImage img[data-loading=false]')?.currentSrc];
+    })()`);
+    assert.deepEqual(actual,[512,731,848,'/discover/play/yhdmoe/20220001/EP210',true,true]);
+    const home=await wc.debugger.sendCommand('Page.captureScreenshot',{format:'png',captureBeyondViewport:false});
+    fs.writeFileSync(path.join(directory,'history-feature-1080.png'),Buffer.from(home.data,'base64'));
 }
 app.whenReady().then(run).then(()=>0,err=>{console.error(err);return 1;}).then(code=>{
     win?.destroy(); backend?.kill(); app.exit(code);

@@ -40,3 +40,23 @@ test('history fallback candidates enter the same verified-page poster pool as se
     assert.deepEqual(pool.candidates('',meta.page_url,'同名影片 第一季',row.year),[]);
     assert.deepEqual(H.posterMetadata({...row,item:'../private'}),{});
 });
+
+test('old local and account rows display sharper copies without rewriting the saved progress',()=>{
+    for(const [small,large] of [
+        ['https://yhdmoe.com/static/img/poster_s/345781.jpg','https://yhdmoe.com/static/img/poster/345781.jpg'],
+        ['https://yhdmoe.com/static/img0/poster_s/20130023.jpg','https://yhdmoe.com/static/img0/poster/20130023.jpg'],
+        ['https://www.cupfox.in/simg/123.jpg','https://www.cupfox.in/uimg/123.jpg'],
+        ['https://image.tmdb.org/t/p/w185/abc.jpg','https://image.tmdb.org/t/p/w500/abc.jpg']
+    ]){
+        const legacy={...p,title:'历史片目',poster:small,time:848,duration:1290,label:'第210集'};
+        const meta=H.posterMetadata(legacy);
+        assert.equal(meta.poster_url,large);assert.deepEqual(meta.poster_candidates,[large,small]);
+        const pool=D.createPosterPool();pool.register(meta);pool.mark(large,false);
+        assert.equal(pool.candidates(large,meta.page_url,meta.title,meta.year)[0].url,small);
+        assert.equal(legacy.poster,small);assert.equal(legacy.time,848);
+    }
+    const small='https://yhdmoe.com/static/img/poster_s/345781.jpg';
+    const row={...p,title:'斗破苍穹 年番',poster:small,poster_candidates:[small+'?token=x','https://evil.test/a.jpg']};
+    const meta=H.posterMetadata(row),pool=D.createPosterPool();pool.register(meta);pool.mark(meta.poster_url,false);
+    assert.deepEqual(pool.candidates(meta.poster_url,meta.page_url,meta.title,'').map(c=>c.url),[small]);
+});

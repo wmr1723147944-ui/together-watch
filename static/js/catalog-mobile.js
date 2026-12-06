@@ -15,17 +15,21 @@
         const atmosphere = doc.getElementById('catalogMobileAtmosphere');
         const heroArt = doc.getElementById('catalogHeroImage');
         const ambientImage = atmosphere?.querySelector('img');
+        const heroWash = doc.getElementById('catalogHeroWash');
         function syncAtmosphere() {
             if (!ambientImage || !heroArt) return;
             const mobile = win.matchMedia?.('(max-width: 680px)').matches;
             const picture = heroArt.querySelector('img[data-loading="false"]:not([hidden])');
             const src = picture?.currentSrc || picture?.getAttribute('src');
             const use = mobile && !heroArt.hidden && picture?.complete && picture?.naturalWidth > 0 && /^https?:\/\//i.test(src || '');
-            if (use) {
-                if (ambientImage.getAttribute('src') !== src) ambientImage.setAttribute('src', src);
-                ambientImage.hidden = false;
-            } else {
-                ambientImage.hidden = true; ambientImage.removeAttribute('src');
+            for (const image of [ambientImage,heroWash]) {
+                if (!image) continue;
+                if (use && (image===ambientImage || heroArt.dataset?.artLayout==='inset')) {
+                    if (image.getAttribute('src') !== src) image.setAttribute('src', src);
+                    image.hidden = false;
+                } else {
+                    image.hidden = true; image.removeAttribute('src');
+                }
             }
         }
         let tallest = viewport?.height || win.innerHeight;
@@ -71,7 +75,7 @@
         const observer = win.MutationObserver ? new win.MutationObserver(update) : null;
         observer?.observe(live, { attributes: true, attributeFilter: ['hidden'] });
         const artObserver = heroArt && win.MutationObserver ? new win.MutationObserver(syncAtmosphere) : null;
-        artObserver?.observe(heroArt, { childList:true, subtree:true, attributes:true, attributeFilter:['hidden','src','data-loading'] });
+        artObserver?.observe(heroArt, { childList:true, subtree:true, attributes:true, attributeFilter:['hidden','src','data-loading','data-art-layout'] });
         heroArt?.addEventListener('load', syncAtmosphere, true);
         heroArt?.addEventListener('error', syncAtmosphere, true);
         win.addEventListener('resize', syncAtmosphere);
