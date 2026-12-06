@@ -8,6 +8,14 @@
     const safePosters=(values,base)=>[...new Set(values.slice(0,48).map(v=>adapters.safePosterUrl(v,base)).filter(Boolean))].slice(0,6);
     const posterTitle=value=>String(value||'').normalize('NFKC').toLowerCase().replace(/[\s\u200b-\u200d\ufeff]/g,'').slice(0,160);
     const posterYear=value=>/^(19|20)\d{2}$/.test(String(value))?String(value):'';
+    // A listing thumbnail can rescue a failed original, but is never a
+    // quality upgrade for that same file, even on a high-density phone.
+    function smallerListingCopy(original,url) {
+        return /^https:\/\/yhdmoe\.com\/static\/img0?\/poster\/\d{1,20}\.jpg$/.test(original)
+            && url===original.replace('/poster/','/poster_s/')
+            || /^https:\/\/www\.cupfox\.in\/uimg\/\d{1,20}\.jpg$/.test(original)
+            && url===original.replace('/uimg/','/simg/');
+    }
     function createPosterPool() {
         // Page-local metadata only; no extra searches, storage or image proxy.
         const rows=new Map(), health=new Map(), listeners=new Set();
@@ -128,7 +136,7 @@
             }
             let next=null;
             if(attempted.size<4) {
-                const remaining=choices.filter(c=>!attempted.has(c.url));
+                const remaining=choices.filter(c=>!attempted.has(c.url) && (!display || !smallerListingCopy(display.choice.url,c.url)));
                 if(display){
                     const currentDensity=density(display);
                     if(currentDensity<1)next=remaining.find(c=>density(pool.info(c.url))>currentDensity*1.2)

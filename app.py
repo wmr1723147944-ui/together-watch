@@ -263,7 +263,7 @@ TURN_CONFIGURED = any(
 
 
 app = Flask(__name__)
-CATALOG_UI_VERSION = "20261206-clear-posters"
+CATALOG_UI_VERSION = "20261206-mobile-full-posters"
 app.jinja_env.globals["catalog_ui_version"] = CATALOG_UI_VERSION
 app.config["CLIENT_RELEASE_DIR"] = os.environ.get("CLIENT_RELEASE_DIR", str(BASE_DIR / "client-releases"))
 app.config.update(

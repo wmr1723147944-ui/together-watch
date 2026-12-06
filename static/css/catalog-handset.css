@@ -99,10 +99,10 @@
     .catalog-cinema:not(.episode-picker) .catalog-grid { gap:19px 10px }
     .catalog-cinema:not(.episode-picker) .catalog-grid .catalog-film-poster,
     .catalog-cinema:not(.episode-picker) .catalog-grid .catalog-film-poster[data-poster-shape] {
-        aspect-ratio:16/9; height:auto; border:0; border-radius:10px; margin-bottom:8px; background:#f1f2f4;
+        aspect-ratio:var(--poster-ratio,2/3); height:auto; border:0; border-radius:10px; margin-bottom:8px; background:#f1f2f4;
     }
-    .catalog-cinema:not(.episode-picker) .catalog-grid .catalog-film-poster img { object-fit:cover; object-position:center 28% }
-    .catalog-cinema:not(.episode-picker) .catalog-film:not(.catalog-spotlight-film) .catalog-title { color:#202124; font-size:17px; font-weight:400; line-height:1.45; padding:0; min-height:25px; -webkit-line-clamp:1 }
+    .catalog-cinema:not(.episode-picker) .catalog-grid .catalog-film-poster img { object-fit:scale-down; object-position:center; transform:none }
+    .catalog-cinema:not(.episode-picker) .catalog-film:not(.catalog-spotlight-film) .catalog-title { color:#202124; font-size:17px; font-weight:400; line-height:1.45; padding:0; min-height:25px; -webkit-line-clamp:2; white-space:normal; overflow-wrap:anywhere }
     .catalog-cinema:not(.episode-picker) .catalog-film > p { color:#6a6d72; font-size:14px; padding:0; margin-top:3px; line-height:1.45; overflow:hidden; text-overflow:ellipsis; white-space:nowrap }
     .catalog-cinema:not(.episode-picker) .discovery-poster-fallback { background:linear-gradient(135deg,#eee9e4,#f5f6f8); color:#68717b }
     .catalog-cinema:not(.episode-picker) .discovery-poster-fallback strong { font-size:13px }

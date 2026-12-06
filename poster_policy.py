@@ -56,12 +56,21 @@ def poster_candidates(values, base):
 
 
 def film_poster_candidates(values, page, base):
-    """Prefer Cupfox's detail artwork only for the same verified film ID.
-
-    Keep the actual listing image as a fallback. Do not rewrite arbitrary
-    image paths, query parameters, third-party CDNs or neighbouring film IDs.
-    """
+    """Prefer known larger same-artwork variants; retain the listing fallback."""
     urls = poster_candidates(values, base)
+    if re.fullmatch(r'https://yhdmoe\.com/watch/[0-9]{1,20}', page):
+        # The artwork ID often differs from the watch-page ID. Preserve the
+        # exact file and image collection advertised on this film's own card.
+        ordered = []
+        for url in urls:
+            small = re.fullmatch(r'(https://yhdmoe\.com/static/img0?)/poster_s/([0-9]{1,20}\.jpg)', url)
+            if small and len(ordered) < 5:
+                large = f'{small[1]}/poster/{small[2]}'
+                if large not in ordered:
+                    ordered.append(large)
+            if url not in ordered:
+                ordered.append(url)
+        return ordered[:6]
     match = re.fullmatch(r'https://www\.cupfox\.in/vod-detail/([0-9]{1,20})\.html', page)
     if match:
         thumb = f'https://www.cupfox.in/simg/{match[1]}.jpg'

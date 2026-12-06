@@ -181,6 +181,29 @@ test('a HD handset uses an inset until a landscape has enough pixels; resize ree
     binding.dispose();assert.equal(detached,true);
 });
 
+test('YHD on a high-DPI handset keeps the full poster, requesting its thumbnail only on failure',()=>{
+    for(const collection of ['img','img0'])for(const fail of [false,true]){
+        const {doc,node}=posterDom(),cover=node('button'),base='https://yhdmoe.com/static/'+collection;
+        const large=base+'/poster/285666.jpg',small=base+'/poster_s/285666.jpg';
+        const row={title:'测试',source_id:'yhdmoe',page_url:'https://yhdmoe.com/watch/20200004',
+            poster_url:large,poster_candidates:[large,small]};
+        doc.defaultView={devicePixelRatio:3};
+        cover.classList={contains:k=>k==='catalog-film-poster'};
+        cover.getBoundingClientRect=()=>({width:174,height:250});
+        const binding=addPoster(doc,cover,large,row.page_url,row.title,row);
+        const first=cover.children.find(n=>n.tag==='img');assert.equal(first.src,large);
+        if(fail){
+            first.handlers.error();
+            const backup=cover.children.find(n=>n.tag==='img');assert.equal(backup.src,small);
+            Object.assign(backup,{naturalWidth:120,naturalHeight:171});backup.handlers.load();
+        }else{
+            Object.assign(first,{naturalWidth:316,naturalHeight:452});first.handlers.load();
+            assert.ok(!cover.children.some(n=>n.src===small),'do not spend a request downgrading the visible image');
+        }
+        assert.equal(cover.dataset.posterShape,'portrait');assert.equal(cover.children[0].hidden,true);binding.dispose();
+    }
+});
+
 test('failed Cupfox detail artwork falls back to the actual listing image for the same film',()=>{
     const {doc,node}=posterDom(),cover=node('button'),base='https://www.cupfox.in';
     const row={title:'片目乙',source_id:'cupfox',page_url:base+'/vod-detail/123.html',

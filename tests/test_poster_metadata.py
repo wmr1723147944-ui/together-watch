@@ -146,6 +146,19 @@ class PosterMetadataTests(unittest.TestCase):
         self.assertEqual(film_poster_candidates(['/simg/123.jpg'], 'https://yhdmoe.com/watch/123', base),
                          [base+'/simg/123.jpg'])
 
+    def test_yhdmoe_larger_poster_uses_exact_filename_and_collection(self):
+        base = 'https://yhdmoe.com'
+        page = base+'/watch/20200004'
+        for collection in ('img', 'img0'):
+            directory = f'{base}/static/{collection}'
+            thumb = f'{directory}/poster_s/285666.jpg'
+            normal = f'{directory}/poster/285666.jpg'
+            self.assertEqual(film_poster_candidates([thumb, normal], page, base), [normal, thumb])
+            for other in (thumb+'?v=1', thumb.replace(base, 'https://image.tmdb.org'),
+                          thumb.replace('285666.jpg', 'custom.jpg')):
+                self.assertEqual(film_poster_candidates([other], page, base), [other])
+            self.assertEqual(film_poster_candidates([thumb], 'https://www.cupfox.in/vod-detail/123.html', base), [thumb])
+
     def test_long_responsive_list_keeps_both_card_and_showcase_sizes(self):
         base = 'https://yhdmoe.com'
         attrs = {'src':'/fallback.jpg', 'srcset': ', '.join(f'/{s}.jpg {s}w' for s in [400,640,720,800,860,900,920,1280,1600,4096])}

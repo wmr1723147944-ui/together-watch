@@ -118,7 +118,8 @@ class CatalogFeedTests(unittest.TestCase):
         self.assertTrue(more)
         self.assertEqual(len(rows), 1)
         self.assertEqual(rows[0]['year'], '2024')
-        self.assertEqual(rows[0]['poster_url'], 'https://yhdmoe.com/static/img/poster_s/123.jpg')
+        self.assertEqual(rows[0]['poster_url'], 'https://yhdmoe.com/static/img/poster/123.jpg')
+        self.assertEqual(rows[0]['poster_candidates'][1], 'https://yhdmoe.com/static/img/poster_s/123.jpg')
 
     def test_empty_challenge_and_changed_layout_are_distinct(self):
         self.assertEqual(feed.parse_page('cupfox', 'all', 1, '<div class="movie-list-body"></div>'), ([], False))
