@@ -25,6 +25,8 @@ const PACKAGE_CHECK = process.argv.includes('--verify-package');
 const shells = new Map();
 const metadataControls = new Map();
 const playerEpisodeControls = new Map();
+const playerPreferenceFrames = new Map();
+const enhancementModes = new Set(['off','efficiency','quality']);
 protocol.registerSchemesAsPrivileged([{ scheme: 'tw-app', privileges: { standard: true, secure: true, supportFetchAPI: true, stream:true } }]);
 app.enableSandbox();
 if (SMOKE || PACKAGE_CHECK) app.setPath('userData', path.join(app.getPath('temp'), `tw-desktop-check-${process.pid}`));
@@ -41,7 +43,7 @@ const timeout = (promise, ms = 2500) => {
     return Promise.race([promise, new Promise((_, reject) => { timer = setTimeout(() => reject(new Error('timeout')), ms); })]).finally(() => clearTimeout(timer));
 };
 function installAssets(ses, mediaTransport=null) {
-    const assets = new Map(['index.html','shell.css','shell.js','player.html','player.css','player.js','app-icon.svg']
+    const assets = new Map(['index.html','shell.css','shell.js','player.html','player.css','player.js','app-icon.svg','enhancement.js','enhancement/efficiency.json','enhancement/quality.json']
         .map(name => ['/' + name, path.join(__dirname, '..', 'ui', name)]));
     const bundledHls = path.join(__dirname, '..', 'ui', 'hls.min.js');
     assets.set('/hls.min.js', fs.existsSync(bundledHls) ? bundledHls : path.join(__dirname, '../../static/vendor/hls-1.5.18.min.js'));
@@ -318,7 +320,9 @@ async function createDesktop({ server = policy.SERVER, testSource = '', visible 
         const playerId=wc.id;
         playerEpisodeControls.set(playerId,event=>event.sender===wc && event.senderFrame===wc.mainFrame
             && event.senderFrame.url===PLAYER_URL && builtin===view ? showEpisodes() : false);
-        wc.on('destroyed',()=>playerEpisodeControls.delete(playerId));
+        playerPreferenceFrames.set(playerId,event=>event.sender===wc && event.senderFrame===wc.mainFrame
+            && event.senderFrame.url===PLAYER_URL && builtin===view);
+        wc.on('destroyed',()=>{playerEpisodeControls.delete(playerId);playerPreferenceFrames.delete(playerId);});
         wc.on('will-navigate', event => event.preventDefault());
         wc.on('will-redirect', event => event.preventDefault());
         wc.setWindowOpenHandler(() => ({ action: 'deny' }));
@@ -1175,6 +1179,16 @@ async function createDesktop({ server = policy.SERVER, testSource = '', visible 
 }
 
 app.whenReady().then(async () => {
+    const preferenceFile=path.join(app.getPath('userData'),'player-enhancement.txt');
+    let enhancement='off';
+    try {const saved=fs.readFileSync(preferenceFile,'utf8').trim();if(enhancementModes.has(saved))enhancement=saved;} catch {}
+    ipcMain.handle('desktop:player-enhancement',(event,mode)=>{
+        if(!playerPreferenceFrames.get(event.sender.id)?.(event))return 'off';
+        if(enhancementModes.has(mode) && mode!==enhancement){
+            fs.writeFileSync(preferenceFile,mode,'utf8');enhancement=mode;
+        }
+        return enhancement;
+    });
     ipcMain.handle('desktop:player-episodes',event=>playerEpisodeControls.get(event.sender.id)?.(event) ?? false);
     ipcMain.handle('desktop:metadata',(event,data)=>{
         const control=metadataControls.get(event.sender.id);

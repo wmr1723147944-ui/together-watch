@@ -10,3 +10,11 @@ footer button,footer select {border-color:#51445d;background:#2e2737;color:#f1e9
 footer button:hover,footer select:hover {border-color:#a18bb2}
 footer :focus-visible {outline:2px solid #d7c1ff;outline-offset:2px}
 #notice {background:#2b2533f2;color:#eee6e2;border-left:3px solid #cbb2e8}
+#enhanced{display:none;position:absolute;inset:0;width:100%;height:100%;object-fit:contain;background:black;pointer-events:none}
+body.enhanced #enhanced{display:block}
+body.enhanced video{position:relative;background:transparent;object-position:-100000px -100000px}
+/* A system-initiated video-only fullscreen cannot composite the sibling canvas. */
+body.enhanced video:fullscreen{object-position:center;background:black}
+main:has(video[style*="cover"]) #enhanced{object-fit:cover}
+footer{gap:8px}footer label{white-space:nowrap}#enhancement-status:empty{display:none}
+@media(max-width:780px){#quality{display:none}footer{padding-inline:5px;gap:5px}}

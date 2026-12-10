@@ -43,6 +43,9 @@ final class NativePlayerController {
     private PlaybackRecovery.Failure deferredFailure;
     private boolean suspended;
     private boolean firstFrame;
+    private final android.content.SharedPreferences displayPrefs;
+    private int enhancement;
+    private boolean directOutput;
     private Runnable firstFrameListener = () -> {};
 
     void setFirstFrameListener(Runnable listener) { firstFrameListener = listener; }
@@ -51,6 +54,8 @@ final class NativePlayerController {
                            FailureListener playbackFailure) {
         this.playbackFailure=playbackFailure;
         this.context = context;
+        displayPrefs=context.getSharedPreferences("local-player-display",Context.MODE_PRIVATE);
+        enhancement=AnimeEnhancement.index(displayPrefs.getString("enhancement","off"));
         this.view = view;
         this.listener = listener;
         view.setShowFastForwardButton(false);
@@ -70,7 +75,29 @@ final class NativePlayerController {
     }
 
     void open(String url, PlaybackRequestHeaders.Snapshot headers, double initialPosition, boolean hls) {
+        open(url,headers,initialPosition,hls,false);
+    }
+    void chooseEnhancement() {
+        new android.app.AlertDialog.Builder(context).setTitle("本机画质增强 · Anime4K")
+            .setSingleChoiceItems(AnimeEnhancement.LABELS,enhancement,(dialog,which)->{
+                dialog.dismiss();
+                enhancement=which;displayPrefs.edit().putString("enhancement",AnimeEnhancement.MODES[which]).apply();
+                if(player!=null && !directOutput)applyEnhancement(player);
+                else if(directOutput && which!=0)listener.onStatus("当前设备已回退到原画，将在下一集重试增强");
+            }).setNegativeButton("关闭面板",null).show();
+    }
+    private void applyEnhancement(ExoPlayer current) {
+        int choice=enhancement;
+        current.setVideoEffects(choice==0?Collections.emptyList():Collections.singletonList(
+            new AnimeEnhancement(choice,text->{
+                if(player==current && enhancement==choice){
+                    listener.onStatus(text);android.widget.Toast.makeText(context,text,android.widget.Toast.LENGTH_SHORT).show();
+                }
+            })));
+    }
+    private void open(String url,PlaybackRequestHeaders.Snapshot headers,double initialPosition,boolean hls,boolean direct) {
         release();
+        directOutput=direct;
         session++;
         error = "";
         appliedCommand = 0;
@@ -84,6 +111,8 @@ final class NativePlayerController {
         player = new ExoPlayer.Builder(context, new DefaultRenderersFactory(context).setEnableDecoderFallback(true))
             .setMediaSourceFactory(new DefaultMediaSourceFactory(data)).build();
         ExoPlayer current = player;
+        // Media3 needs the effects pipeline registered before prepare, even if initially off.
+        if(!direct)applyEnhancement(current);
         watchLoading(current);
         player.addListener(new Player.Listener() {
             @Override public void onRenderedFirstFrame() {
@@ -111,6 +140,18 @@ final class NativePlayerController {
             }
             @Override public void onPlayerError(PlaybackException exception) {
                 if (current != player) return;
+                if(!direct && exception.errorCode==PlaybackException.ERROR_CODE_VIDEO_FRAME_PROCESSING_FAILED){
+                    handler.post(()->{
+                        if(current!=player)return;
+                        boolean playing=current.getPlayWhenReady(),wasSuspended=suspended;
+                        float volume=current.getVolume(),speed=current.getPlaybackParameters().speed;
+                        open(url,headers,current.getCurrentPosition()/1000.0,hls,true);
+                        player.setVolume(volume);player.setPlaybackSpeed(speed);
+                        if(wasSuspended)pauseLocally();else player.setPlayWhenReady(playing);
+                        listener.onStatus("此设备无法启用图像处理，已用原画继续本集");
+                    });
+                    return;
+                }
                 // ExoPlayer enters IDLE after this callback. Recover afterwards,
                 // and discard callbacks belonging to an old episode/player.
                 PlaybackRecovery.Failure failure = describe(exception);

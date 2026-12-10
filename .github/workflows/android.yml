@@ -9,6 +9,7 @@ on:
       - "static/js/bookmarklet.js"
       - "static/js/catalog-adapters.js"
       - "desktop-app/src/player-agent.js"
+      - "desktop-app/ui/enhancement/**"
       - ".github/workflows/android.yml"
 
 jobs:

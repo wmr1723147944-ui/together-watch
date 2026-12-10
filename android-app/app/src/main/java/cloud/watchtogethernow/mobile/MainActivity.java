@@ -410,6 +410,7 @@ public final class MainActivity extends ComponentActivity {
             actions.add(finding?this::resumePlayback:videoContainer.getVisibility()==View.VISIBLE?this::showRoomTab:this::showVideoTab);
             if(!finding) {
                 labels.add("播放方式与故障处理");actions.add(this::choosePlayback);
+                if(nativePlayer.isActive()){labels.add("本机画质增强 · Anime4K");actions.add(nativePlayer::chooseEnhancement);}
                 if(!nativePlayer.isActive()){labels.add("核对当前集数 / 重新连接同步");actions.add(this::chooseCurrentPage);}
             }
         }
@@ -2085,6 +2086,8 @@ public final class MainActivity extends ComponentActivity {
                 showFullscreenControls();
             });
             fullscreenControls.addView(crop);
+            Button enhancement=new Button(this);styleFullscreenButton(enhancement);enhancement.setText("画质增强");
+            enhancement.setOnClickListener(v->nativePlayer.chooseEnhancement());fullscreenControls.addView(enhancement);
         }
         FrameLayout.LayoutParams params = new FrameLayout.LayoutParams(-2, -2, Gravity.TOP | Gravity.START);
         params.setMargins(dp(12), dp(8), dp(12), 0);

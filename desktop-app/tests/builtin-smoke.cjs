@@ -106,6 +106,39 @@ exports.run = async ({createDesktop, server, output, until}) => {
             for(const c of [a,b])console.log('SYNC DIAGNOSTIC',await c.state().builtin.webContents.executeJavaScript('({state:window.__twBuiltin.state(),sample:window.__twDesktopPlayer?.sample()})'),await c.state().roomView.webContents.executeJavaScript('document.getElementById("mobilePlayerStatus").textContent'));
             throw error;
         }
+        if(process.env.TW_SMOKE_ENHANCEMENT==='1'){
+            const snapshot=()=>aw.executeJavaScript('JSON.stringify([video.currentSrc,video.currentTime,video.paused,video.playbackRate,levels.value])');
+            const before=await snapshot(), pictures=[];
+            for(const mode of ['off','efficiency','quality','off']){
+                await aw.executeJavaScript(`enhancement.value='${mode}';enhancement.dispatchEvent(new Event('change'));true`);
+                await until('local enhancement '+mode,async()=>{
+                    const msg=await aw.executeJavaScript("document.getElementById('enhancement-status').textContent");
+                    if(msg)throw Error(msg);
+                    return aw.executeJavaScript(`document.body.classList.contains('enhanced')===${mode!=='off'}`);
+                });
+                assert.equal(await aw.executeJavaScript('twPlayer.getEnhancement()'),mode);
+                assert.equal(await bw.executeJavaScript('enhancement.value'),'off','peer display should be independent');
+                assert.equal(await snapshot(),before,'enhancement must not reload, seek, play or alter the source track');
+                await delay(180);
+                const image=await aw.capturePage(),{width,height}=image.getSize();
+                const crop=image.crop({x:Math.floor(width*.3),y:Math.floor(height*.3),width:Math.floor(width*.4),height:Math.floor(height*.35)});
+                const pixels=crop.toBitmap();let bright=0;
+                for(let i=0;i<pixels.length;i+=4)if(pixels[i]+pixels[i+1]+pixels[i+2]>60)bright++;
+                assert.ok(bright>pixels.length/100,'enhanced image must not go black');
+                pictures.push(pixels);
+            }
+            assert.notDeepEqual(pictures[1],pictures[0],'efficiency must render a different image');
+            assert.notDeepEqual(pictures[2],pictures[1],'quality must render a different image than efficiency');
+            assert.deepEqual(pictures[3],pictures[0],'off should restore the original paused picture');
+            await aw.executeJavaScript("enhancement.value='efficiency';enhancement.dispatchEvent(new Event('change'));true");
+            await until('efficiency restored',()=>aw.executeJavaScript("document.body.classList.contains('enhanced')"));
+            await control(aw,'video.play()');
+            await until('peer continues playing normally',()=>bw.executeJavaScript('!video.paused'));
+            await until('enhanced media clock advances',()=>aw.executeJavaScript('video.currentTime>13'));
+            assert.equal(await bw.executeJavaScript('enhancement.value'),'off');
+            await aw.executeJavaScript("enhancement.value='off';enhancement.dispatchEvent(new Event('change'));true");
+            console.log('Enhancement GPU smoke: Off / S / VL / Off, peer unchanged, media clock unchanged.');
+        }
         await control(bw, 'const v=document.querySelector("video");v.playbackRate=1.5;v.play()');
         await until('built-in reverse play and speed', () => aw.executeJavaScript('!document.querySelector("video").paused && document.querySelector("video").playbackRate===1.5'));
         const room = a.state().roomView.webContents;
@@ -117,10 +150,13 @@ exports.run = async ({createDesktop, server, output, until}) => {
         a.win.setContentSize(980,680);
         fs.writeFileSync(path.join(output,'windows-builtin-toolbar-small.png'), (await a.win.webContents.capturePage()).toPNG());
         a.win.setContentSize(1360,850);
-        await aw.executeJavaScript('document.querySelector("video").requestFullscreen();true',true);
+        await aw.executeJavaScript('document.getElementById("player-fullscreen").click();true',true);
         await until('video control fullscreen',()=>a.state().full && a.win.isFullScreen());
         await delay(500); // Native Windows fullscreen transition is asynchronous.
-        await aw.executeJavaScript('document.exitFullscreen().then(()=>true)');
+        // Some headless/compositor combinations already left DOM fullscreen as
+        // the native window resized. Exit through the actual app control in that case.
+        if(await aw.executeJavaScript('!!document.fullscreenElement'))await aw.executeJavaScript('document.exitFullscreen()');
+        else await a.toggleFullscreen(false);
         try { await until('video control exit fullscreen',()=>!a.state().full); }
         catch (error) { console.log('FULLSCREEN STATE',a.state().full,a.win.isFullScreen(),await aw.executeJavaScript('!!document.fullscreenElement'));throw error; }
         await a.toggleFullscreen(true);
