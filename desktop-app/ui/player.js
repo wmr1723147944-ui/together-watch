@@ -4,19 +4,21 @@
     const levels = document.getElementById('levels');
     const episodes=document.getElementById('episodes');
     let hls = null, loadId = 0, watchdog = null, failed = '', position = 0, cropped = false, reusable = false;
+    let currentResource='',networkNote='';
     const hasFrame = () => video.readyState >= 2 && video.videoWidth > 0
         && (video.getVideoPlaybackQuality?.().totalVideoFrames || 0) > 0;
     function fail(message, canReuse = false) {
-        reusable = canReuse;
-        failed = message; clearTimeout(watchdog); video.pause(); hls?.stopLoad();
-        notice.textContent = message + ' 可在「更多」里换片，或点「用原网页播放」。'; notice.hidden = false;
+        reusable = canReuse && !networkNote;
+        failed = networkNote || message; clearTimeout(watchdog); video.pause(); hls?.stopLoad();
+        notice.textContent = failed + ' 可在「更多」里换片，或点「用原网页播放」。'; notice.hidden = false;
     }
     function destroy() {
-        ++loadId; clearTimeout(watchdog); hls?.destroy(); hls = null;
+        ++loadId; currentResource='';networkNote='';clearTimeout(watchdog); hls?.destroy(); hls = null;
         video.pause(); video.removeAttribute('src'); video.load();
     }
     function load(item) {
         destroy(); failed = ''; reusable = false; position = item.position || 0;
+        currentResource=item.url;
         episodes.disabled=!item.episodes || !window.twPlayer;
         episodes.title=item.episodes?'在房间中选集或更换来源':'由房主选集或换源；单视频链接不提供剧集目录';
         const id = loadId;
@@ -94,5 +96,10 @@
     document.addEventListener('focusin',showControls);
     window.addEventListener('blur',()=>{clearTimeout(controlsTimer);document.body.classList.remove('show-controls','keyboard-controls');});
     window.__twBuiltin = { load, destroy, state: () => ({ error: failed, ready: hasFrame() && !failed, reusable }),
+        noPublicAddress(resource) {
+            if(resource!==currentResource)return;
+            networkNote='已识别本集，但这台电脑没有解析到可用的公网 IPv4 地址，内置播放器不能连接这个片源。';
+            if(failed)fail(networkNote);
+        },
         fullscreen(enabled, crop) { if(enabled && !fullscreen)showControls();fullscreen=!!enabled;document.body.classList.toggle('full', enabled); video.style.objectFit = crop ? 'cover' : 'contain'; } };
 })();

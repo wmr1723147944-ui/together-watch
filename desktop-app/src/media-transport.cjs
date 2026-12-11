@@ -123,7 +123,7 @@ class MediaTransport {
             const reasons={'Not a playlist':'NOT_PLAYLIST','Non-public playlist resource':'UNSAFE_MEDIA_URL','Protected playlist':'PROTECTED_PLAYLIST',
                 'Non-public media host':'PRIVATE_HOST','Invalid media redirect':'UNSAFE_REDIRECT','Playlist too large':'PLAYLIST_TOO_LARGE','Media request timeout':'MEDIA_TIMEOUT'};
             const code=/^[A-Z0-9_]{1,60}$/.test(error.code||'')?error.code:reasons[error.message]||(error.name==='TypeError'?'TYPE_ERROR':'READ_FAILED');
-            this.diagnostic({stage:resource.playlist?'playlist':'media',code});
+            if(token===this.token)this.diagnostic({stage:resource.playlist?'playlist':'media',code},request.url);
             cleanup();return new Response('Media transport failed',{status:502});
         }
         finally{if(!streaming||abort.signal.aborted)cleanup();}

@@ -1,35 +1,48 @@
-/* Read-only, per-frame discovery. No page-provided script is evaluated. */
+/* Per-frame discovery. Request metadata where needed, never start playback. */
 (() => {
     const result = { protected: false, candidates: [] };
     const seen = new Set();
     function scan(root, depth = 0) {
         if (depth > 5 || seen.has(root)) return;
         seen.add(root);
+        // A newly inserted child frame in the muted source view can still
+        // have a 0×0 viewport until the embedder's layout has been measured.
+        for(const frame of Array.from(root.querySelectorAll('iframe')).slice(0,32))frame.getBoundingClientRect();
         for (const video of root.querySelectorAll('video')) {
             if (!video.__twEncryptedListener) {
                 video.__twEncryptedListener = true;
                 video.addEventListener('encrypted', () => { video.__twEncrypted = true; });
             }
-            if (video.mediaKeys || video.__twEncrypted) result.protected = true;
+            if (video.mediaKeys || video.__twEncrypted) { result.protected = true; continue; }
             const r = video.getBoundingClientRect();
-            const details = { dom: true, main: r.width > 100 && r.height > 70 && video.readyState >= 1 && Number.isFinite(video.duration) && video.duration >= 120,
+            const visible = r.width > 100 && r.height > 70;
+            const sources = video.querySelectorAll('source[src]');
+            const url = video.currentSrc || video.src;
+            // The page is kept muted and out of sight while identifying the
+            // episode. A paused preload=none player has no duration to inspect
+            // until Chromium is asked for metadata. Do not call play()/load(),
+            // choose a <source> ourselves, or interrupt an ongoing load.
+            if (visible && video.readyState === 0 && video.preload === 'none' && !video.srcObject && !video.error && (url || sources.length))
+                video.preload = 'metadata';
+            const details = { dom: true, main: visible && video.readyState >= 1 && Number.isFinite(video.duration) && video.duration >= 120,
                 active: r.width > 80 && r.height > 45 && !video.paused && video.readyState >= 1,
                 position: video.currentTime || 0, duration: Number.isFinite(video.duration) ? video.duration : 0 };
-            const url = video.currentSrc || video.src;
             if (url) {
                 let bound='';
                 if(url.startsWith('blob:') && details.main){
                     try{for(const hls of [video.hls,window.hls,window.dp?.plugins?.hls]){
                         if(hls?.media===video && typeof hls.url==='string' && /^https:\/\//i.test(hls.url)){bound=hls.url;break;}
                     }}catch{}
-                    const bindings=window.__twMediaBindings?.read(video) || [];
-                    if(bindings.length===1)bound=bindings[0].url;
-                    else if(bindings.length>1)bound='';
+                    try {
+                        const bindings=window.__twMediaBindings?.read(video) || [];
+                        if(bindings.length===1)bound=bindings[0].url;
+                        else if(bindings.length>1)bound='';
+                    } catch { /* A missing/incompatible optional binding must not discard this frame. */ }
                 }
                 result.candidates.push({ url:bound||url, ...details, current:!!video.currentSrc && !video.srcObject,
                     hls:!!bound, blobReady:!bound && url.startsWith('blob:') && details.main && video.readyState>=2 });
             }
-            for (const source of video.querySelectorAll('source[src]')) result.candidates.push({ url: source.src });
+            for (const source of sources) result.candidates.push({ url: source.src });
         }
         for (const node of Array.from(root.querySelectorAll('*')).slice(0, 3000)) if (node.shadowRoot) scan(node.shadowRoot, depth + 1);
     }

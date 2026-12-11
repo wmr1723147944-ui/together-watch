@@ -187,6 +187,10 @@ socketio.run(app, host='127.0.0.1', port=${port}, debug=False, allow_unsafe_werk
             await require('./builtin-smoke.cjs').run({createDesktop,server,output,until});
             return;
         }
+        if (process.env.TW_SMOKE_DISCOVERY_RECOVERY === '1') {
+            await require('./discovery-recovery-smoke.cjs').run({createDesktop,server,until});
+            return;
+        }
         if (process.env.TW_SMOKE_MIXED_ONLY === '1') {
             await require('./mixed-smoke.cjs').run({ createDesktop, server, source, output, until, inputKey });
             return;

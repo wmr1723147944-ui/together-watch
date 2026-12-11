@@ -20,6 +20,7 @@ const MEDIA_SCAN = fs.readFileSync(path.join(__dirname, 'media-scan.js'), 'utf8'
 const EPISODE_GUARD = fs.readFileSync(path.join(__dirname, '../ui/episode-media-guard.js'), 'utf8');
 const INLINE = fs.readFileSync(path.join(__dirname,'inline-video.js'),'utf8');
 const PLAYER_URL = policy.APP_ORIGIN + '/player.html';
+const FAST_SCAN_MS=24000, LATE_SCAN_MS=36000;
 const SMOKE = !app.isPackaged && process.argv.includes('--smoke-test');
 const PACKAGE_CHECK = process.argv.includes('--verify-package');
 const shells = new Map();
@@ -80,6 +81,8 @@ async function createDesktop({ server = policy.SERVER, testSource = '', visible 
     let builtin = null, scanning = null, lastScan = 0, lastOriginalPause = 0, sourcePage = '';
     let manualWeb = false, requestedPage = '', resolveUntil = 0, autoAttempted = false;
     let inline=null,blobScans=0,lastBlob='',scanWindowStarted=false,fallbackUntil=0;
+    const restartScanWindow=()=>{ autoAttempted=false;resolveUntil=Date.now()+FAST_SCAN_MS+LATE_SCAN_MS; };
+    const slowScan=()=>Date.now()>=resolveUntil-LATE_SCAN_MS;
     const pageLoad=new PageLoadRecovery();
     function loadVideoDocument(page,retry=false){
         const wc=liveContents(video);if(!wc)return;
@@ -94,13 +97,14 @@ async function createDesktop({ server = policy.SERVER, testSource = '', visible 
         leaveInline();
         requestedPage = page; manualWeb = false; autoAttempted = false;
         blobScans=0;lastBlob='';scanWindowStarted=false;fallbackUntil=0;
-        resolveUntil = Date.now() + 24000;
+        restartScanWindow();
         liveContents(video)?.setAudioMuted(true);
     }
     const gateText = () => pageLoad.message || (selectionFailed ? '还没确认是哪一集。可重试本集、换来源，或打开原网页核对。'
         : catalog.reason || (preferWeb(requestedPage) ? '这个平台需要在原网页播放。'
         : pendingEpisode ? '正在加载并确认所选集数…'
-        : autoAttempted || Date.now() >= resolveUntil ? '未找到可直接播放的正片。可以换个来源，或手动打开原网页。'
+        : autoAttempted || Date.now() >= resolveUntil ? '未找到可直接播放的正片。可以重新查找、换来源，或手动打开原网页。'
+        : slowScan() ? '片源响应较慢，还在查找本集的视频，不用重复点击。'
         : '正在为这一集准备内置播放…'));
     let draft = null, managed = null, finderMode = 'catalog', selecting = false;
     let toolsExpanded = false;
@@ -167,7 +171,12 @@ async function createDesktop({ server = policy.SERVER, testSource = '', visible 
     // No source-site cookies, login state or general shell bridge in the
     // independent player. Its preload exposes only a guarded episode-picker action.
     const playerPartition = session.fromPartition(`player-${win.id}-${crypto.randomBytes(6).toString('hex')}`);
-    const mediaTransport=new MediaTransport(SMOKE ? testMediaFetch || undefined : undefined,info=>{if(SMOKE)console.log('media-transport',JSON.stringify(info));}), mediaHeaders=new Map();
+    const mediaTransport=new MediaTransport(SMOKE ? testMediaFetch || undefined : undefined,(info,resource)=>{
+        if(SMOKE)console.log('media-transport',JSON.stringify(info));
+        const player=liveContents(builtin);
+        if(info.code==='PRIVATE_HOST' && player?.getURL()===PLAYER_URL)
+            player.executeJavaScript('window.__twBuiltin?.noPublicAddress('+JSON.stringify(resource)+')').catch(()=>{});
+    }), mediaHeaders=new Map();
     installAssets(playerPartition,mediaTransport);
     const playerFullscreen = (wc, permission) => permission === 'fullscreen' && !!wc && wc === liveContents(builtin) && wc.getURL() === PLAYER_URL;
     playerPartition.setPermissionCheckHandler(playerFullscreen);
@@ -276,6 +285,7 @@ async function createDesktop({ server = policy.SERVER, testSource = '', visible 
                 const results = await Promise.all(wc.mainFrame.framesInSubtree.slice(0, 32).map(async frame => {
                     try {
                         if (!sourceAllowed(frame.url) && frame.url !== 'about:blank') return null;
+                        if(frame.url!=='about:blank' && preferWeb(frame.url))return {data:{protected:true},page:frame.url};
                         const program = currentProgram?.source==='kanju' && frame===wc.mainFrame ? currentProgram : null;
                         const code=program ? CATALOG_SCRIPT+';'+EPISODE_GUARD+';window.__twEpisodeMediaGuard.read('+JSON.stringify(program)+',()=>{const d='+MEDIA_SCAN+';return {...d,protectedVideo:d.protected,longFormPlayers:d.candidates.filter(c=>c.main).length,playerSources:d.candidates.filter(c=>c.main).map(c=>c.url),candidates:d.candidates.map(c=>({...c,visible:c.main,attached:c.current}))};})' : MEDIA_SCAN;
                         const data = await timeout(frame.executeJavaScript(code));
@@ -855,9 +865,9 @@ async function createDesktop({ server = policy.SERVER, testSource = '', visible 
             }
             // Slow third-party frames must not stall the playback sync loop.
             if(!scanWindowStarted && !pendingEpisode && !selectionFailed && !wc.isLoadingMainFrame()){
-                scanWindowStarted=true;resolveUntil=Date.now()+24000;
+                scanWindowStarted=true;restartScanWindow();
             }
-            if (Date.now() - lastScan > 1300 && !builtin && !inline && !browsing && (manualWeb || (!autoAttempted && Date.now() < resolveUntil))) scanMedia();
+            if (Date.now() - lastScan > (!manualWeb && slowScan()?3000:1300) && !builtin && !inline && !browsing && (manualWeb || (!autoAttempted && Date.now() < resolveUntil))) scanMedia();
             if (!stillCurrent()) return;
             if (pendingEpisode) {
                 const request = pendingEpisode;
@@ -880,13 +890,13 @@ async function createDesktop({ server = policy.SERVER, testSource = '', visible 
                 }.toString()})(${JSON.stringify(request.source)},${JSON.stringify(request.episode)})`)));
                 if (!stillCurrent()) return;
                 if(pendingEpisode!==request || !confirmation.check(request))return;
-                if(clicked){confirmEpisode(null);scanWindowStarted=true;resolveUntil=Date.now()+24000;}
+                if(clicked){confirmEpisode(null);scanWindowStarted=true;restartScanWindow();}
             }
             if(inline){
                 const s=inline;
                 const ok=await timeout(s.wc.executeJavaScriptInIsolatedWorld(991,[{code:INLINE+"('check',"+JSON.stringify(s.token)+")"}]));
                 if(!stillCurrent() || s!==inline)return;
-                if(!ok){leaveInline();resetMedia();autoAttempted=false;resolveUntil=Date.now()+24000;layout();return;}
+                if(!ok){leaveInline();resetMedia();restartScanWindow();layout();return;}
             }
             if (!builtin && !inline && !manualWeb) {
                 if (!stillCurrent()) return;
@@ -895,7 +905,7 @@ async function createDesktop({ server = policy.SERVER, testSource = '', visible 
                 status({gateText:gateText()});
                 if (!pendingEpisode && !selectionFailed && !autoAttempted && Date.now() < resolveUntil && !catalog.protected) {
                     const id = (mediaKind(requestedPage) && catalog.add(requestedPage,requestedPage)?.id) || catalog.automaticId;
-                    if (id) { autoAttempted=true; const result=await openBuiltin(id,true); if(result.error && !manualWeb)status(result.error); }
+                    if (id) { const result=await openBuiltin(id,true); if(result.error && !manualWeb)status(result.error); }
                     else if(blobScans>=2)await useLoadedVideo();
                 }
                 return;
@@ -1120,7 +1130,10 @@ async function createDesktop({ server = policy.SERVER, testSource = '', visible 
         if (!current) return;
         if (value?.type === 'play-media') return openBuiltin(value.id);
         if (value === 'scan-media') {
+            const resumeAuto=!builtin && !inline && !manualWeb && !browsing && !selectionFailed && !pendingEpisode && !catalog.protected && !preferWeb(requestedPage);
+            if(resumeAuto)restartScanWindow();
             const ok = await scanMedia();
+            if(resumeAuto){if(!builtin && !inline && !manualWeb && !browsing)status(catalog.reason || '正在重新查找本集，确认正片后会自动打开内置播放器。');return;}
             reportMedia(!ok ? '正在识别，请稍后再试。' : catalog.reason || (catalog.items.size ? '请选择候选，再点“用内置播放器”。短片段可能是广告，请核对时长。' : '没有识别到可转移的视频。先在网页开始播放；失效源、blob、DASH 或受保护内容可能不支持。'));
         }
         else if (value === 'original') {
