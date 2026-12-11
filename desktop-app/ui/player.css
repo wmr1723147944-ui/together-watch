@@ -15,6 +15,12 @@ body.enhanced #enhanced{display:block}
 body.enhanced video{position:relative;background:transparent;object-position:-100000px -100000px}
 /* A system-initiated video-only fullscreen cannot composite the sibling canvas. */
 body.enhanced video:fullscreen{object-position:center;background:black}
+body.compare-original #enhanced{visibility:hidden}
+body.compare-original video{object-position:center;background:#000}
+body.compare-original.full footer{opacity:1;pointer-events:auto}
+#compare{touch-action:none;user-select:none;white-space:nowrap}
+#compare:disabled{display:none}
+body.compare-original #compare{border-color:#ffae95}
 main:has(video[style*="cover"]) #enhanced{object-fit:cover}
 footer{gap:8px}footer label{white-space:nowrap}#enhancement-status:empty{display:none}
 @media(max-width:780px){#quality{display:none}footer{padding-inline:5px;gap:5px}}

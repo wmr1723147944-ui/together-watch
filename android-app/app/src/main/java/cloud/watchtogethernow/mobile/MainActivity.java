@@ -95,7 +95,7 @@ public final class MainActivity extends ComponentActivity {
     private LinearLayout webContainer;
     private FrameLayout videoContainer;
     private FrameLayout roomContainer;
-    private PlayerView nativePlayerView;
+    private ComparePlayerView nativePlayerView;
     private NativePlayerController nativePlayer;
     private View playbackGate;
     private String requestedPageUrl="";
@@ -261,7 +261,7 @@ public final class MainActivity extends ComponentActivity {
         playbackGate.findViewById(R.id.gateChoices).setOnClickListener(v->choosePlayback());
         playbackGate.findViewById(R.id.gateRetry).setOnClickListener(v->retryCurrentProgram());
         videoContainer.addView(catalogWebView, new FrameLayout.LayoutParams(-1, -1));
-        nativePlayerView = new PlayerView(this);
+        nativePlayerView = new ComparePlayerView(this);
         nativePlayerView.setVisibility(View.GONE);
         nativePlayerView.setKeepScreenOn(true);
         nativePlayerView.setControllerShowTimeoutMs(2500);
@@ -287,6 +287,7 @@ public final class MainActivity extends ComponentActivity {
             FullscreenRequest.apply(fullscreen,nativeFullscreen,this::enterNativeFullscreen,this::exitNativeFullscreen);
         });
         nativePlayerView.setControllerVisibilityListener((PlayerView.ControllerVisibilityListener) visibility -> {
+            nativePlayerView.controlsVisible(visibility==View.VISIBLE);
             if (nativeFullscreen && fullscreenControls != null) {
                 if (visibility == View.VISIBLE && !holdGestureActive) showFullscreenControls();
                 else fullscreenControls.setVisibility(View.GONE);

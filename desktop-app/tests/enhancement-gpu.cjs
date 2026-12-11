@@ -5,7 +5,7 @@ app.whenReady().then(async()=>{
     const win=new BrowserWindow({show:false,webPreferences:{sandbox:true}});
     await win.loadURL('about:blank');
     try {
-        for(const mode of ['efficiency','quality']){
+        for(const mode of ['efficiency','quality','ultra']){
             const graph=require(path.join('../ui/enhancement',mode+'.json'));
             for(const packed of [false,true]){
                 const passed=await win.webContents.executeJavaScript(`(()=>{try{

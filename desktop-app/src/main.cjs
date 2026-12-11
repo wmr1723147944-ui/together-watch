@@ -27,7 +27,7 @@ const shells = new Map();
 const metadataControls = new Map();
 const playerEpisodeControls = new Map();
 const playerPreferenceFrames = new Map();
-const enhancementModes = new Set(['off','efficiency','quality']);
+const enhancementModes = new Set(['off','efficiency','quality','ultra']);
 protocol.registerSchemesAsPrivileged([{ scheme: 'tw-app', privileges: { standard: true, secure: true, supportFetchAPI: true, stream:true } }]);
 app.enableSandbox();
 if (SMOKE || PACKAGE_CHECK) app.setPath('userData', path.join(app.getPath('temp'), `tw-desktop-check-${process.pid}`));
@@ -44,7 +44,7 @@ const timeout = (promise, ms = 2500) => {
     return Promise.race([promise, new Promise((_, reject) => { timer = setTimeout(() => reject(new Error('timeout')), ms); })]).finally(() => clearTimeout(timer));
 };
 function installAssets(ses, mediaTransport=null) {
-    const assets = new Map(['index.html','shell.css','shell.js','player.html','player.css','player.js','app-icon.svg','enhancement.js','enhancement/efficiency.json','enhancement/quality.json']
+    const assets = new Map(['index.html','shell.css','shell.js','player.html','player.css','player.js','app-icon.svg','enhancement.js','enhancement/efficiency.json','enhancement/quality.json','enhancement/ultra.json']
         .map(name => ['/' + name, path.join(__dirname, '..', 'ui', name)]));
     const bundledHls = path.join(__dirname, '..', 'ui', 'hls.min.js');
     assets.set('/hls.min.js', fs.existsSync(bundledHls) ? bundledHls : path.join(__dirname, '../../static/vendor/hls-1.5.18.min.js'));

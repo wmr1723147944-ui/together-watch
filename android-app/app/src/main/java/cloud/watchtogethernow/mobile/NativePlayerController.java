@@ -25,7 +25,7 @@ final class NativePlayerController {
     interface StatusListener { void onStatus(String message); }
     interface FailureListener { void onFailure(PlaybackRecovery.Failure failure, double position); }
     private final Context context;
-    private final PlayerView view;
+    private final ComparePlayerView view;
     private final StatusListener listener;
     private ExoPlayer player;
     private JSONArray events = new JSONArray();
@@ -50,7 +50,7 @@ final class NativePlayerController {
 
     void setFirstFrameListener(Runnable listener) { firstFrameListener = listener; }
 
-    NativePlayerController(Context context, PlayerView view, StatusListener listener, Runnable previousEpisode, Runnable nextEpisode,
+    NativePlayerController(Context context, ComparePlayerView view, StatusListener listener, Runnable previousEpisode, Runnable nextEpisode,
                            FailureListener playbackFailure) {
         this.playbackFailure=playbackFailure;
         this.context = context;
@@ -69,6 +69,7 @@ final class NativePlayerController {
         setEpisodeControl(false,false);
         danmaku=new DanmakuView(context,()->player==null?0:player.getCurrentPosition()/1000.0,()->{
             if(player==null || view.getResizeMode()==androidx.media3.ui.AspectRatioFrameLayout.RESIZE_MODE_ZOOM)return 0;
+            if(view.displayedAspect()>0)return view.displayedAspect();
             androidx.media3.common.VideoSize size=player.getVideoSize();return size.height>0?(double)size.width*size.pixelWidthHeightRatio/size.height:0;
         });
         if(view.getOverlayFrameLayout()!=null)view.getOverlayFrameLayout().addView(danmaku,new android.widget.FrameLayout.LayoutParams(-1,-1));
@@ -86,14 +87,17 @@ final class NativePlayerController {
                 else if(directOutput && which!=0)listener.onStatus("当前设备已回退到原画，将在下一集重试增强");
             }).setNegativeButton("关闭面板",null).show();
     }
+    private int effectRevision;
     private void applyEnhancement(ExoPlayer current) {
         int choice=enhancement;
+        int revision=++effectRevision;
+        view.setPair(0,0,0);
         current.setVideoEffects(choice==0?Collections.emptyList():Collections.singletonList(
             new AnimeEnhancement(choice,text->{
-                if(player==current && enhancement==choice){
+                if(player==current && revision==effectRevision){
                     listener.onStatus(text);android.widget.Toast.makeText(context,text,android.widget.Toast.LENGTH_SHORT).show();
                 }
-            })));
+            },(axis,w,h)->{if(player==current && revision==effectRevision)view.setPair(axis,w,h);})));
     }
     private void open(String url,PlaybackRequestHeaders.Snapshot headers,double initialPosition,boolean hls,boolean direct) {
         release();
@@ -377,6 +381,7 @@ final class NativePlayerController {
         }
     }
     void release() {
+        ++effectRevision;view.setPair(0,0,0);
         firstFrame = false;
         cancelRecoveryTasks(); recovery.reset(); deferredFailure=null;
         hold.reset();

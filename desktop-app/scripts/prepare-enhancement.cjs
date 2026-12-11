@@ -1,5 +1,5 @@
-// Port the two MIT-licensed mpv shader graphs to standalone, offline GPU passes.
-// Input: unmodified glsl/Upscale files from bloc97/Anime4K tag v4.0.1.
+// Port the MIT-licensed restore and upscale graphs to standalone, offline GPU passes.
+// Input: unmodified glsl/{Restore,Upscale} files from bloc97/Anime4K tag v4.0.1.
 'use strict';
 const fs = require('node:fs'), path = require('node:path'), crypto = require('node:crypto');
 const sizes = { efficiency: ['S','4c53ec2e287908f7ee7bcb266b0170421626d663576468b7d7dafc62962649a4'],
@@ -38,12 +38,24 @@ function convert(text) {
     }
     return {license:license.trim(),slots,passes};
 }
+function ultraGraph(raw,quality){
+    if(crypto.createHash('sha256').update(raw).digest('hex')!=='67ea3ed26539e8de3b7d307688535d2ff17e8d147e11dda0247da7770dbecf41')throw Error('Unexpected Restore CNN M revision');
+    const restore=convert(raw.toString());
+    // The restored image is ordinary RGB, never a packed/signed CNN feature.
+    // All other temporary slots can be recycled between the two networks.
+    const colorSlot=Math.max(restore.slots,quality.slots);
+    restore.passes.at(-1).output=colorSlot;
+    return {license:restore.license,slots:colorSlot+1,colorSlot,passes:restore.passes.concat(
+        quality.passes.map(p=>({...p,inputs:p.inputs.map(i=>i===-1?colorSlot:i)})))};
+}
 if(require.main===module) {
     const dir = path.join(__dirname,'../ui/enhancement');
     fs.mkdirSync(dir,{recursive:true});
-    for(const [mode,[size,hash]] of Object.entries(sizes)) {
+    for(const [mode,[size,hash]] of Object.entries(process.argv[3]==='--ultra-only'?{}:sizes)) {
         const raw=fs.readFileSync(path.join(process.argv[2],`Anime4K_Upscale_CNN_x2_${size}.glsl`));
         if(crypto.createHash('sha256').update(raw).digest('hex')!==hash)throw Error('Unexpected model revision: '+size);
         fs.writeFileSync(path.join(dir,mode+'.json'),JSON.stringify(convert(raw.toString()),null,1)+'\n');
     }
+    const ultra=ultraGraph(fs.readFileSync(path.join(process.argv[2],'Anime4K_Restore_CNN_M.glsl')),JSON.parse(fs.readFileSync(path.join(dir,'quality.json'),'utf8')));
+    fs.writeFileSync(path.join(dir,'ultra.json'),JSON.stringify(ultra,null,1)+'\n');
 }

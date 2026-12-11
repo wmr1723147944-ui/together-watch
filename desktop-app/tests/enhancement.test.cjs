@@ -1,6 +1,6 @@
 'use strict';
 const test=require('node:test'),assert=require('node:assert/strict');
-for(const [mode,expectedPasses] of [['efficiency',5],['quality',18]]){
+for(const [mode,expectedPasses] of [['efficiency',5],['quality',18],['ultra',26]]){
     test('packaged Anime4K graph: '+mode,()=>{
         const graph=require('../ui/enhancement/'+mode+'.json');
         assert.match(graph.license,/Copyright.*bloc97/);
@@ -19,3 +19,9 @@ for(const [mode,expectedPasses] of [['efficiency',5],['quality',18]]){
         }
     });
 }
+test('ultra upscales restored color, not stale source or packed CNN features',()=>{
+    const ultra=require('../ui/enhancement/ultra.json'),quality=require('../ui/enhancement/quality.json');
+    assert.equal(ultra.passes[7].output,ultra.colorSlot);
+    assert.match(ultra.passes[7].fragment,/gl_FragColor=vec4\(hook\(\).rgb,1.0\)/);
+    assert.deepEqual(ultra.passes.slice(8),quality.passes.map(p=>({...p,inputs:p.inputs.map(i=>i===-1?ultra.colorSlot:i)})));
+});

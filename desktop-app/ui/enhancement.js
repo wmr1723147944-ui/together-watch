@@ -6,7 +6,16 @@
     const vertex = 'attribute vec2 xy; varying vec2 uv; void main(){uv=xy*.5+.5;gl_Position=vec4(xy,0.,1.);}';
     let generation = 0, frame = 0, pipeline = null, model = null, didChoose = false;
     const graphs = new Map();
+    const compare=document.getElementById('compare');
+    function peek(original){document.body.classList.toggle('compare-original',original && !compare.disabled);}
+    compare.onpointerdown=e=>{if(e.button!==0 || !e.isPrimary)return;e.preventDefault();compare.setPointerCapture(e.pointerId);peek(true);};
+    compare.onpointerup=compare.onpointercancel=compare.onlostpointercapture=compare.onblur=()=>peek(false);
+    compare.onkeydown=e=>{if(e.key===' ' || e.key==='Enter'){e.preventDefault();peek(true);}};
+    compare.onkeyup=e=>{if(e.key===' ' || e.key==='Enter'){e.preventDefault();peek(false);}};
+    window.addEventListener('blur',()=>peek(false));
+    document.addEventListener('visibilitychange',()=>{if(document.hidden)peek(false);});
     function reset() {
+        peek(false);compare.disabled=true;
         if (frame) video.cancelVideoFrameCallback(frame);
         frame = 0;
         document.body.classList.remove('enhanced');
@@ -40,7 +49,7 @@
                 gl.texImage2D(gl.TEXTURE_2D,0,fp?gl.RGBA16F:gl.RGBA,w,h,0,gl.RGBA,fp?gl.HALF_FLOAT:gl.UNSIGNED_BYTE,null);
                 return t;
             };
-            const input=texture(false), features=Array.from({length:graph.slots},()=>texture(true));
+            const input=texture(false), features=Array.from({length:graph.slots},(_,i)=>texture(i!==graph.colorSlot));
             const fb=features.map(t=>{
                 const f=take(gl.createFramebuffer(),gl.deleteFramebuffer);gl.bindFramebuffer(gl.FRAMEBUFFER,f);
                 gl.framebufferTexture2D(gl.FRAMEBUFFER,gl.COLOR_ATTACHMENT0,gl.TEXTURE_2D,t,0);
@@ -79,14 +88,14 @@
                 if(!pipeline || pipeline.w!==video.videoWidth || pipeline.h!==video.videoHeight) {
                     reset();pipeline=makePipeline(model,video.videoWidth,video.videoHeight);
                 }
-                pipeline.draw(); document.body.classList.add('enhanced'); hint.textContent='';
+                pipeline.draw(); document.body.classList.add('enhanced'); compare.disabled=false;hint.textContent='';
             }
             if(!frame)frame=video.requestVideoFrameCallback(()=>{frame=0;paint();});
         } catch(e) {model=null;stop('已显示原画：'+(e.name==='SecurityError'?'画面不可读取':e.message));}
     }
     async function select(mode) {
         const id=++generation;reset();model=null;hint.textContent='';
-        if(!['efficiency','quality'].includes(mode)){menu.value='off';return;}
+        if(!['efficiency','quality','ultra'].includes(mode)){menu.value='off';return;}
         menu.value=mode;
         try {
             if(!graphs.has(mode)){
