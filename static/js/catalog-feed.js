@@ -5,7 +5,7 @@
 })(typeof globalThis !== 'undefined' ? globalThis : this, function () {
     'use strict';
     const MAX_VISIBLE = 480, KEEP_VISIBLE = 240;
-    function createFeed(doc, fetcher, { groupResults, addPoster, registerPosters=()=>{}, openGroup }) {
+    function createFeed(doc, fetcher, { groupResults, addPoster, registerPosters=()=>{}, openGroup, enabled=()=>true }) {
         const $ = id => doc.getElementById(id), grid = $('catalogFeedGrid');
         if (!grid) return null;
         const win = doc.defaultView || globalThis;
@@ -27,13 +27,15 @@
             const available = states.some(s => !s.done && !s.error), failed = states.filter(s => s.error);
             grid.setAttribute('aria-busy', String(busy));
             $('catalogFeedSkeleton').hidden = !busy || entries.size > 0;
-            $('catalogFeedEmpty').hidden = busy || entries.size > 0;
+            $('catalogFeedEmpty').hidden = busy || entries.size > 0 || !states.length;
+            const guide=$('catalogFeedGuide');
+            if(guide)guide.hidden=states.length>0;
             const button = $('catalogFeedMore'); button.disabled = busy;
             button.hidden = !busy && !available && !failed.length;
             button.textContent = busy ? '正在加载…' : entries.size >= MAX_VISIBLE ? '继续浏览（保留最近的影片）'
                 : !available && failed.length ? '重试未完成的目录' : '加载更多影片';
             $('catalogFeedStatus').textContent = busy ? (total ? `已发现 ${total} 部，正在加载下一批…` : '正在从各站读取片单…')
-                : !states.length ? '当前分类没有启用的目录来源，仍可使用上方搜索。'
+                : !states.length ? '当前分类没有可用片单。可以直接搜片，或在「管理片源」里选择带推荐片单的来源。'
                 : `${total ? `已发现 ${total} 部。` : ''}${available ? entries.size >= MAX_VISIBLE ? '为保持页面流畅，请点下方按钮继续浏览。' : autoPaused ? '本批没有新增影片，点下方按钮可继续查找。' : '继续向下浏览，会自动加载更多。' : failed.length ? '部分目录暂时失败，可重试；已加载的影片仍可查看。' : states.some(s=>s.limit) ? '已到本轮分页上限，可刷新或切换分类继续浏览。' : '当前目录已浏览完，稍后刷新可查看更新。'}${trimMessage}`;
             const notes = $('catalogFeedNotesBody'); notes.replaceChildren();
             for (const s of failed) notes.append(el('p', `${s.name}：${s.error}`, 'catalog-query-note'));
@@ -238,13 +240,13 @@
             if (rect.top < (win.innerHeight || 0) + 420 && rect.bottom > 0) load();
         }
         function reset(nextCategory = category) {
-            cancel(); category = nextCategory; started = true; autoPaused = false; emptyBatches = 0; total = 0; trimMessage = '';
+            cancel(); category = nextCategory; started = visible; autoPaused = false; emptyBatches = 0; total = 0; trimMessage = '';
             entries.clear(); seen.clear(); grid.replaceChildren(); featured = null; programme = []; previewPicked = false;
             $('catalogHeroImage').hidden = true; $('catalogHeroOpen').hidden = true;
             $('catalogHeroTitle').textContent = '今天，想看点什么？';
             $('catalogHeroTagline').textContent = '';
             $('catalogHeroFacts').textContent = '电影 · 剧集 · 动漫 · 纪录片';
-            states = configs.filter(s => s.categories.includes(category)).map(s => ({ ...s, page: 1, done: false, error: '', emptyRounds: 0 }));
+            states = configs.filter(s => enabled(s.id) && s.categories.includes(category)).map(s => ({ ...s, page: 1, done: false, error: '', emptyRounds: 0 }));
             renderStatus(); return load();
         }
         function setVisible(value) {

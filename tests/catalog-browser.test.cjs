@@ -191,6 +191,29 @@ function fixture(sources=['ddys','huarw','cupfox']) {
     root.querySelectorAll=selector=>selector==='[data-live-source]'?choices:[];
     return {elements,doc:{getElementById:id=>elements.get(id),createElement:tag=>node(tag)}};
 }
+test('only imported providers receive searches; clearing preferences cancels outstanding requests',async()=>{
+    const f=fixture(['cupfox','yhdmoe']),calls=[];
+    f.elements.get('sourceDiscovery').dataset.sourceLibrary='1';
+    const storage=new Map(),win={localStorage:{getItem:key=>storage.get(key)},
+        addEventListener(key,fn){this[key]=fn;}};
+    f.doc.defaultView=win;
+    const {KEY}=require('../static/js/source-library.js');
+    const browser=createBrowser(f.doc,async(url,{body,signal})=>{
+        const payload=JSON.parse(body);
+        calls.push({payload,signal});
+        return new Promise(resolve=>signal.addEventListener('abort',()=>resolve({ok:false})));
+    });
+    f.elements.get('discoveryQuery').value='未提交的搜索';
+    storage.set(KEY,'["cupfox","unknown"]');win.storage({key:KEY});
+    assert.equal(calls.length,0);
+    const search=browser.run();
+    assert.deepEqual(calls.map(c=>c.payload.source),['cupfox']);
+    storage.clear();win.storage({key:null});
+    await search;
+    assert.equal(calls[0].signal.aborted,true);
+    assert.match(f.elements.get('discoveryLiveStatus').textContent,/管理片源/);
+    assert.equal(calls.length,1);
+});
 test('sidebar category exits search and keeps duplicate mobile tabs selected by category',async()=>{
     const f=fixture(['cupfox']),root=f.elements.get('sourceDiscovery'),original=root.querySelectorAll;
     const tabs=['movie','series','movie','all'].map(category=>Object.assign(f.doc.createElement('button'),{dataset:{catalogCategory:category,categoryLabel:category==='movie'?'电影':'剧集'},textContent:'图标文字'}));

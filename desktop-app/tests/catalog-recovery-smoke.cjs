@@ -33,6 +33,7 @@ module.app.run(host='127.0.0.1',port=${port},use_reloader=False)
         return u.hostname==='image.tmdb.org'&&m?new Response(images[Number(m[1])],{headers:{'Content-Type':'image/png'}}):new Response('',{status:404});
     });
     await win.loadURL(server+'/discover');
+    await require('./choose-sources.cjs')(win.webContents,['233dm','kanju','pkavi']);
     await js(fs.readFileSync(path.join(root,'android-app/app/src/main/assets/catalog-metadata-bridge.js'),'utf8'));
     await js(`window.testRequests=[];window.testPump=setInterval(()=>{
         const batch=__twMetadataQueue.drain();for(const r of batch.requests){testRequests.push(r);
@@ -42,11 +43,12 @@ module.app.run(host='127.0.0.1',port=${port},use_reloader=False)
             __twMetadataQueue.complete(batch.token,r.id,reply);
         }
     },25);
-    for(const c of document.querySelectorAll('[data-live-source]'))c.checked=['233dm','kanju','pkavi'].includes(c.dataset.liveSource);
     document.getElementById('discoveryQuery').value='元气少女';document.getElementById('discoveryForm').requestSubmit();`);
     await until(()=>js(`document.getElementById('discoveryLive').getAttribute('aria-busy')==='false' && document.querySelectorAll('#discoveryLiveResults .catalog-film').length===3`));
     await until(()=>js(`Array.from(document.querySelectorAll('#discoveryLiveResults img')).every(i=>i.naturalWidth>0)`));
-    assert.equal(await js('testRequests.length'),3);assert.equal(await js('testRequests.some(r=>r.interactive)'),false);
+    // Two automatic retries are allowed for transport errors, never for verification.
+    assert.deepEqual(await js('testRequests.map(r=>r.payload.source).sort()'),['233dm','kanju','kanju','kanju','pkavi']);
+    assert.equal(await js('testRequests.some(r=>r.interactive)'),false);
     const notes=await js(`Array.from(document.querySelectorAll('.catalog-query-note')).map(n=>n.textContent)`);
     assert.ok(notes.some(n=>n.includes('看剧')&&n.includes('重试此来源')&&n.includes('打开原站检查')));
     assert.ok(notes.some(n=>n.includes('七味')&&n.includes('手动验证')));
@@ -55,7 +57,10 @@ module.app.run(host='127.0.0.1',port=${port},use_reloader=False)
         win.setContentSize(width,844);await delay(200);
         const sizes=await js(`Array.from(document.querySelectorAll('#discoveryLiveResults .catalog-film-poster')).map(el=>{
             const r=el.getBoundingClientRect(),i=el.querySelector('img');return {ratio:r.width/r.height,w:i.naturalWidth,h:i.naturalHeight,fit:getComputedStyle(i).objectFit};})`);
-        for(const size of sizes){assert.ok(Math.abs(size.ratio-size.w/size.h)<.01,JSON.stringify(size));assert.equal(size.fit,'contain');}
+        for(const size of sizes){
+            assert.ok(Math.abs(size.ratio-size.w/size.h)<.01,JSON.stringify(size));
+            assert.equal(size.fit,width<=680?'scale-down':'contain');
+        }
         assert.ok(await js('document.documentElement.scrollWidth<=innerWidth+1'));
     }
     win.setContentSize(390,844);await js('scrollTo(0,0)');await delay(300);

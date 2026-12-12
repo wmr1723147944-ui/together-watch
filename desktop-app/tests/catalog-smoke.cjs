@@ -10,13 +10,16 @@ exports.run=async({createDesktop,server,output,until})=>{
         const c=await createDesktop({server,visible:false});clients.push(c);
         assert.ok((await c.start({nickname:name,consent:true})).browsing);
         let verified=source!=='233dm',verifications=0,detailLoads=0;
-        const host=api.sources[source].host;
+        const host=api.sources[source].host,otherHosts=new Set();
         const detail=source==='huarw'?`/movie/${item}`:source==='kanju'?`/player/${encodeURIComponent(item)}`:source==='233dm'?`/anime/${item}.html`:`/mv/${item}.html`;
         // Catalogue and original-site readers now use isolated partitions.
         // Mock the reader partition, not the first-party catalogue session.
         await session.fromPartition('video-test-'+c.win.id).protocol.handle('https',async req=>{
             const u=new URL(req.url);
-            if(u.hostname!==host)return new Response('fixture blocked',{status:404});
+            if(u.hostname!==host){
+                if(Object.values(api.sources).some(s=>s.host===u.hostname))otherHosts.add(u.hostname);
+                return new Response('fixture blocked',{status:404});
+            }
             // The search DOM is ready while its image is still pending. The
             // metadata reader must not wait for the whole page's load event.
             if(source==='pkavi' && u.pathname==='/covers/fixture.jpg') {
@@ -46,7 +49,7 @@ exports.run=async({createDesktop,server,output,until})=>{
             } else return new Response('fixture not found',{status:404});
             return new Response(html,{headers:{'content-type':'text/html; charset=utf-8'}});
         });
-        return {c,verifications:()=>verifications,detailLoads:()=>detailLoads};
+        return {c,verifications:()=>verifications,detailLoads:()=>detailLoads,otherHosts};
     }
     const read=(c,js)=>c.state().video.webContents.executeJavaScript(js);
     async function gesture(c,js){
@@ -64,7 +67,8 @@ exports.run=async({createDesktop,server,output,until})=>{
             await until('native catalogue bridge ready',()=>finder.executeJavaScript('!!window.twSourceMetadata && !!document.getElementById("discoveryQuery")'));
             assert.equal((await finder.executeJavaScript('twSourceMetadata.request("bad-source","search",{source:"constructor",q:"test"})')).status,'unavailable');
             assert.equal((await finder.executeJavaScript('twSourceMetadata.request("bad-url","detail",{source:"pkavi",page_url:"https://127.0.0.1/"})')).status,'unavailable');
-            await finder.executeJavaScript(`for(const c of document.querySelectorAll('[data-live-source]'))c.checked=c.dataset.liveSource===${JSON.stringify(source)};document.getElementById('discoveryQuery').value='测试';document.getElementById('discoveryForm').requestSubmit()`);
+            await require('./choose-sources.cjs')(finder,[source]);
+            await finder.executeJavaScript(`document.getElementById('discoveryQuery').value='测试';document.getElementById('discoveryForm').requestSubmit()`);
             if(source==='233dm') {
                 await until('manual verification choice',()=>finder.executeJavaScript('!!document.querySelector(".catalog-query-note button:not(:disabled)")'));
                 assert.equal(host.verifications(),0);assert.equal(a.state().current,null);
@@ -147,7 +151,11 @@ exports.run=async({createDesktop,server,output,until})=>{
                 assert.ok(host.detailLoads()>beforeDetail,'missing DOM falls back to bounded metadata reader');
                 assert.equal(a.state().video.webContents,playing,'fallback keeps original playback view');
             }
-            assert.equal((await picker.executeJavaScript('twSourceMetadata.request("not-search","search",{source:"kanju",q:"test"})')).status,'unavailable');
+            // Search is supported in the picker. Verify that it inherits the one
+            // imported source, and still refuses requests with caller-supplied URLs.
+            assert.deepEqual(await picker.executeJavaScript('[...document.querySelectorAll("[data-live-source]:checked")].map(c=>c.dataset.liveSource)'),[source]);
+            assert.equal((await picker.executeJavaScript('twSourceMetadata.request("bad-search","search",{source:"kanju",q:"test",url:"https://example.invalid"})')).status,'unavailable');
+            assert.deepEqual([...host.otherHosts],[]);
             assert.equal(await picker.executeJavaScript('document.querySelector("#discoveryEpisodes [aria-current]").getAttribute("href")'),api.selection(source,item,episode(1)).path);
             await picker.executeJavaScript('document.querySelectorAll("#discoveryEpisodes a")[1].click()');
             await until('invited guest changes episode',()=>b.state().video.webContents.getURL()===api.selection(source,item,episode(2)).page);
@@ -177,7 +185,8 @@ exports.run=async({createDesktop,server,output,until})=>{
                     console.log('SAVED HTML PASS '+req.source+' '+req.kind+': '+parsed.status+(parsed.episodes?' ('+parsed.episodes.length+' entries)':''));
                 }
             }
-            await preview.webContents.executeJavaScript(`for(const c of document.querySelectorAll('[data-live-source]'))c.checked=c.dataset.liveSource==='pkavi';document.getElementById('discoveryQuery').value='视觉测试';document.getElementById('discoveryForm').requestSubmit()`);
+            await require('./choose-sources.cjs')(preview.webContents,['pkavi']);
+            await preview.webContents.executeJavaScript(`document.getElementById('discoveryQuery').value='视觉测试';document.getElementById('discoveryForm').requestSubmit()`);
             await until('visual search results',()=>preview.webContents.executeJavaScript('!!document.querySelector(".discovery-title-card button")'));
             await preview.webContents.executeJavaScript('document.querySelector(".discovery-title-card button").click()');
             await until('visual episode selection',()=>preview.webContents.executeJavaScript('document.querySelectorAll("#discoveryEpisodes a").length===2'));

@@ -1,6 +1,7 @@
 'use strict';
 // Actual shared DOM and packaged Android bridge; native polling is simulated.
 const {BrowserWindow}=require('electron');
+const chooseSources=require('./choose-sources.cjs');
 const {setTimeout:delay}=require('node:timers/promises');
 const assert=require('node:assert/strict'),fs=require('node:fs'),path=require('node:path');
 exports.run=async({server,output,until})=>{
@@ -11,22 +12,58 @@ exports.run=async({server,output,until})=>{
     const program={source:'kanju',item:'av_demo',episode:'ep-e2'};
     const check=(p=program)=>js(`(${probe})(${JSON.stringify(p)},${JSON.stringify(server)})`);
     try {
-        wc.session.webRequest.onBeforeRequest((request,done)=>done({cancel:!request.url.startsWith(server+'/')}));
+        const feeds=[];
+        wc.session.webRequest.onBeforeRequest((request,done)=>{
+            const url=new URL(request.url);
+            if(url.pathname==='/api/discover/feed')feeds.push(url.searchParams.get('source'));
+            done({cancel:url.origin!==server || url.pathname.startsWith('/api/discover/')});
+        });
+        await win.loadURL(server+'/?room=source-test-123');
+        assert.ok(await js('roomEntry.open && !sourceLibrary.open'),'a direct invite takes priority over onboarding');
+        await win.loadURL(server+'/');
+        const selected=()=>js(`[...document.querySelectorAll('[data-live-source]:checked')].map(c=>c.dataset.liveSource).sort()`);
+        assert.deepEqual(await selected(),[]);
+        assert.ok(await js('sourceLibrary.open && !sourceLibraryList.querySelector("input:checked")'));
+        for(const width of [320,390,681,768,1024,1200]) {
+            win.setSize(width,800);
+            await until('source library fits '+width,()=>js(`innerWidth===${width} && sourceLibrary.scrollWidth<=sourceLibrary.clientWidth+1 && sourceLibrarySave.getBoundingClientRect().right<=innerWidth`));
+            await delay(200);
+            assert.ok(await js('manageSources.getBoundingClientRect().right<=innerWidth && discoveryForm.getBoundingClientRect().width>150 && document.documentElement.scrollWidth<=innerWidth+1'),'header fits '+width);
+            fs.writeFileSync(path.join(output,`source-library-${width}.png`),(await wc.capturePage()).toPNG());
+        }
+        await js('sourceLibraryDismiss.click();catalogFeedRefresh.click()');
+        await win.loadURL(server+'/discover');
+        assert.ok(await js('!sourceLibrary.open && manageSources.getBoundingClientRect().width>0'));
+        assert.deepEqual(await selected(),[]);
+        assert.deepEqual(feeds,[]);
+        assert.ok(await js('!catalogFeedGuide.hidden && getComputedStyle(document.querySelector(".catalog-spotlight")).display==="none"'));
+        await chooseSources(wc,['cupfox']);
+        await until('only opted-in recommendations',()=>feeds.length>0);
+        assert.ok(await js('catalogFeedGuide.hidden && getComputedStyle(document.querySelector(".catalog-spotlight")).display!=="none"'));
+        assert.deepEqual(feeds,['cupfox']);
+        await chooseSources(wc,['kanju','pkavi']);
+        win.setSize(390,844);
+        await js('manageSources.click();sourceLibraryList.querySelector("input").click();TogetherWatchCatalogNavigation.back()');
+        assert.deepEqual(await selected(),['kanju','pkavi']);
+        await delay(180);
+        fs.writeFileSync(path.join(output,'source-library-home.png'),(await wc.capturePage()).toPNG());
         await win.loadURL(server+'/discover?picker=1');
         await js(fs.readFileSync(path.resolve(__dirname,'../../android-app/app/src/main/assets/catalog-metadata-bridge.js'),'utf8'));
-        await js(`for(const c of document.querySelectorAll('[data-live-source]'))c.checked=['kanju','pkavi'].includes(c.dataset.liveSource);`);
-        assert.equal(await check(),'ready');
+        assert.deepEqual(await selected(),['kanju','pkavi']);
+        assert.equal(await check(),'loading');
         await js(`document.getElementById('discoveryDetail').style.visibility='hidden';`);
         assert.equal(await check(),'waiting');
         await js(`document.getElementById('discoveryDetail').style.visibility='';`);
-        assert.equal(await check(),'ready');
+        assert.equal(await check(),'loading');
         await js(`window.first=__twMetadataQueue.drain();
             __twMetadataQueue.complete(first.token,first.requests[0].id,{status:'ok',title:'测试影片 第二季',episodes:[{id:'ep-e1',title:'第1集'},{id:'ep-e2',title:'第2集'}]});`);
         await until('Android picker current episode',()=>js(`!!document.querySelector('#discoveryEpisodes [aria-current]')`));
+        assert.equal(await check(),'ready');
         await js(`document.querySelector('.catalog-source-search').open=true;
             window.search=__twMetadataQueue.drain();window.peer=search.requests.find(r=>r.payload.source==='pkavi');
             __twMetadataQueue.update(search.token,peer.id,{status:'ok',results:[{title:'测试影片 第二季',page_url:'https://www.pkavi.com/mv/12.html'},
                 {title:'测试影片 第一季',page_url:'https://www.pkavi.com/mv/13.html'}]});`);
+        assert.deepEqual(await js('search.requests.map(r=>r.payload.source).sort()'),['kanju','pkavi']);
         await until('partial alternative available before all finish',()=>js(`document.querySelectorAll('#catalogSourceChoices button').length===2`));
         assert.equal(await js('TogetherWatchCatalogNavigation.pickerClosed()'),false);
         assert.ok(await js(`document.getElementById('catalogFindOtherSources').disabled`));
@@ -55,8 +92,8 @@ exports.run=async({server,output,until})=>{
             ['233dm','a'.repeat(24),'1-2'],['cupfox','123','ep2'],['yhdmoe','123','EP2']]) {
             await win.loadURL(server+'/discover?picker=1');
             await js(fs.readFileSync(path.resolve(__dirname,'../../android-app/app/src/main/assets/catalog-metadata-bridge.js'),'utf8'));
-            await js(`for(const c of document.querySelectorAll('[data-live-source]'))c.checked=true;`);
-            assert.equal(await check({source,item,episode}),'ready',source+' must show its panel before metadata arrives');
+            assert.equal(await check({source,item,episode}),'loading',source+' must show its panel before metadata arrives');
+            assert.deepEqual(await selected(),['kanju','pkavi'],'opening the current programme never imports its provider');
             assert.ok(await js(`document.getElementById('discoveryDetailClose').getBoundingClientRect().width>0`));
             await js(`document.getElementById('discoveryDetailClose').click();`);
             assert.equal(await check({source,item,episode}),'closed');
@@ -73,9 +110,12 @@ exports.run=async({server,output,until})=>{
             assert.equal(await back(),'handled');assert.equal(await back(),'home');
         }
         await js(fs.readFileSync(path.resolve(__dirname,'../../android-app/app/src/main/assets/catalog-metadata-bridge.js'),'utf8'));
-        await js(`for(const c of document.querySelectorAll('[data-live-source]'))c.checked=c.dataset.liveSource==='kanju';
-            document.getElementById('discoveryQuery').value='返回测试';
+        await chooseSources(wc,['kanju']);
+        await js(`document.getElementById('discoveryQuery').value='返回测试';
             document.getElementById('discoveryForm').dispatchEvent(new Event('submit',{bubbles:true,cancelable:true}));`);
+        assert.deepEqual(await js('__twMetadataQueue.drain().requests.map(r=>r.payload.source)'),['kanju']);
+        assert.deepEqual(feeds,['cupfox']);
+        console.log('SOURCE LIBRARY PASS: first run, skip, cancel, reload, feed, search, current programme and alternatives.');
         assert.equal(await back(),'handled');assert.equal(await back(),'home');
         console.log('ANDROID HOME BACK PASS: real catalogue home requests exit, account/history/search dismiss one layer, no playback bounce.');
     } finally {win.destroy();}

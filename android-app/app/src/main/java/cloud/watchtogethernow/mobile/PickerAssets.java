@@ -17,7 +17,7 @@ final class PickerAssets {
             String name=path.substring(PREFIX.length());
             switch(name) {
                 case "episode-picker.css":case "episode-picker-boot.js":case "catalog-metadata-bridge.js":return name;
-                case "catalog-adapters.js":case "watch-history.js":case "source-discovery.js":case "catalog-browser.js":return "picker/"+name;
+                case "catalog-adapters.js":case "watch-history.js":case "source-library.js":case "source-discovery.js":case "catalog-browser.js":return "picker/"+name;
                 default:return null;
             }
         }catch(Exception ignored){return null;}

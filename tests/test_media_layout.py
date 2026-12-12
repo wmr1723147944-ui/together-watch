@@ -36,16 +36,20 @@ class MediaLayoutTests(unittest.TestCase):
 
     def test_health_and_catalog_assets_report_the_same_deployment_version(self):
         version = self.client.get('/health').json['catalog_ui_version']
-        self.assertEqual(version, '20261206-history-spotlight')
+        self.assertEqual(version, '20261212-source-library')
         for path in ('/', '/discover', '/discover?picker=1'):
             html = self.client.get(path).text
             self.assertIn(f'data-catalog-version="{version}"', html)
+            self.assertIn('data-source-library="1"', html)
+            self.assertNotRegex(html, r'<input[^>]*data-live-source[^>]*\bchecked\b')
+            self.assertEqual(html.count('id="sourceLibrary"'), 0 if 'picker=1' in path else 1)
+            self.assertEqual(html.count('id="manageSources"'), 0 if 'picker=1' in path else 1)
             self.assertIn(f'catalog-handset.css?v={version}', html)
             self.assertIn(f'watch-history.css?v={version}', html)
             self.assertIn(f'catalog-mobile.js?v={version}', html)
             self.assertLess(html.index('id="catalogSpotlightGrid"'),html.index('id="continueWatching"'))
             self.assertLess(html.index('id="continueWatching"'),html.index('id="catalogFeedGrid"'))
-            for asset in ('source-discovery.js', 'catalog-browser.js'):
+            for asset in ('source-library.js', 'source-discovery.js', 'catalog-browser.js'):
                 self.assertIn(f'{asset}?v={version}', html)
                 with self.client.get(f'/static/js/{asset}?v={version}') as response:
                     self.assertEqual(response.status_code, 200)

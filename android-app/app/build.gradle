@@ -11,8 +11,8 @@ android {
         applicationId "cloud.watchtogethernow.mobile"
         minSdk 26
         targetSdk 36
-        versionCode 54
-        versionName "0.3.49"
+        versionCode 55
+        versionName "0.3.50"
 
         buildConfigField "String", "SERVER_ORIGIN", '"https://watchtogethernow.cloud"'
         buildConfigField "String", "LEGAL_NOTICE_VERSION", '"2026-07-28"'
@@ -43,7 +43,7 @@ def sharedPlayerAssets = tasks.register('prepareSharedPlayerAssets', Sync) {
     from(rootProject.file('../desktop-app/ui')) { include 'enhancement/*.json' }
     from(rootProject.file('../static/js')) {
         into 'picker'
-        include 'catalog-adapters.js', 'watch-history.js', 'source-discovery.js', 'catalog-browser.js'
+        include 'catalog-adapters.js', 'watch-history.js', 'source-library.js', 'source-discovery.js', 'catalog-browser.js'
     }
 }
 android.sourceSets.main.assets.srcDir(layout.buildDirectory.dir('generated/sharedPlayerAssets'))

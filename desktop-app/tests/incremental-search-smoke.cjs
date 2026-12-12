@@ -27,8 +27,8 @@ exports.run=async({server,output,until})=>{
             ?new Response(poster,{headers:{'Content-Type':'image/png'}}):new Response('',{status:404}));
         await win.loadURL(server+'/discover');
         await js(fs.readFileSync(path.resolve(__dirname,'../../android-app/app/src/main/assets/catalog-metadata-bridge.js'),'utf8'));
-        await js(`for(const c of document.querySelectorAll('[data-live-source]'))c.checked=['cupfox','yhdmoe','kanju','pkavi'].includes(c.dataset.liveSource);
-            document.getElementById('discoveryQuery').value='渐进测试';document.getElementById('discoveryForm').requestSubmit();
+        await require('./choose-sources.cjs')(wc,['cupfox','yhdmoe','kanju','pkavi']);
+        await js(`document.getElementById('discoveryQuery').value='渐进测试';document.getElementById('discoveryForm').requestSubmit();
             window.batch=__twMetadataQueue.drain();window.nativeRequests=batch.requests;`);
         await until('server requests held',()=>waiting.length===2);
         assert.equal(await js('nativeRequests.length'),2,'native jobs must start while server jobs are held');

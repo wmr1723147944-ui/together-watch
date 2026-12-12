@@ -506,7 +506,7 @@
             const value = normalizeQuery(query.value);
             const selected = choices.filter(choice => choice.checked);
             if (!value || !selected.length) {
-                status.textContent = !value ? '先输入想看的片名，再点击“搜索”。' : '请至少勾选一个来源。';
+                status.textContent = !value ? '先输入想看的片名，再点击“搜索”。' : '请至少勾选一个来源。点「管理片源」即可选择。';
                 return;
             }
             section.setAttribute('aria-busy', 'true');
@@ -696,6 +696,8 @@
         const fallback = doc.getElementById('discoveryCopyFallback');
         const clear = doc.getElementById('discoveryClear');
         const live = createLiveSearch(doc);
+        if (doc.getElementById('manageSources')) globalThis.TogetherWatchSourceLibrary?.mount(doc,
+            Array.from(root.querySelectorAll('[data-live-source]')),()=>live.cancel(!normalizeQuery(query.value)));
         function render() {
             const value = normalizeQuery(query.value);
             const selectedQuality = quality ? quality.value : 'all';

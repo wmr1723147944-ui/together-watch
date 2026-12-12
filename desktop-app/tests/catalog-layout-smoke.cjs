@@ -62,6 +62,7 @@ module.app.run(host='127.0.0.1',port=${port},use_reloader=False)
     await win.loadURL(server+'/discover');
     assert.equal(wc.getURL(),server+'/discover');assert.match(wc.getTitle(),/一起看|影片|Together/i);
     assert.equal(await js('document.querySelectorAll("[data-live-source=ddys], [data-feed-source=ddys], [data-live-source=fcma], [data-feed-source=fcma]").length'),0,'retired sources must stay hidden');
+    await require('./choose-sources.cjs')(wc,null);
     await until('initial catalogue',()=>js('document.querySelectorAll(".catalog-feed-film").length===24'));
     assert.ok(await js('!document.querySelector("vite-error-overlay, #webpack-dev-server-client-overlay, nextjs-portal")'));
     await until('visible recommendation images',()=>js('Array.from(document.querySelectorAll("#catalogFeedGrid img")).slice(0,8).every(i=>i.complete)'),30000);

@@ -22,6 +22,9 @@ exports.run=async({createDesktop,server,output,until})=>{
         // Intercept only this test's independent source partition. No remote
         // catalogue or media is queried by the fixture.
         await c.start({nickname:name,consent:true});
+        const catalogue=c.state().discoveryView.webContents;
+        await until('source import available',()=>catalogue.executeJavaScript('!!window.TogetherWatchCatalogNavigation'));
+        await require('./choose-sources.cjs')(catalogue,['cupfox','kanju']);
         await c.action('kanju');
         await c.state().discoveryView.webContents.session.protocol.handle('https',async request=>{
             if(request.url.startsWith('https://media.w3.org/'))return media(request);

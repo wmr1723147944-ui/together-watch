@@ -2,6 +2,7 @@
     <summary>找片 <span>搜索 · 选集 · 一起看</span></summary>
     <div class="discovery-body">
         <div class="discovery-section-heading"><h2>发现想看的</h2><span>搜片名 → 选集数 → 邀请一起看</span></div>
+        {% include '_source_library.html' %}
         <form class="discovery-form" id="discoveryForm" action="{{ url_for('discover') }}" method="get" {% if not discovery_standalone %}target="_blank" rel="noopener noreferrer"{% endif %}>
             <label class="sr-only" for="discoveryQuery">片名或关键词</label>
             <div class="discovery-input-row">
@@ -22,15 +23,15 @@
                     </select>
                 </label>
             </div></details>
-            <details class="discovery-source-settings"><summary>搜索来源 <span>{{ discovery_search_sources|length }} 个可选 · 点击调整</span></summary>
+            <div hidden>
             <fieldset class="discovery-search-options">
                 <legend>自动查询的来源（可取消勾选）</legend>
                 {% for source in discovery_search_sources %}
-                <label><input type="checkbox" data-live-source="{{ source.id }}" data-source-name="{{ source.name }}" data-source-note="{{ source.note }}" checked> {{ source.name }}</label>
+                <label><input type="checkbox" data-live-source="{{ source.id }}" data-source-name="{{ source.name }}" data-source-note="{{ source.note }}"> {{ source.name }}</label>
                 {% else %}<p>自动查询暂未开放，可使用下方原站入口。</p>{% endfor %}
             </fieldset>
+            </div>
             <p class="discovery-note search-privacy">主动搜索时向勾选来源发送片名，不发送房间号或共享账号。封面从原站图片服务加载，不携带本站页面地址。Windows 本机查询沿用你在原站的登录 / 验证状态，不上传这些凭据，不代签原站接口。片目、画质与观看权限以原站为准。</p>
-            </details>
         </form>
         <p class="discovery-note discovery-search-tip">点击封面查看详情与集数，再创建房间。<a href="https://www.kanju.ai/" target="{{ '_self' if discovery_standalone else '_blank' }}" rel="noopener noreferrer" referrerpolicy="no-referrer">看剧 AI 原站 ↗</a> · 统一搜索需 Windows 0.6.0 / 安卓 0.3.11 起。</p>
         <section id="discoveryWelcome" class="discovery-welcome" aria-labelledby="discoveryWelcomeTitle">

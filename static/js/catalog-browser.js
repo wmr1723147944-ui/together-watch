@@ -3,6 +3,7 @@
     const shared = typeof module === 'object' && module.exports ? require('./source-discovery.js') : globalThis.TogetherWatchDiscovery;
     const adapters = typeof module === 'object' && module.exports ? require('./catalog-adapters.js') : globalThis.TogetherWatchCatalogAdapters;
     const feedApi = typeof module === 'object' && module.exports ? require('./catalog-feed.js') : globalThis.TogetherWatchFeed;
+    const libraryApi = typeof module === 'object' && module.exports ? require('./source-library.js') : globalThis.TogetherWatchSourceLibrary;
 
     // Reconstruct only reviewed detail URLs from public programme identities.
     // Never use a media URL, title search, or a guessed neighbouring episode.
@@ -71,7 +72,32 @@
         }
         $('discoveryDetail')?.addEventListener('close',cancelSourceSearch);
         $('discoveryDetailClose')?.addEventListener('click',cancelSourceSearch);
-        const feed = picker ? null : feedApi?.createFeed(doc, fetcher, { groupResults, addPoster: shared.addPoster, registerPosters:shared.registerPosters, openGroup });
+        const managed=root.dataset.sourceLibrary==='1';
+        const feed = picker ? null : feedApi?.createFeed(doc, fetcher, { groupResults, addPoster: shared.addPoster, registerPosters:shared.registerPosters, openGroup,
+            enabled:id=>!managed || sources.some(s=>s.checked && s.dataset.liveSource===id) });
+        const library=managed && libraryApi?.mount(doc,sources,()=>{
+            if(picker) {
+                cancelSourceSearch();
+                if(sourceContext){
+                    const ctx=sourceContext, current=ctx.group.choices[0];
+                    ctx.group.choices=ctx.group.choices.filter(c=>c===current || sources.some(s=>s.checked && s.dataset.liveSource===c.source));
+                    if(!ctx.group.choices.includes(ctx.selected)){
+                        ctx.selected=current;details.open(current.source,current.row,ctx.trigger);
+                    }
+                    sourceButtons();
+                }
+                return;
+            }
+            feed?.setVisible(false);feed?.reset();
+            // Only repeat an explicitly submitted search, never send a draft.
+            if(activeQuery && shared.normalizeQuery(query.value)===activeQuery)run();
+            else {
+                const draft=query.value;
+                home(false);
+                query.value=draft;
+                $('discoveryClear').hidden=!draft;
+            }
+        },{prompt:!picker});
         if(picker) {
             $('episodePickerCancel').onclick=()=>{pickerClosed=true;};
             // dialog.close events can be delayed by a background WebView.
@@ -104,6 +130,7 @@
         // Native clients keep this document alive while a film is playing.
         // Back dismisses one layer; it must never start another search.
         function back() {
+            if ($('sourceLibrary')?.open) { library?.dismiss(); return true; }
             if ($('watchHistoryDialog')?.open) { $('watchHistoryDialog').close(); return true; }
             if ($('discoveryDetail')?.open) { if(picker)pickerClosed=true;details.close(); return true; }
             if (activeQuery) { home(); return true; }
@@ -111,7 +138,8 @@
         }
         function episodes(program) {
             const row=episodeRow(program);
-            const source=sources.find(s=>s.dataset.liveSource===program?.source && s.checked!==false);
+            // The existing room programme is explicit, not a source import.
+            const source=sources.find(s=>s.dataset.liveSource===program?.source && (managed || s.checked!==false));
             if (!row || !source) return false;
             if(picker){pickerClosed=false;$('episodePickerLoading').hidden=true;}
             // A retained search result may provide artwork/title. Keep the search
@@ -177,6 +205,10 @@
             if(!needle){note.textContent='请输入完整片名，再查找其他来源。';input.focus();return;}
             cancelSourceSearch();context.autoStarted=true;const epoch=sourceEpoch;
             const queue=sources.filter(s=>s.checked!==false && (interactiveSource?s.dataset.liveSource===interactiveSource:true));
+            if(!queue.length) {
+                note.textContent='没有可搜索的片源，请先在首页「管理片源」里选择。';
+                return;
+            }
             const local=queue.filter(s=>shared.nativeMetadata(s.dataset.liveSource)), remote=queue.filter(s=>!local.includes(s));
             let finished=0;const issues=[];
             const alive=()=>sourceContext===context && epoch===sourceEpoch;
@@ -297,7 +329,7 @@
             status.textContent = pending ? (groupCount ? `已找到 ${groupCount} 部，可以直接选片 · 仍在搜索 ${pending} 个来源（已完成 ${completed} / ${sourceCount}）。`
                 : `正在搜索“${activeQuery}”… 已完成 ${completed} / ${sourceCount} 个来源，找到后会立即显示。`)
                 : groupCount ? `找到 ${groupCount} 部影片。点封面选择来源和集数；搜索结果不等于已验证可播放。`
-                : sourceCount ? '本次没有获得匹配影片，可换个关键词再试。' : '自动搜索暂未开放，请稍后再试。';
+                : sourceCount ? '本次没有获得匹配影片，可换个关键词再试。' : managed && sources.length ? '还没有导入片源，点「管理片源」选择后再搜索。' : '自动搜索暂未开放，请稍后再试。';
             live.setAttribute('aria-busy', String(pending > 0));
             $('catalogSkeleton').hidden = !pending || groupCount > 0;
             $('catalogEmpty').hidden = pending > 0 || groupCount > 0;

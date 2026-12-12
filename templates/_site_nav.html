@@ -8,6 +8,9 @@
         {% if request.endpoint in ('index', 'discover') %}<button type="button" class="history-nav" data-watch-history>历史</button>{% endif %}
     </nav>
     {% if request.endpoint in ('index', 'discover') %}{% include "_catalog_search.html" %}{% endif %}
+    {% if request.endpoint in ('index', 'discover') and request.args.get('picker') != '1' %}
+    <button type="button" id="manageSources" aria-haspopup="dialog" aria-controls="sourceLibrary">管理片源</button>
+    {% endif %}
     <a class="nav-room-link" href="/#roomEntry">加入房间 <span aria-hidden="true">↗</span></a>
     {% if request.endpoint in ('index', 'discover') %}<button type="button" class="account-nav" data-account-open><span data-account-label>登录</span></button>{% endif %}
 </header>

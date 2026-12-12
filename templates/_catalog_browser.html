@@ -1,10 +1,11 @@
-<section id="sourceDiscovery" class="source-discovery catalog-browser" data-catalog-mode="films" data-catalog-version="{{ catalog_ui_version }}" aria-label="发现影片">
+<section id="sourceDiscovery" class="source-discovery catalog-browser" data-catalog-mode="films" data-source-library="1" data-catalog-version="{{ catalog_ui_version }}" aria-label="发现影片">
     {% include '_catalog_sidebar.html' %}
     {# Client metadata IPC reads this allowlist; it is not a source directory. #}
     <div hidden aria-hidden="true">
-        {% for source in discovery_search_sources %}<input type="checkbox" data-live-source="{{ source.id }}" data-source-name="{{ source.name }}" checked tabindex="-1">{% endfor %}
+        {% for source in discovery_search_sources %}<input type="checkbox" data-live-source="{{ source.id }}" data-source-name="{{ source.name }}" tabindex="-1">{% endfor %}
         {% for source in discovery_feed_sources %}<span data-feed-source="{{ source.id }}" data-source-name="{{ source.name }}" data-categories="{{ source.categories|join(',') }}"></span>{% endfor %}
     </div>
+    {% if request.args.get('picker') != '1' %}{% include '_source_library.html' %}{% endif %}
     <section id="discoveryWelcome" aria-label="推荐片单">
         <div class="catalog-channel-bar">
             <div class="channel-heading"><span class="channel-mark" aria-hidden="true">▶</span><strong>片库</strong></div>
@@ -13,6 +14,11 @@
                 <button type="button" data-catalog-category="{{ key }}" aria-pressed="{{ 'true' if loop.first else 'false' }}">{{ label }}</button>
                 {% endfor %}
             </div>
+        </div>
+        <div id="catalogFeedGuide" hidden>
+            <h2 id="catalogGuideTitle"></h2>
+            <p id="catalogGuideHint"></p>
+            <button type="button" id="catalogGuideManage" aria-haspopup="dialog" aria-controls="sourceLibrary">管理片源</button>
         </div>
         <div class="catalog-spotlight">
         <div class="catalog-hero-wash" aria-hidden="true"><img id="catalogHeroWash" alt="" referrerpolicy="no-referrer" hidden></div>

@@ -5,7 +5,7 @@ const fs=require('node:fs'),path=require('node:path'),assert=require('node:asser
 const {setTimeout:delay}=require('node:timers/promises');
 const root=path.resolve(__dirname,'../..'),assets=process.env.TW_PICKER_ASSETS||path.join(root,'android-app/app/src/main/assets');
 const origin='https://watchtogethernow.cloud',prefix='/static/android-picker/';
-const shared=new Set(['catalog-adapters.js','watch-history.js','source-discovery.js','catalog-browser.js']);
+const shared=new Set(['catalog-adapters.js','watch-history.js','source-library.js','source-discovery.js','catalog-browser.js']);
 const local=new Set(['episode-picker.css','episode-picker-boot.js','catalog-metadata-bridge.js']);
 const read=name=>fs.readFileSync(path.join(assets,name),'utf8');
 let win,current,offline=false;const unexpected=[];
@@ -32,17 +32,21 @@ async function run(){
     });
     win=new BrowserWindow({show:false,width:390,height:660,useContentSize:true,webPreferences:{offscreen:true,backgroundThrottling:false,partition:'bundled-picker',contextIsolation:true,nodeIntegration:false}});
     const js=s=>win.webContents.executeJavaScript(s);
+    await win.loadURL(origin+'/discover?picker=1&native=1');
+    assert.equal(await js('document.querySelectorAll("[data-live-source]:checked").length'),0);
+    await js('localStorage.setItem(TogetherWatchSourceLibrary.KEY, JSON.stringify(["pkavi"]))');
     const probe=()=>js(read('episode-picker-probe.js').trim()+'('+JSON.stringify(current)+','+JSON.stringify(origin)+')');
     for(const [source,item,episode] of [['kanju','drama','ep-one'],['pkavi','12','1-1'],['233dm','0123456789abcdef01234567','1-1'],['cupfox','12','ep1'],['yhdmoe','12','EP1']]){
         current={source,item,episode};offline=['kanju','pkavi','233dm'].includes(source);
         await win.loadURL(origin+'/discover?picker=1&native=1');
+        assert.deepEqual(await js('[...document.querySelectorAll("[data-live-source]:checked")].map(s=>s.dataset.liveSource)'),['pkavi']);
         assert.equal(await js('!!TogetherWatchCatalogNavigation && !!__twMetadataQueue'),true);
         assert.equal(await probe(),'loading');
         if(offline){
             const batch=await js('__twMetadataQueue.drain()');assert.equal(batch.requests.length,1);
             const row=batch.requests[0];assert.equal(row.payload.source,source);
             // Native cached/playing-page directory reply: no server required.
-            await js('__twMetadataQueue.complete('+JSON.stringify(batch.token)+','+JSON.stringify(row.id)+','+JSON.stringify({status:'ok',title:'目录回归',episodes:[{id:episode,title:'第1集'},{id:source==='kanju'?'ep-two':'1-2',title:'第2集'}]})+')');
+            await js('__twMetadataQueue.complete('+JSON.stringify(batch.token)+','+JSON.stringify(row.id)+','+JSON.stringify({status:'ok',title:'目录回归',selection_scope:'complete',episodes:[{id:episode,title:'第1集'},{id:source==='kanju'?'ep-two':'1-2',title:'第2集'}]})+')');
         }
         await until(()=>js('document.querySelectorAll("#discoveryEpisodes a").length===2'));
         assert.equal(await probe(),'ready');
@@ -64,6 +68,7 @@ async function run(){
                 const searching=await js('__twMetadataQueue.drain()');
                 for(const row of searching.requests){
                     assert.equal(row.kind,'search');
+                    assert.equal(row.payload.source,'pkavi','never search other providers, including the unimported current one');
                     const results=row.payload.source==='pkavi'?[{title:'目录回归',page_url:'https://www.pkavi.com/mv/12.html'}]:[];
                     await js('__twMetadataQueue.complete('+JSON.stringify(searching.token)+','+JSON.stringify(row.id)+','+JSON.stringify({status:'ok',results})+')');
                 }

@@ -1,0 +1,35 @@
+#manageSources {display:inline-flex;align-items:center;min-height:36px;border:1px solid #8887;border-radius:999px;padding:5px 14px;margin:8px 0;background:#29292d;color:#fff;font:inherit;font-size:14px;cursor:pointer}
+#sourceLibrary {box-sizing:border-box;width:min(430px,calc(100% - 32px));max-height:85vh;overflow:auto;margin:auto;padding:24px;color:#f7f5f3;background:#252428;border:1px solid #615859;border-radius:18px;box-shadow:0 20px 70px #0006}
+#sourceLibrary::backdrop {background:#101015ab}
+#sourceLibrary h2 {margin:0;font-size:22px;color:inherit}
+#sourceLibrary p {margin:8px 0 16px;color:#d5ced0;font-size:15px;line-height:1.6}
+#sourceLibraryList {display:grid;border:0;margin:0;padding:0;gap:5px;min-inline-size:0}
+#sourceLibraryList label {display:flex;align-items:center;gap:10px;min-height:44px;padding:0 12px;background:#333137;color:inherit;border-radius:8px;cursor:pointer}
+#sourceLibraryList input {width:18px;height:18px;flex:none;margin:0;accent-color:#ffac94}
+#sourceLibraryList label:has(input:checked) {background:#463837;box-shadow:inset 0 0 0 1px #ffac9473}
+#sourceLibraryList small {margin-left:auto;color:#d4c9c5;white-space:nowrap;font-size:12px}
+#sourceLibrary footer {display:flex;justify-content:flex-end;gap:8px;margin:18px 0 0;padding:0;background:none}
+#sourceLibrary footer button {min-height:42px;padding:6px 14px;border:0;border-radius:10px;background:#484349;color:white;cursor:pointer}
+#sourceLibrary #sourceLibrarySave {background:#ffac94;color:#2a1714}
+#sourceLibraryNotice:not(:empty) {display:block;padding:10px 14px;background:#433636;color:#ffded5;border-radius:10px}
+.site-nav #manageSources {order:3;flex:none;white-space:nowrap;margin:0;border:0;background:transparent;color:#dad9de;padding:5px 0}
+.site-nav #manageSources:hover {color:#ffac94}
+#catalogFeedGuide {margin:14px 0 22px;padding:32px;border-radius:18px;background:linear-gradient(118deg,#3a2f31,#1e1e22);color:#fff}
+#catalogFeedGuide h2 {margin:0;font-size:22px;color:inherit}
+#catalogFeedGuide p {margin:8px 0 18px;font-size:14px;line-height:1.65;color:#e1d7d6}
+#catalogGuideManage {padding:9px 18px;background:#ffac94;color:#291915;border-radius:24px;border:0;font-size:14px}
+#catalogFeedGuide:not([hidden]) ~ :is(.catalog-spotlight,.programme-heading,#catalogFeedGrid,#catalogFeedSentinel,#catalogFeedStatus,.catalog-footnote) {display:none}
+@media (max-width:680px) {
+    .site-nav #manageSources {color:#fff;font-size:14px;min-height:44px}
+    .catalog-cinema:has(#discoveryLive:not([hidden])) #manageSources {color:#39343b}
+    #sourceLibrary {padding:20px}
+    #sourceLibraryList label {font-size:14px;gap:8px}
+    #catalogFeedGuide {margin-top:10px;padding:24px 20px}
+    #catalogFeedGuide h2 {font-size:20px}
+}
+@media (max-width:375px) {
+    #sourceLibraryList label {display:grid;grid-template-columns:auto 1fr;gap:1px 9px;padding:6px 10px}
+    #sourceLibraryList input {grid-row:span 2}
+    #sourceLibraryList small {margin:0}
+    #sourceLibrary footer button {font-size:14px;padding-inline:10px}
+}

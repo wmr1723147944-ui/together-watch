@@ -200,5 +200,28 @@ test('long browsing pauses at the memory limit and offers explicit bounded conti
 test('no enabled feed source renders an honest empty state without requesting network',async()=>{
     const f=fixture([]);const feed=createFeed(f.doc,()=>assert.fail('unexpected fetch'),f.hooks);
     await feed.setVisible(true);assert.equal(f.elements.get('catalogFeedMore').hidden,true);
-    assert.match(f.elements.get('catalogFeedStatus').textContent,/没有启用/);
+    assert.match(f.elements.get('catalogFeedStatus').textContent,/没有可用片单.*管理片源/);
+    assert.equal(f.elements.get('catalogFeedEmpty').hidden,true,'do not advertise a failed request');
+});
+
+test('changing imports aborts the old feed, ignores late responses and filters refresh and pagination',async()=>{
+    const f=fixture(),calls=[];
+    let selected=null,finish;
+    const feed=createFeed(f.doc,(url,{signal})=>{
+        const id=new URL(url,'http://localhost').searchParams.get('source');
+        calls.push({id,signal});
+        if(id==='cupfox')return new Promise(resolve=>{finish=()=>resolve(reply(url,[row(id,99)]));});
+        return Promise.resolve(reply(url,[row(id,calls.length)],true));
+    },{...f.hooks,enabled:id=>id===selected});
+    await feed.setVisible(true);
+    await feed.load(true);
+    assert.equal(calls.length,0);
+    selected='cupfox';
+    const old=feed.reset();
+    selected='yhdmoe';feed.setVisible(false);await feed.reset();
+    assert.ok(calls[0].signal.aborted);
+    await feed.setVisible(true);finish();await old;
+    assert.equal(f.grid.children.length,1);
+    await feed.load(true);await feed.reset('movie');await feed.reset('animation');
+    assert.deepEqual(calls.map(c=>c.id),['cupfox','yhdmoe','yhdmoe','yhdmoe']);
 });
