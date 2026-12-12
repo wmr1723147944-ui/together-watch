@@ -201,6 +201,7 @@ final class CatalogMetadataController {
         Runnable playingFallback;
         boolean pageStarted;
         long emptySince;
+        long verificationSince;
         long posterSince;
         JSONObject partial;
         String lastProgress="";
@@ -329,7 +330,14 @@ final class CatalogMetadataController {
                 JSONObject envelope=new JSONObject(raw),result=envelope.getJSONObject("data");
                 String state=result.optString("status");
                 job.lastStatus=state.equals("verification_required")?state:"unavailable";
-                if(state.equals("access_blocked") || state.equals("verification_required") && !job.interactive){finish(job,result,true);return;}
+                if(state.equals("access_blocked")){finish(job,result,true);return;}
+                // Allow a brief holding page to resolve using the existing
+                // WebView session. Do not navigate or interact with the form.
+                if(state.equals("verification_required") && !job.interactive) {
+                    long now=SystemClock.elapsedRealtime();
+                    if(job.verificationSince==0)job.verificationSince=now;
+                    if(now-job.verificationSince>=1500){finish(job,result,true);return;}
+                } else job.verificationSince=0;
                 if(state.equals("unavailable") && page.view.getProgress()==100
                     && SystemClock.elapsedRealtime()-job.startedAt>=12000)retry(job);
                 if(envelope.optBoolean("expected") && (state.equals("ok") || state.equals("no_episodes"))) {

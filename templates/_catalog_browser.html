@@ -77,6 +77,11 @@
         <header class="catalog-section-title"><div><button id="catalogBack" type="button" class="catalog-back">← 返回推荐</button><h2 id="catalogResultTitle">搜索结果</h2></div><span id="catalogResultCount"></span></header>
         <p id="discoveryLiveStatus" role="status" aria-live="polite"></p>
         <button id="catalogCorrection" type="button" hidden></button>
+        <section id="catalogVerification" aria-label="片源验证" hidden>
+            <strong>片源需要验证，是否继续？</strong>
+            <p>验证只在本机生效，有效期由网站决定。跳过不影响其他片源。</p>
+            <div id="catalogVerificationList" aria-live="polite"></div>
+        </section>
         <div id="catalogSkeleton" class="catalog-grid" hidden aria-hidden="true">{% for i in range(8) %}<div class="catalog-skeleton"></div>{% endfor %}</div>
         <div id="discoveryLiveResults" class="catalog-grid" data-link-target="_self"></div>
         <div id="catalogEmpty" class="catalog-empty" hidden>

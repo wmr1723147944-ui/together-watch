@@ -51,6 +51,7 @@ function createMetadataBrowser(parent,session,{hidden=false}={}) {
         return new Promise(resolve=>{
             const page=getPage(req),{window,wc,allowed}=page;
             let done=false, timer=null, readTimer=null, reading=false, resumed=false, emptySince=0, posterSince=0, partial=null, lastStatus='unavailable';
+            let verificationSince=0;
             const deadline=Date.now()+(interactive?180000:kind==='detail'?20000:10000);
             function finish(result) {
                 if(done) return; done=true; clearTimeout(timer); clearTimeout(readTimer); active.delete(id);
@@ -58,8 +59,15 @@ function createMetadataBrowser(parent,session,{hidden=false}={}) {
                 page.completedAt=Date.now();page.resultStatus=result.status;
                 if(result.status==='unavailable')page.requestUrl='';
                 flush();
-                if(result.status==='cancelled')dispose(req.source);
-                else if(!window.isDestroyed())window.hide();
+                if(!window.isDestroyed()) {
+                    if(result.status==='cancelled') {
+                        // Superseding a query must stop its navigation, not
+                        // discard the site's tab-scoped verification session.
+                        page.requestUrl='';
+                        if(!wc.isDestroyed())wc.stop();
+                    }
+                    window.hide();
+                }
                 resolve(api.normalizeResult(req,result));
             }
             page.job={finish,window};active.set(id,page.job);
@@ -107,7 +115,14 @@ function createMetadataBrowser(parent,session,{hidden=false}={}) {
                         if(wc.getURL()===at && allowed(at)) {
                             lastStatus=raw?.status==='verification_required'?'verification_required':'unavailable';
                             if(raw?.status==='access_blocked') {finish(raw);return;}
-                            if(raw?.status==='verification_required' && !interactive) {finish(raw);return;}
+                            // A returning visitor can briefly see a holding page.
+                            // Observe this document only; never submit or reload it.
+                            if(raw?.status==='verification_required' && !interactive) {
+                                verificationSince ||= Date.now();
+                                if(Date.now()-verificationSince>=1500)finish(raw);
+                                return;
+                            }
+                            verificationSince=0;
                             const expected=api.expectedPage(req,at);
                             // Give delayed client rendering a brief chance before
                             // concluding that the catalogue has no matching rows.

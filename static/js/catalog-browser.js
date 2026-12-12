@@ -66,6 +66,34 @@
         let pickerClosed=false;
         let generation = 0, records = [], activeQuery = '', completed = 0, pending = 0, groupCount = 0, sourceCount = 0;
         const controllers = new Set(), cards = new Map(), retries = new Set();
+        const verification = $('catalogVerification'), verificationList = $('catalogVerificationList');
+        const prompts = new Map(), challenged = new Set();
+        let verifying = false;
+        function clearPrompt(id) {
+            prompts.get(id)?.row.remove();
+            prompts.delete(id);
+            if (verification) verification.hidden = !prompts.size;
+        }
+        function offerVerification(id, name, action, skip) {
+            if (!verification || !verificationList) return;
+            clearPrompt(id);
+            const row = el('div', null, 'catalog-verify-row');
+            const proceed = el('button', '去验证'), later = el('button', '暂时跳过');
+            proceed.type = later.type = 'button';
+            proceed.setAttribute('aria-label', '去验证：'+name);
+            later.setAttribute('aria-label', '暂时跳过：'+name);
+            proceed.addEventListener('click', () => {
+                if (prompts.get(id)?.row === row && !verifying) action();
+            });
+            later.addEventListener('click', () => {
+                if (prompts.get(id)?.row !== row) return;
+                clearPrompt(id); skip();
+            });
+            row.append(el('span',name), proceed, later);
+            prompts.set(id,{row,proceed});
+            verificationList.append(row);
+            verification.hidden = false;
+        }
         let sourceContext = null, sourceEpoch = 0;
         const sourceControllers = new Set();
         function cancelSourceSearch() {
@@ -121,6 +149,9 @@
         }
         function stop() {
             hideSuggestions();
+            for (const id of prompts.keys()) clearPrompt(id);
+            challenged.clear();
+            verifying = false;
             cancelSourceSearch();
             generation++;
             pending=0;sourceContext=null;
@@ -177,7 +208,7 @@
             if(!context || context.autoStarted || !$('discoveryDetail')?.open || pending>0 || !$('catalogSourceQuery')?.value)return;
             if(!picker && !context.fromFeed && filmKey(activeQuery)===filmKey(context.group.title))return;
             if(picker && globalThis.twSourceMetadata && globalThis.twSourceMetadata.supportsSourceSwitch!==true)return;
-            context.autoStarted=true;findOtherSources();
+            context.autoStarted=true;findOtherSources(null,true);
         }
         function sourceButtons() {
             const context=sourceContext; if(!context)return;
@@ -203,7 +234,7 @@
             if(!context || context.playing || !$('catalogDetailFacts'))return;
             $('catalogDetailFacts').textContent=(context.group.year||'年份待核对')+' · '+context.group.choices.length+' 个来源条目'+(pending?' · 正在自动补齐来源':'');
         }
-        async function findOtherSources(interactiveSource=null) {
+        async function findOtherSources(interactiveSource=null, automatic=false) {
             const context=sourceContext, input=$('catalogSourceQuery'), note=$('catalogSourceStatus');
             if(!context || !input || !note)return;
             if(picker && globalThis.twSourceMetadata && globalThis.twSourceMetadata.supportsSourceSwitch!==true) {
@@ -212,8 +243,10 @@
             const needle=shared.normalizeQuery(input.value);
             if(!needle){note.textContent='请输入完整片名，再查找其他来源。';input.focus();return;}
             cancelSourceSearch();context.autoStarted=true;const epoch=sourceEpoch;
-            const queue=sources.filter(s=>s.checked!==false && (interactiveSource?s.dataset.liveSource===interactiveSource:true));
+            const queue=sources.filter(s=>s.checked!==false && (!interactiveSource || s.dataset.liveSource===interactiveSource)
+                && !(automatic && challenged.has(s.dataset.liveSource)));
             if(!queue.length) {
+                if(automatic && challenged.size) { note.textContent='已跳过需要验证的片源。'; return; }
                 note.textContent='没有可搜索的片源，请先在首页「管理片源」里选择。';
                 return;
             }
@@ -226,10 +259,12 @@
                 note.replaceChildren(el('span',finished<queue.length?`正在查找其他来源 ${finished} / ${queue.length}，找到后可直接选择。`:
                     `已列出 ${context.group.choices.length} 个来源条目。只合并同名影片，请核对版本与集数。`));
                 for(const issue of issues) {
-                    const label=el('span',issue.name+(issue.verify?'：需要本人验证。':'：暂未取得同名结果。'));note.append(label);
-                    if(issue.verify && shared.nativeMetadata(issue.id)) {
+                    const label=el('span',issue.name+(issue.skipped?'：已跳过。':issue.verify?'：需要本人验证。':'：暂未取得同名结果。'));note.append(label);
+                    if(issue.verify && !issue.skipped && shared.nativeMetadata(issue.id)) {
                         const button=el('button','验证并重试');button.type='button';button.disabled=finished<queue.length;
                         button.addEventListener('click',()=>{if(alive())findOtherSources(issue.id);});note.append(button);
+                        const skip=el('button','暂时跳过');skip.type='button';
+                        skip.addEventListener('click',()=>{if(alive()){issue.skipped=true;report();}});note.append(skip);
                     }
                 }
             }
@@ -260,6 +295,8 @@
                     if(!alive())return;
                     if(!response.ok)throw Error('unavailable');
                     const data=await response.json();if(!alive())return;
+                    if(data.source_id===id && data.status==='ok') { challenged.delete(id); clearPrompt(id); }
+                    if(data.source_id===id && data.status==='verification_required') challenged.add(id);
                     receive(data);
                     if(!matched)issues.push({id,name,verify:data.source_id===id && data.status==='verification_required'});
                 } catch {if(alive())issues.push({id,name});}
@@ -367,6 +404,7 @@
                 $('catalogSearchManage').hidden = !library;
             }
             for (const button of retries) button.disabled = pending > 0;
+            for (const {proceed} of prompts.values()) proceed.disabled = verifying;
             if(!pending)maybeFindSources();
         }
         async function searchSource(source, current, {interactive=false, notice=null, attempt=0, lane, step=-1} = {}) {
@@ -398,13 +436,27 @@
                 if (retryMode) {
                     const button = el('button', retryMode==='verify'?'打开原站，手动验证':retryMode==='inspect'?'打开原站并重试':'重试此来源'); button.type = 'button'; retries.add(button);
                     button.disabled = pending > 0;
-                    button.addEventListener('click', async () => {
-                        if (current !== generation || pending) return;
+                    const retry = async () => {
+                        const verify = retryMode==='verify';
+                        if (current !== generation || verifying || (!verify && pending) || !retries.has(button)) return;
                         retries.delete(button);
+                        clearPrompt(id);
+                        if (verify) verifying = true;
                         pending++; completed--; progress();
                         row.replaceChildren(el('span', name + (retryMode==='verify'?'：请在原站手动完成验证；若验证码不显示或无法通过，可关闭窗口并换来源。':retryMode==='inspect'?'：正在打开原站查询，完成后结果会回到这里…':'：正在重试…')));
-                        await searchSource(source, current, {interactive:retryMode!=='retry', notice:row, step});
-                    }); row.append(button);
+                        try {
+                            await searchSource(source, current, {interactive:retryMode!=='retry', notice:row, step});
+                        } finally {
+                            if (verify && current === generation) { verifying = false; progress(); }
+                        }
+                    };
+                    button.addEventListener('click', retry);
+                    row.append(button);
+                    if (retryMode==='verify' && !interactive) {
+                        offerVerification(id, name, retry, () => {
+                            row.replaceChildren(el('span',name+'：已跳过，可在这里重新验证。'),button);
+                        });
+                    }
                 }
                 if(inspect) {
                     const button=el('button','打开原站检查');button.type='button';retries.add(button);button.disabled=pending>0;
@@ -434,11 +486,15 @@
                 const data = await response.json();
                 if (current !== generation) return;
                 if (data.source_id !== id) throw new Error('invalid');
-                if (data.status === 'verification_required') { note('原站要求手动验证；若验证码无法显示或通过，请换一个来源。', shared.nativeMetadata(id)?'verify':null, true); return; }
+                if (data.status === 'verification_required') {
+                    challenged.add(id);
+                    note('原站要求手动验证；若验证码无法显示或通过，请换一个来源。', shared.nativeMetadata(id)?'verify':null, true); return;
+                }
                 if (data.status === 'access_blocked') { note('原站拒绝了本次访问，不是普通验证码；请换一个来源。'); return; }
-                if (data.status === 'cancelled') { note('已取消原站查询，其他结果不受影响。', 'retry', true); return; }
+                if (data.status === 'cancelled') { note('已取消原站查询，其他结果不受影响。', interactive?'verify':'retry', true); return; }
                 if (data.status === 'client_required') { note(id==='xingchen'?'请使用安卓 0.3.52 或 Windows 0.6.35 及以上版本查询。':'当前环境尚不支持此项查询，其他结果不受影响。', false, true); return; }
                 if (data.status !== 'ok' || !Array.isArray(data.results)) throw new Error(data.status==='busy'?'busy':'unavailable');
+                challenged.delete(id);
                 receive(data);
                 // Reuse this provider's pending slot. Original searches always
                 // precede probes in each lane. Never probe a challenge or error.
@@ -448,7 +504,8 @@
                     lane.push({source, step:step+1, notice});
                     return;
                 }
-                if (notice) notice.replaceChildren(el('span', name + '：已完成，结果已合入上方影片。'));
+                if (notice) notice.replaceChildren(el('span', name + (records.some(r=>r.source===id && r.rows.length)
+                    ? '：已完成，结果已合入上方影片。' : '：查询完成，暂无匹配影片。')));
             } catch (error) {
                 repeat=current===generation && !extra && !interactive && error.message!=='rate' && error.message!=='invalid' && attempt<retryDelays.length;
                 if(repeat) {

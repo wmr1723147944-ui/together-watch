@@ -417,9 +417,21 @@
                 const data = await response.json();
                 if (generation !== current) return;
                 if(data.status==='access_blocked') {status.textContent='原站拒绝了本次访问，不能通过普通重试或验证码保证恢复。请换一个来源；没有切换当前影片。';return;}
-                if((data.status==='verification_required' || data.status==='unavailable') && nativeMetadata(source)) {
-                    status.textContent=data.status==='verification_required' ? '原站实际要求登录或验证；在软件内完成后，会继续显示选集。'
-                        : '原站尚未加载出集数，不代表需要验证。可打开原站检查网络或展开选集后继续。';
+                if(data.status==='verification_required' && data.source_id===source && nativeMetadata(source)) {
+                    status.textContent='这个片源需要验证。验证后继续读取集数，也可以跳过，选择其他片源。';
+                    const verify=doc.createElement('button'), skip=doc.createElement('button');
+                    verify.type=skip.type='button';
+                    verify.textContent='去验证';skip.textContent='暂时跳过';
+                    verify.addEventListener('click',()=>{if(current===generation)open(source,row,trigger,true);});
+                    skip.addEventListener('click',()=>{
+                        if(current!==generation)return;
+                        status.textContent='已跳过验证。可换个片源，或稍后重试。';
+                        list.replaceChildren();retryActions(false);
+                    });
+                    list.append(verify,skip);return;
+                }
+                if(data.status==='unavailable' && nativeMetadata(source)) {
+                    status.textContent='原站尚未加载出集数，不代表需要验证。可打开原站检查网络或展开选集后继续。';
                     retryActions(); return;
                 }
                 const parts = new URL(url).pathname.split('/');

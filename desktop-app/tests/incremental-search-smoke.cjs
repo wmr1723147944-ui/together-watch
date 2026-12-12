@@ -58,6 +58,28 @@ exports.run=async({server,output,until})=>{
         }
         win.setContentSize(390,844);
         await js(fs.readFileSync(path.resolve(__dirname,'../../android-app/app/src/main/assets/catalog-metadata-bridge.js'),'utf8'));
+        await require('./choose-sources.cjs')(wc,['pkavi','kanju']);
+        await js(`discoveryQuery.value='测试'; discoveryForm.requestSubmit();
+            window.requests=__twMetadataQueue.drain();
+            for(const r of requests.requests)__twMetadataQueue.complete(requests.token,r.id,{status:'verification_required'})`);
+        await until('per-source verification choices',()=>js('!catalogVerification.hidden && catalogVerificationList.children.length===2'));
+        for(const width of [320,390,1280]){
+            win.setContentSize(width,844);
+            await until('check prompt width',()=>js(`innerWidth===${width}`));
+            assert.ok(await js(`document.documentElement.scrollWidth<=innerWidth+1 &&
+                [...catalogVerificationList.querySelectorAll('button')].every(b=>{const r=b.getBoundingClientRect();
+                return r.height>=40 && document.elementFromPoint(r.x+10,r.y+16)===b;})`));
+        }
+        await js(`catalogVerificationList.firstChild.lastChild.click()`);
+        assert.equal(await js('__twMetadataQueue.drain().requests.length'),0);
+        assert.equal(await js('catalogVerificationList.children.length'),1);
+        await js(`catalogVerificationList.querySelector('button').click();window.manual=__twMetadataQueue.drain()`);
+        assert.ok(await js('manual.requests.length===1 && manual.requests[0].interactive && catalogVerification.hidden'));
+        await js(`__twMetadataQueue.complete(manual.token,manual.requests[0].id,{status:'ok',results:[{title:'测试',page_url:
+            manual.requests[0].payload.source==='pkavi'?'https://www.pkavi.com/mv/56.html':'https://www.kanju.ai/player/av_test'}]})`);
+        await until('verified results return',()=>js('discoveryLiveResults.textContent.includes("测试")'));
+        await js('catalogBack.click()');
+        win.setContentSize(390,844);
         await require('./choose-sources.cjs')(wc,['cupfox','yhdmoe','kanju','pkavi']);
         await js(`document.getElementById('discoveryQuery').value='渐进测试';document.getElementById('discoveryForm').requestSubmit();
             window.batch=__twMetadataQueue.drain();window.nativeRequests=batch.requests;`);

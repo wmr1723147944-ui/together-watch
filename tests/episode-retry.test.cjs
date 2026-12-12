@@ -17,7 +17,7 @@ function fixture(){
 }
 test('empty, busy, cancelled and unavailable directories can retry in place and retain current episode',async t=>{
     t.after(()=>delete global.twSourceMetadata);
-    for(const status of ['ok','no_episodes','busy','cancelled','unavailable','verification_required']){
+    for(const status of ['ok','no_episodes','busy','cancelled','unavailable']){
         const calls=[],f=fixture();
         global.twSourceMetadata={supportedSources:['kanju'],cancel:()=>{},request:async(id,kind,payload,interactive)=>{
             calls.push({kind,payload,interactive});return calls.length===1?api.normalizeResult(req,{status,episodes:[]}):success();
@@ -31,6 +31,31 @@ test('empty, busy, cancelled and unavailable directories can retry in place and 
         assert.equal(links.length,2);assert.equal(links[0]['aria-current'],'true');
         assert.equal(links[1].href,'/discover/play/kanju/test/ep-two');
         assert.equal(f.nodes.get('discoveryDetail').open,true);f.details.close();
+    }
+});
+test('a challenged directory offers an explicit choice and keeps the current episode after either route',async t=>{
+    t.after(()=>delete global.twSourceMetadata);
+    for(const skip of [false,true]){
+        const f=fixture(),calls=[];
+        global.twSourceMetadata={supportedSources:['kanju'],cancel(){},request:async(id,kind,payload,interactive)=>{
+            assert.deepEqual(payload,{source:'kanju',page_url:row.page_url});
+            calls.push(interactive);
+            return calls.length===1 ? api.normalizeResult(req,{status:'verification_required'}) : success();
+        }};
+        await f.details.open('kanju',row);
+        assert.deepEqual(f.buttons().map(b=>b.textContent),['去验证','暂时跳过']);
+        if(skip){
+            f.buttons()[1].listeners.click();
+            assert.deepEqual(calls,[false]);
+            assert.equal(f.buttons()[0].textContent,'重试读取集数');
+        }
+        f.buttons()[0].listeners.click();
+        await new Promise(resolve=>setImmediate(resolve));
+        assert.deepEqual(calls,[false,!skip]);
+        const links=f.nodes.get('discoveryEpisodes').children;
+        assert.equal(links[0]['aria-current'],'true');
+        assert.equal(links[1].href,'/discover/play/kanju/test/ep-two');
+        f.details.close();
     }
 });
 test('native failure has retry and original-site access is only interactive after a click',async t=>{

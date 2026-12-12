@@ -398,6 +398,36 @@ test('automatic retry is bounded, respects rate limits and is cancelled when lea
     assert.equal(calls,1);assert.equal(f.elements.get('discoveryLiveResults').children.length,0);
 });
 
+test('verification can start while a slow provider is pending and stale approvals cannot open windows',async t=>{
+    const saved=global.twSourceMetadata, calls=[];
+    t.after(()=>{global.twSourceMetadata=saved;});
+    let finish;
+    const f=fixture(['pkavi','cupfox']);
+    for (const id of ['catalogVerification','catalogVerificationList']) f.elements.set(id,f.doc.createElement('div'));
+    global.twSourceMetadata={supportedSources:['pkavi'],cancel(){},request:async(id,kind,payload,interactive)=>{
+        calls.push(interactive);
+        return {source_id:'pkavi',status:interactive?'ok':'verification_required',
+            results:interactive?[row('测试',2022,'https://www.pkavi.com/mv/56.html')]:[]};
+    }};
+    const browser=createBrowser(f.doc,()=>new Promise(resolve=>{finish=()=>resolve({
+        ok:true,json:async()=>({source_id:'cupfox',status:'ok',results:[]})
+    });}));
+    f.elements.get('discoveryQuery').value='测试';
+    const pending=browser.run();
+    await new Promise(resolve=>setImmediate(resolve));
+    const list=f.elements.get('catalogVerificationList'), prompt=f.elements.get('catalogVerification');
+    const click=list.children[0].children[1].handlers.click;
+    assert.deepEqual(calls,[false]);
+    click();click();
+    await new Promise(resolve=>setImmediate(resolve));
+    assert.deepEqual(calls,[false,true]);
+    assert.equal(prompt.hidden,true);
+    assert.equal(f.elements.get('discoveryLiveResults').children.length,1);
+    assert.equal(f.elements.get('discoveryLive').attributes['aria-busy'],'true');
+    finish();await pending;
+    assert.equal(f.elements.get('discoveryLive').attributes['aria-busy'],'false');
+    browser.home();click();assert.equal(calls.length,2);
+});
 test('verification and access-blocked failures give different actions and never auto-open original windows',async()=>{
     const saved=global.twSourceMetadata;const calls=[];
     global.twSourceMetadata={supportedSources:['pkavi','huarw'],request:async(id,kind,payload,interactive)=>{

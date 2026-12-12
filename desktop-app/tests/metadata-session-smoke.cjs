@@ -27,7 +27,10 @@ app.whenReady().then(async()=>{
         const html=`<!doctype html><body><script>
             function show(){document.title='影片目录';document.body.innerHTML=${JSON.stringify(content)};
                 ${!isDetail && ['huarw','kanju'].includes(source)?'setTimeout(()=>document.getElementById("film")?.setAttribute("data-original","/poster.jpg"),900);':''}}
-            if(sessionStorage.getItem('mock-approved'))${delayedDetail?'setTimeout(show,12000)':'show()'};
+            if(sessionStorage.getItem('mock-approved')) {
+                if(${!isDetail}) {document.title='Just a moment...';setTimeout(show,950);}
+                else ${delayedDetail?'setTimeout(show,12000)':'show()'};
+            }
             else{document.title='系统安全验证';document.body.innerHTML='<button id="mock-human">Mock verification</button>';document.getElementById('mock-human').onclick=()=>{sessionStorage.setItem('mock-approved','yes');show()}}
         </script></body>`;
         return new Response(html,{headers:{'content-type':'text/html; charset=utf-8'}});
@@ -54,6 +57,13 @@ app.whenReady().then(async()=>{
             assert.equal(window.id,id);assert.equal(window.isDestroyed(),false);
             const again=await browser.run(source+'-again','search',search);
             assert.equal(again.status,'ok','search → detail → search preserves tab sessionStorage');
+            const cancelled=browser.run(source+'-draft','search',{source,q:'旧关键词'});
+            browser.cancel(source+'-draft');
+            assert.equal((await cancelled).status,'cancelled');
+            const resumed=await browser.run(source+'-next','search',{source,q:'测'});
+            assert.equal(resumed.status,'ok','interrupting a query retains the verification session');
+            assert.equal(resumed.results.length,1);
+            assert.equal(window.isDestroyed(),false);
             const secondDetail=await browser.run(source+'-detail-again','detail',{source,page_url:success.results[0].page_url});
             assert.equal(secondDetail.status,'ok','cancelled cover loads must not fail a newer request');
             assert.equal(await window.webContents.executeJavaScript('typeof window.twSourceMetadata'),'undefined');
