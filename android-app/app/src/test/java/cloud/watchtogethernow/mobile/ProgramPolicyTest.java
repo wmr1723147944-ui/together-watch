@@ -5,6 +5,17 @@ import static org.junit.Assert.*;
 
 public class ProgramPolicyTest {
     private final String server="https://watchtogethernow.cloud";
+    @Test public void xingchenRoomAndPickerPreserveLineAndEpisode() {
+        String root="https://www.xingchenys.com";
+        ProgramPolicy.Selection s=ProgramPolicy.fromPage(root+"/watch/9129-2-4/");
+        assertEquals("xingchen",s.source);assertEquals("9129",s.item);assertEquals("2-4",s.episode);
+        assertTrue(s.exact());assertFalse(s.needsConfirmation());
+        String route=server+"/discover/play/xingchen/9129/";
+        assertNull(ProgramPolicy.pickerSelection(route+"2-4",server,s));
+        assertEquals(root+"/watch/9129-2-5/",ProgramPolicy.pickerSelection(route+"2-5",server,s).page);
+        for(String invalid:new String[]{root+"/movie/9129/",root+"/watch/1-0-1/",root+"/watch/1-1-1/?token=x",root+".evil.test/watch/1-1-1/"})
+            assertNull(ProgramPolicy.fromPage(invalid));
+    }
     @Test public void pickerAllowsReviewedSourceSwitchButNotCurrentRetiredOrRemote() {
         ProgramPolicy.Selection current=ProgramPolicy.create("cupfox","12","ep2");
         ProgramPolicy.Selection next=ProgramPolicy.pickerSelection(server+"/discover/play/kanju/av_demo/ep-e2",server,current);

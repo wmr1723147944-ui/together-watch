@@ -9,6 +9,7 @@ import java.util.Iterator;
 /** Fixed public metadata requests only: no supplied headers, cookies or private URLs. */
 final class CatalogMetadataPolicy {
     static String host(String source) {
+        if("xingchen".equals(source))return "www.xingchenys.com";
         if("pkavi".equals(source))return "www.pkavi.com";
         if("233dm".equals(source))return "www.233dm.com";
         if("kanju".equals(source))return "www.kanju.ai";
@@ -63,7 +64,9 @@ final class CatalogMetadataPolicy {
                 q=normalizeQuery(payload.getString("q"));
                 if(q.isEmpty())return null;
                 String encoded=URLEncoder.encode(q,"UTF-8").replace("+","%20");
+                if(source.equals("xingchen") && (q.equals(".") || q.equals("..")))return null;
                 url="https://"+host+(source.equals("kanju")?"/collections/browse?path=%2Fv1%2Fbrowse%2Fcatalog&q="+encoded+"&page=1&limit=12"
+                    :source.equals("xingchen")?"/search/"+encoded+"/"
                     :source.equals("huarw")?"/search?wd="+encoded
                     :(source.equals("pkavi")?"/vs/":"/search/")+"-------------.html?wd="+encoded);
             } else if("detail".equals(kind)) {
@@ -76,9 +79,11 @@ final class CatalogMetadataPolicy {
                     item=s.item;url=ProgramPolicy.create(source,item,"page").page;
                 } else {
                     if(u.getRawQuery()!=null || u.getRawFragment()!=null)return null;
-                    String pattern=source.equals("huarw")?"/movie/([0-9]{1,20})":source.equals("pkavi")?"/mv/([1-9][0-9]{0,19})\\.html":"/anime/([a-f0-9]{24})\\.html";
+                    String pattern=source.equals("xingchen")?"/movie/([1-9][0-9]{0,19})(?:/|\\.html)"
+                        :source.equals("huarw")?"/movie/([0-9]{1,20})":source.equals("pkavi")?"/mv/([1-9][0-9]{0,19})\\.html":"/anime/([a-f0-9]{24})\\.html";
                     java.util.regex.Matcher m=java.util.regex.Pattern.compile(pattern).matcher(u.getRawPath());
                     if(!m.matches())return null;item=m.group(1);
+                    if(source.equals("xingchen"))url="https://"+host+"/movie/"+item+"/";
                 }
             } else return null;
             JSONObject req=new JSONObject().put("kind",kind).put("source",source).put("url",url);

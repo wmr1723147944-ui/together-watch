@@ -5,7 +5,7 @@
 })(typeof globalThis !== 'undefined' ? globalThis : this, function () {
     'use strict';
     const posterDomains = ['img.ddys.io','video.blender.org','huarw.com','cupfox.in','yhdmoe.com','fcma.cc',
-        '233dm.com','pkavi.com','kanju.ai','doubanio.com','image.tmdb.org',
+        '233dm.com','pkavi.com','kanju.ai','img.xingchenys.com','doubanio.com','image.tmdb.org',
         'www.lufys.com','img.ffzy888.com','www.mdzypic.com','img.lzipic.com',
         'snzypic.vip','p.bfvp26.com','img.picbf.com','pps.vodfeiss.com','img.liangzipic.com','i1.vvmp4.com','as.cfhls.top',
         'www.moduzytuuu.com','dbzy3.com','dbzy5.com','pic3.yzzyimg.online','pic.youkupic.com','pic3.yzzyimages.com'];
@@ -53,6 +53,9 @@
         return urls.slice(0,6);
     }
     const sources = {
+        xingchen: {host:'www.xingchenys.com', name:'星辰影视', nativeOnly:true, search:'/search/',
+            detail:/^\/movie\/([1-9]\d{0,19})(?:\/|\.html)$/,
+            play:/^\/watch\/([1-9]\d{0,19})-([1-9]\d{0,4})-([1-9]\d{0,4})\/$/},
         huarw: {host:'huarw.com', name:'华人影院', detail:/^\/movie\/(\d{1,20})$/,
             play:/^\/play\/(\d{1,20})((?:-\d{1,5}){1,3})$/, search:'/search'},
         kanju: {host:'www.kanju.ai', name:'看剧 AI', nativeOnly:true, search:'/collections/browse'},
@@ -98,6 +101,7 @@
             } catch {return null;}
         }
         const u=urlFor(source,value), match=u && sources[source].detail.exec(u.pathname);
+        if(match && source==='xingchen')return {page:u.origin+'/movie/'+match[1]+'/',item:match[1]};
         return match ? {page:u.href,item:match[1]} : null;
     }
     function selection(source, item, episode) {
@@ -114,6 +118,7 @@
         if (typeof item!=='string' || typeof episode!=='string' || !/^([1-9]\d{0,4})-([1-9]\d{0,4})$/.test(episode)) return null;
         const [line, number]=episode.split('-');
         const page=source==='233dm' && /^[a-f0-9]{24}$/.test(item) ? `https://www.233dm.com/anime/${item}/play/${line}/${number}.html`
+            : source==='xingchen' && /^[1-9]\d{0,19}$/.test(item) ? `https://www.xingchenys.com/watch/${item}-${episode}/`
             : source==='pkavi' && /^[1-9]\d{0,19}$/.test(item) ? `https://www.pkavi.com/py/${item}-${line}-${number}.html` : null;
         return page ? {source,item,episode,page,path:`/discover/play/${source}/${item}/${episode}`} : null;
     }
@@ -143,6 +148,10 @@
         }
         if (Object.keys(payload).some(k=>!['source','q'].includes(k)) || typeof payload.q!=='string' || payload.q.length>300) return null;
         const q=text(payload.q.normalize('NFKC'),80);
+        if(source==='xingchen') {
+            if(!q || q==='.' || q==='..')return null;
+            return {kind,source,q,url:'https://'+sources[source].host+sources[source].search+encodeURIComponent(q)+'/'};
+        }
         const query=source==='kanju' ? 'path=%2Fv1%2Fbrowse%2Fcatalog&q='+encodeURIComponent(q)+'&page=1&limit=12' : 'wd='+encodeURIComponent(q);
         return q ? {kind,source,q,url:`https://${sources[source].host}${sources[source].search}?${query}`} : null;
     }
@@ -150,6 +159,11 @@
         try {
             if(req.kind==='detail') return detail(req.source,value)?.item===req.item;
             const u=new URL(value), wanted=new URL(req.url);
+            if(req.source==='xingchen') {
+                const match=/^\/search\/([^/]+)\/$/.exec(u.pathname);
+                return u.origin===wanted.origin && !u.username && !u.password && !u.search && !u.hash
+                    && !!match && decodeURIComponent(match[1])===req.q;
+            }
             return u.origin===wanted.origin && (req.source==='kanju' ? u.pathname===wanted.pathname && u.search===wanted.search
                 : req.source==='huarw' ? u.pathname===wanted.pathname && u.search===wanted.search
                 : u.pathname.startsWith(req.source==='233dm'?'/search/':'/vs/'));
@@ -224,7 +238,8 @@
                 const card=req.source==='huarw'?a.closest?.('.search-box'):null;
                 if(req.source==='huarw' && !a.closest?.('h3')) continue;
                 const year=card?.querySelector('.thumb-else a[href^="/search/year/"]')?.textContent?.trim();
-                const title=text(req.source==='kanju' ? (a.getAttribute('aria-label')||'').replace(/^打开播放器[：:]\s*/,'') || a.getAttribute('title') || a.textContent
+                const title=text(req.source==='xingchen' ? a.querySelector?.('img[alt]')?.getAttribute('alt') || a.getAttribute('title') || a.textContent
+                    : req.source==='kanju' ? (a.getAttribute('aria-label')||'').replace(/^打开播放器[：:]\s*/,'') || a.getAttribute('title') || a.textContent
                     : a.getAttribute('title') || a.textContent);
                 if (d && title) rows.push({title,page_url:d.page,poster_url:covers.get(d.page)?.[0],poster_candidates:covers.get(d.page),year});
             }
@@ -340,7 +355,7 @@
             if(match)program={source:'blender',item:match[1],episode:'video'};
         }
         if(!program)return null;
-        if(!label && ['233dm','pkavi'].includes(program.source)){
+        if(!label && ['233dm','pkavi','xingchen'].includes(program.source)){
             const [line,episode]=program.episode.split('-');label=`线路 ${line} · 第${episode}集`;
         }
         return {program:{source:program.source,item:program.item,episode:program.episode},

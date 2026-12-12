@@ -61,6 +61,8 @@ exports.run=async({server,output,until})=>{
         await js('catalogGuideRetry.click()');
         await until('only opted-in recommendations',()=>feeds.length===2);
         assert.deepEqual(feeds,['cupfox','cupfox']);
+        await chooseSources(wc,['xingchen']);
+        assert.deepEqual(await selected(),['xingchen']);
         await chooseSources(wc,['kanju','pkavi']);
         win.setSize(390,844);
         await js('manageSources.click();sourceLibraryList.querySelector("input").click();TogetherWatchCatalogNavigation.back()');
@@ -113,7 +115,7 @@ exports.run=async({server,output,until})=>{
         assert.equal(await js('TogetherWatchCatalogNavigation.pickerClosed()'),true);
         assert.equal(await check(),'closed');
         assert.equal(await js(`document.querySelectorAll('#catalogSourceChoices button').length`),2);
-        for(const [source,item,episode] of [['kanju','av_demo','ep-e2'],['pkavi','123','1-2'],
+        for(const [source,item,episode] of [['kanju','av_demo','ep-e2'],['pkavi','123','1-2'],['xingchen','9129','2-4'],
             ['233dm','a'.repeat(24),'1-2'],['cupfox','123','ep2'],['yhdmoe','123','EP2']]) {
             await win.loadURL(server+'/discover?picker=1');
             await js(fs.readFileSync(path.resolve(__dirname,'../../android-app/app/src/main/assets/catalog-metadata-bridge.js'),'utf8'));
@@ -124,7 +126,7 @@ exports.run=async({server,output,until})=>{
             assert.equal(await check({source,item,episode}),'closed');
         }
         console.log('SOURCE SWITCH UI PASS: Android packaged bridge, automatic alternatives without clicking Search, one provider yields for detail, correct episode suggestion, no season mixing, close rejects late results, 320/390/480px layout.');
-        console.log('PICKER VISIBILITY PASS: five provider entry points, visible DOM handshake, hidden-panel detection, close detection. Fixture data only; no live provider playback.');
+        console.log('PICKER VISIBILITY PASS: six provider entry points, visible DOM handshake, hidden-panel detection, close detection. Fixture data only; no live provider playback.');
         const backScript=fs.readFileSync(path.resolve(__dirname,'../../android-app/app/src/main/assets/catalog-back.js'),'utf8');
         const back=()=>js(`(${backScript})(${JSON.stringify(server)})`);
         await win.loadURL(server+'/discover');

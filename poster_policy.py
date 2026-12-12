@@ -5,7 +5,7 @@ from urllib.parse import parse_qsl, urljoin, urlsplit
 # Keep aligned with catalog-adapters.js; a parity test prevents CSP drift.
 POSTER_DOMAINS = (
     'img.ddys.io', 'video.blender.org', 'huarw.com', 'cupfox.in',
-    'yhdmoe.com', 'fcma.cc', '233dm.com', 'pkavi.com', 'kanju.ai',
+    'yhdmoe.com', 'fcma.cc', '233dm.com', 'pkavi.com', 'kanju.ai', 'img.xingchenys.com',
     'doubanio.com', 'image.tmdb.org',
     # Observed on public Huarw / FCMA cards; images only, not playback hosts.
     'www.lufys.com', 'img.ffzy888.com', 'www.mdzypic.com', 'img.lzipic.com',

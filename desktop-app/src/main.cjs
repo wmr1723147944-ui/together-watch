@@ -998,7 +998,7 @@ async function createDesktop({ server = policy.SERVER, testSource = '', visible 
         if (managed && !managed.owner) {status('由房主选集，你会自动跟随换集。');return false;}
         if(episodeView){episodeView.webContents.focus();return true;}
         const program=currentProgram;
-        if(!program || !['cupfox','yhdmoe','huarw','kanju','pkavi','233dm'].includes(program.source)) {
+        if(!program || !['cupfox','yhdmoe','huarw','kanju','pkavi','233dm','xingchen'].includes(program.source)) {
             status('此链接没有可用剧集目录，可到「更多」换片或使用原网页选集。');return false;
         }
         openingEpisodes=true;
@@ -1012,7 +1012,7 @@ async function createDesktop({ server = policy.SERVER, testSource = '', visible 
                 trusted:event=>alive() && event.sender===wc && event.senderFrame===wc.mainFrame && policy.isDiscoveryUrl(event.senderFrame.url,server),
                 request:async data=>{
                     const req=catalogAdapters.request(data?.kind,data?.payload);
-                    if(!alive() || !req || !['search','detail'].includes(data?.kind) || !['kanju','pkavi','233dm'].includes(req.source)
+                    if(!alive() || !req || !['search','detail'].includes(data?.kind) || !['kanju','pkavi','233dm','xingchen'].includes(req.source)
                         || typeof data.id!=='string' || !/^[a-zA-Z0-9_-]{1,80}$/.test(data.id)
                         || typeof data.interactive!=='boolean')return {status:'unavailable'};
                     if(pendingReads.size>=2 || pendingReads.has(data.id))return catalogAdapters.normalizeResult(req,{status:'busy'});
@@ -1234,10 +1234,11 @@ app.whenReady().then(async () => {
             player.webContents.close();
             if (!playerReady) throw new Error('packaged independent player or HLS library unavailable');
             const rules=require('./catalog-adapters.cjs');
+            if(rules.api.selection('xingchen','9129','2-4')?.page!=='https://www.xingchenys.com/watch/9129-2-4/') throw new Error('packaged Xingchen rules unavailable');
             if (!rules.api.request('search',{source:'pkavi',q:'test'}) || !rules.script.includes('readDocument')) throw new Error('packaged catalogue rules unavailable');
             const discovery=new WebContentsView({webPreferences:securePreferences({session:client.state().mediaSession,preload:path.join(__dirname,'discovery-preload.cjs')})});
             await discovery.webContents.loadURL(PLAYER_URL);
-            const bridgeReady=await discovery.webContents.executeJavaScript('typeof window.twSourceMetadata?.request === "function" && typeof require === "undefined"');
+            const bridgeReady=await discovery.webContents.executeJavaScript('typeof window.twSourceMetadata?.request === "function" && window.twSourceMetadata.supportedSources.includes("xingchen") && typeof require === "undefined"');
             const rejected=await discovery.webContents.executeJavaScript('window.twSourceMetadata.request("package-test","search",{source:"pkavi",q:"test"})');
             discovery.webContents.close();
             if(!bridgeReady || rejected.status!=='unavailable') throw new Error('packaged metadata bridge or sender guard unavailable');

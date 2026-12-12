@@ -17,6 +17,12 @@ function catalogue(rows, opts={}) {
     const controls={discoveryEpisodes:list,discoveryEpisodeFilter:{value:opts.filter || ''},discoveryEpisodeMore:more};
     return {location:new URL(origin+'/discover'),getElementById:id=>controls[id]};
 }
+test('星辰影视：前后集留在同一路线，不跳到另一条同集线路',()=>{
+    const p={source:'xingchen',item:'9129',episode:'2-2'};
+    const rows=['1-1','1-3','2-3','2-2','2-1'].map(id=>link(id,'正片',p));
+    assert.equal(next(catalogue(rows),origin,p,false,1),rows[2].href);
+    assert.equal(next(catalogue(rows),origin,p,false,-1),rows[4].href);
+});
 test('看剧 AI：按集数而非倒序列表位置或不透明 ID 选择',()=>{
     const correct=link('ep-abc','原站选集 · 第13集');
     const doc=catalogue([correct,link('ep-xyz','原站选集 · 第12集 · 正在看'),link('ep-zzz','原站选集 · 第11集')]);

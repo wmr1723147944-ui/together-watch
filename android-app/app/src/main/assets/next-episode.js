@@ -30,7 +30,7 @@
             }
         }
         let line=label.join(' · ');
-        if (['pkavi','233dm','huarw'].includes(program.source)) {
+        if (['pkavi','233dm','huarw','xingchen'].includes(program.source)) {
             const parts=id.split('-'), ordinal=parts[parts.length-1];line+=':'+parts.slice(0,-1).join('-');
             if(n===null && parts.length>1 && /^\d+$/.test(ordinal))n=Number(ordinal);
         } else if (n===null && ['cupfox','yhdmoe'].includes(program.source) && /^ep\d+(?:\.\d+)?$/i.test(id)) n=Number(id.slice(2));

@@ -6,6 +6,8 @@ from poster_policy import poster_candidates, poster_attribute_candidates
 from title_matching import matches_title
 
 PROVIDERS = {
+    'xingchen': dict(id='xingchen', name='星辰影视', host='www.xingchenys.com', path='/search/',
+                     kind='third_party_index', note='本机搜索和选集，可能需要手动完成原站验证。内容授权及播放兼容性未核实。'),
     'kanju': dict(id='kanju', name='看剧 AI', host='www.kanju.ai', path='/collections/browse', param='q',
                   kind='third_party_index', note='Windows 0.6.0 / 安卓 0.3.11 本机读取原站目录和已加载集数；验证状态只在本机保留。实际片源与播放待原站确认。'),
     '233dm': dict(id='233dm', name='233 动漫', host='www.233dm.com', path='/search/-------------.html', param='wd',
@@ -15,8 +17,10 @@ PROVIDERS = {
 }
 PUBLIC_ID = r'[A-Za-z0-9_-]{1,160}(?::[A-Za-z0-9_-]{1,80})?'
 DETAIL = {'233dm': r'/anime/([a-f0-9]{24})\.html', 'pkavi': r'/mv/([1-9][0-9]{0,19})\.html',
+          'xingchen': r'/movie/([1-9][0-9]{0,19})(?:/|\.html)',
           'kanju': r'/player/(' + PUBLIC_ID + ')'}
 PLAY = {'233dm': r'/anime/([a-f0-9]{24})/play/([1-9][0-9]{0,4})/([1-9][0-9]{0,4})\.html',
+        'xingchen': r'/watch/([1-9][0-9]{0,19})-([1-9][0-9]{0,4})-([1-9][0-9]{0,4})/',
         'pkavi': r'/py/([1-9][0-9]{0,19})-([1-9][0-9]{0,4})-([1-9][0-9]{0,4})\.html'}
 
 
@@ -54,6 +58,8 @@ def selection(source, item, episode):
         return f'https://www.233dm.com/anime/{item}/play/{line}/{number}.html'
     if source == 'pkavi' and re.fullmatch(r'[1-9][0-9]{0,19}', item):
         return f'https://www.pkavi.com/py/{item}-{line}-{number}.html'
+    if source == 'xingchen' and re.fullmatch(r'[1-9][0-9]{0,19}', item):
+        return f'https://www.xingchenys.com/watch/{item}-{line}-{number}/'
     return None
 
 

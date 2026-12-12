@@ -2,7 +2,7 @@
 (function (root) {
     'use strict';
     const KEY = 'tw_watch_history_v1';
-    const sources = new Set(['kanju', 'huarw', 'cupfox', 'blender', 'yhdmoe', '233dm', 'pkavi']);
+    const sources = new Set(['kanju', 'huarw', 'cupfox', 'blender', 'yhdmoe', '233dm', 'pkavi', 'xingchen']);
     const adapters = typeof module === 'object' && module.exports ? require('./catalog-adapters.js') : null;
     function covers(values) {
         const policy = adapters || root.TogetherWatchCatalogAdapters;
@@ -10,6 +10,7 @@
     }
     function posterMetadata(row) {
         const pages = { kanju:'https://www.kanju.ai/player/', huarw:'https://huarw.com/movie/',
+            xingchen:'https://www.xingchenys.com/movie/',
             cupfox:'https://www.cupfox.in/vod-detail/', yhdmoe:'https://yhdmoe.com/watch/',
             '233dm':'https://www.233dm.com/anime/', pkavi:'https://www.pkavi.com/mv/', blender:'https://video.blender.org/videos/watch/' };
         if (!identity(row)) return {};
@@ -29,11 +30,13 @@
             if(!ordered.includes(url))ordered.push(url);
         }
         const candidates=covers(ordered);
-        return {source_id:row.source, page_url:pages[row.source]+encodeURIComponent(row.item)+(['cupfox','233dm','pkavi'].includes(row.source)?'.html':''),
+        const suffix=row.source==='xingchen'?'/':['cupfox','233dm','pkavi'].includes(row.source)?'.html':'';
+        return {source_id:row.source, page_url:pages[row.source]+encodeURIComponent(row.item)+suffix,
             title:row.title, year:row.year, poster_url:candidates[0] || '', poster_candidates:candidates};
     }
     function identity(p) {
         if (!p || !sources.has(p.source) || p.exact_episode === false || p.episode === 'page') return '';
+        if (p.source==='xingchen' && !(adapters || root.TogetherWatchCatalogAdapters)?.selection(p.source,p.item,p.episode)) return '';
         const legacy = [p.item, p.episode].every(v => typeof v === 'string' && /^[A-Za-z0-9_.-]{1,240}$/.test(v) && !v.includes('..'));
         if (!legacy && !(p.source==='kanju' && (adapters || root.TogetherWatchCatalogAdapters)?.selection('kanju',p.item,p.episode))) return '';
         // Keep existing keys byte-for-byte; encode colons inside identifiers, not the separators.

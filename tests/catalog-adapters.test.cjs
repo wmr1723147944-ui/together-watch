@@ -4,7 +4,35 @@ const a=require('../static/js/catalog-adapters.js');
 const ui=require('../static/js/source-discovery.js');
 const policy=require('../desktop-app/src/policy.cjs');
 const cases=[['233dm','251f681f349a5832bcb61768','https://www.233dm.com/anime/251f681f349a5832bcb61768.html'],
-    ['pkavi','514960','https://www.pkavi.com/mv/514960.html']];
+    ['pkavi','514960','https://www.pkavi.com/mv/514960.html'],
+    ['xingchen','9129','https://www.xingchenys.com/movie/9129/']];
+test('星辰影视：搜索路径、验证、封面和两条同集线路',()=>{
+    const source='xingchen',root='https://www.xingchenys.com';
+    const query=a.request('search',{source,q:'斗破苍穹'});
+    assert.equal(query.url,root+'/search/'+encodeURIComponent(query.q)+'/');
+    assert.ok(a.expectedPage(query,query.url));
+    for(const wrong of [root+'/',root+'/search/other/',query.url+'?x=1',query.url.replace('.com/','.com.evil.test/')])
+        assert.equal(a.expectedPage(query,wrong),false);
+    assert.equal(a.request('search',{source,q:'..'}),null);
+    assert.equal(a.readDocument({title:'Just a moment...'},query).status,'verification_required');
+    const poster='https://img.xingchenys.com/upload/vod/20241122-30/cover.jpg';
+    const image={getAttribute:k=>({alt:query.q,'data-original':poster})[k]};
+    const link=(href,textContent,img)=>({textContent,getAttribute:k=>k==='href'?href:null,
+        querySelector:()=>img,querySelectorAll:()=>img?[img]:[]});
+    const doc=links=>({title:'星辰影视',body:{textContent:''},querySelectorAll:()=>links,querySelector:()=>null});
+    const data=a.readDocument(doc([link('/movie/9129/','更新至42集',image),link('/movie/9129.html',query.q),
+        link('/movie/213/','无关项目'),link('https://evil.test/movie/12/',query.q)]),query);
+    assert.deepEqual(data.results.map(r=>[r.title,r.page_url,r.poster_url]),[[query.q,root+'/movie/9129/',poster]]);
+    const detail=a.request('detail',{source,page_url:data.results[0].page_url});
+    assert.ok(a.expectedPage(detail,root+'/movie/9129.html'));
+    const rows=a.readDocument(doc([link('/watch/9129-1-1/','立即播放'),link('/watch/9129-1-1/','第1集'),
+        link('/watch/9129-2-1/','第1集'),link('/watch/9130-2-1/','其他影片'),link('/watch/9129-2-2/?token=x','错误')]),detail);
+    assert.deepEqual(rows.episodes.map(r=>[r.id,r.title]),[['1-1','第1集'],['2-1','第1集']]);
+    const p={source,item:'9129',episode:'2-1'};
+    assert.deepEqual(policy.pickerSelection(policy.SERVER+rows.episodes[1].launch_path,{...p,episode:'1-1'}),p);
+    assert.deepEqual(a.historyContext(doc([]),root+'/watch/9129-2-1/').program,p);
+    assert.equal(require('../static/js/watch-history.js').posterMetadata(p).page_url,detail.url);
+});
 test('new adapters agree across search UI, launch, raw source selection and invitation',()=>{
     for(const [source,item,page] of cases){
         assert.equal(ui.safeResultUrl(source,page),page);

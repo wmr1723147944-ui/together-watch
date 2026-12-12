@@ -86,11 +86,11 @@ final class EpisodePickerController {
     }
     boolean isOpen(){return dialog!=null;}
     private boolean live(int epoch){return epoch==generation && dialog!=null && page!=null && !failed;}
-    static boolean supported(ProgramPolicy.Selection p){return p!=null && p.exact() && p.source.matches("cupfox|yhdmoe|huarw|kanju|pkavi|233dm");}
+    static boolean supported(ProgramPolicy.Selection p){return p!=null && p.exact() && p.source.matches("cupfox|yhdmoe|huarw|kanju|pkavi|233dm|xingchen");}
     void show(ProgramPolicy.Selection program) {show(program,null,false);}
     private void show(ProgramPolicy.Selection program,Step step,boolean freshDirectory) {
         if(isOpen())return;
-        if(program==null || !program.source.matches("cupfox|yhdmoe|huarw|kanju|pkavi|233dm")) {
+        if(program==null || !program.source.matches("cupfox|yhdmoe|huarw|kanju|pkavi|233dm|xingchen")) {
             error.accept("此链接没有可用剧集目录，可到「更多」换片或使用原网页选集。");return;
         }
         quickStep=step;attempt=step==null?null:new EpisodeStepAttempt(SystemClock.elapsedRealtime());

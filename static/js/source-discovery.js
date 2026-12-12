@@ -448,8 +448,10 @@
                 const found = episodes.length;
                 list.setAttribute?.('data-selection-scope',data.selection_scope||'');
                 renderEpisodes(); if (filter) filter.hidden = found <= 100;
-                status.textContent = found ? `${found} 个选集 · Windows ${source==='huarw'?'0.6.4':source==='kanju'?'0.6.0':hasAdapter(source)?'0.5.0':'0.4.0'} / 安卓 ${['kanju','pkavi','233dm'].includes(source)?'0.3.11':'0.3.0'} 可选好再建房，朋友粘贴邀请自动跟随。`
-                    : data.status === 'client_required' ? '看剧 AI 的统一选集需要 Windows 0.6.0 或安卓 0.3.11；网页和旧版请改用原站选集。'
+                const versions=source==='xingchen'?'Windows 0.6.35 / 安卓 0.3.52':
+                    `Windows ${source==='huarw'?'0.6.4':source==='kanju'?'0.6.0':hasAdapter(source)?'0.5.0':'0.4.0'} / 安卓 ${['kanju','pkavi','233dm'].includes(source)?'0.3.11':'0.3.0'}`;
+                status.textContent = found ? `${found} 个选集 · ${versions} 可选好再建房，朋友粘贴邀请自动跟随。`
+                    : data.status === 'client_required' ? `统一选集需要 ${versions} 或更新版本；网页和旧版请改用原站选集。`
                     : data.status === 'no_episodes' ? '暂未识别到可用集数，可以改用原站选集。'
                     : '这个来源暂时无法读取集数，请稍后重试或换一个来源。';
                 if (found && data.selection_mode === 'original_page') {
@@ -543,7 +545,7 @@
                     if (current !== generation) return;
                     if(data.status==='client_required' && data.source_id===sourceId) {
                         block.dataset.state='notice';
-                        state.textContent='看剧 AI 的统一搜索需要 Windows 0.6.0 或安卓 0.3.11；当前环境可直接在原站搜索。';
+                        state.textContent=sourceId==='xingchen'?'星辰影视需要 Windows 0.6.35 或安卓 0.3.52 及以上版本；也可在原站搜索。':'看剧 AI 的统一搜索需要 Windows 0.6.0 或安卓 0.3.11；当前环境可直接在原站搜索。';
                         const req=adapters.request('search',{source:sourceId,q:value});
                         if(req){const link=element('a','在原站搜索这个片名 ↗');link.href=req.url;link.target='_blank';link.rel='noopener noreferrer';list.append(link);}
                         return;

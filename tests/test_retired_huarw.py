@@ -15,7 +15,7 @@ class RetiredHuarwTests(unittest.TestCase):
     def test_source_removed_from_current_pages_and_api(self):
         with patch.dict(os.environ, {'DISCOVERY_DISABLED_SEARCH_SOURCES': '', 'DISCOVERY_SEARCH_ENABLED': '1'}):
             result = self.client.get('/api/discover/sources')
-            self.assertEqual(result.json['version'], '20261029-retire-huarw')
+            self.assertEqual(result.json['version'], '20261212-xingchen')
             ids = {source['id'] for source in result.json['sources']}
             self.assertNotIn('huarw', ids)
             self.assertTrue({'kanju', '233dm', 'pkavi', 'cupfox', 'yhdmoe', 'blender'} <= ids)

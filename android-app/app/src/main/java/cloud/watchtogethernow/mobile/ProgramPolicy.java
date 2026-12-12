@@ -48,6 +48,7 @@ final class ProgramPolicy {
             String[] e=episode.split("-");
             if(source.equals("233dm") && matches(item,"[a-f0-9]{24}")) page="https://www.233dm.com/anime/"+item+"/play/"+e[0]+"/"+e[1]+".html";
             if(source.equals("pkavi") && matches(item,"[1-9][0-9]{0,19}")) page="https://www.pkavi.com/py/"+item+"-"+episode+".html";
+            if(source.equals("xingchen") && matches(item,"[1-9][0-9]{0,19}")) page="https://www.xingchenys.com/watch/"+item+"-"+episode+"/";
         }
         return page==null ? null : new Selection(source,item,episode,page);
     }
@@ -65,7 +66,7 @@ final class ProgramPolicy {
     }
     static Selection pickerSelection(String value,String server,Selection current) {
         Selection next=handoff(value,server);
-        if(current==null || next==null || !next.source.matches("cupfox|yhdmoe|kanju|pkavi|233dm"))return null;
+        if(current==null || next==null || !next.source.matches("cupfox|yhdmoe|kanju|pkavi|233dm|xingchen"))return null;
         return next.source.equals(current.source) && next.item.equals(current.item) && next.episode.equals(current.episode)?null:next;
     }
     static Selection fromPage(String value) {
@@ -90,6 +91,8 @@ final class ProgramPolicy {
             }
             if(u.getRawQuery()!=null) return null;
             String p=u.getPath();Matcher m;
+            if("www.xingchenys.com".equals(u.getHost()) && (m=Pattern.compile("/watch/([1-9][0-9]{0,19})-([1-9][0-9]{0,4}-[1-9][0-9]{0,4})/").matcher(u.getRawPath())).matches() && u.getFragment()==null)
+                return create("xingchen",m.group(1),m.group(2));
             if("www.233dm.com".equals(u.getHost()) && (m=Pattern.compile("/anime/([a-f0-9]{24})/play/([1-9][0-9]{0,4})/([1-9][0-9]{0,4})\\.html").matcher(p)).matches() && u.getFragment()==null)
                 return create("233dm",m.group(1),m.group(2)+"-"+m.group(3));
             if("www.pkavi.com".equals(u.getHost()) && (m=Pattern.compile("/py/([1-9][0-9]{0,19})-([1-9][0-9]{0,4})-([1-9][0-9]{0,4})\\.html").matcher(p)).matches() && u.getFragment()==null)

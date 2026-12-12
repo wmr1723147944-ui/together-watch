@@ -79,7 +79,7 @@ function playSelection(value, server = SERVER) {
     try {
         const url = new URL(value);
         if (url.origin !== server || url.username || url.password || url.search || url.hash) return null;
-        const match = /^\/discover\/play\/(cupfox|huarw|blender|yhdmoe|fcma|ddys|233dm|pkavi|kanju)\/([^/]+)\/([^/]+)$/.exec(url.pathname);
+        const match = /^\/discover\/play\/(cupfox|huarw|blender|yhdmoe|fcma|ddys|233dm|pkavi|kanju|xingchen)\/([^/]+)\/([^/]+)$/.exec(url.pathname);
         if (!match) return null;
         const [, source, item, episode] = match;
         if (catalogAdapters.sources[source]) {
@@ -108,7 +108,7 @@ function isDiscoveryUrl(value, server = SERVER) {
 function pickerSelection(value, current, server = SERVER) {
     if (!current || !playSelection(value,server)) return null;
     const next=programSelection(value,server);
-    if (!next || !['cupfox','yhdmoe','kanju','pkavi','233dm'].includes(next.source)) return null;
+    if (!next || !['cupfox','yhdmoe','kanju','pkavi','233dm','xingchen'].includes(next.source)) return null;
     return next.source===current.source && next.item===current.item && next.episode===current.episode ? null : next;
 }
 function programSelection(value, server = SERVER) {

@@ -20,7 +20,8 @@ import catalog_sources
 from poster_policy import film_poster_candidates, poster_candidates, poster_attribute_candidates
 
 
-SEARCH_VERSION = "20261029-retire-huarw"
+SEARCH_VERSION = "20261212-xingchen"
+CLIENT_CATALOGUES = frozenset({'kanju', 'xingchen'})
 # Withdrawn from discovery and new room selection. Keep old identity parsers
 # readable so existing room records do not become corrupt or change source.
 RETIRED_PROVIDERS = frozenset({"ddys", "fcma", "huarw"})
@@ -75,6 +76,9 @@ def _text(value, limit=160):
 
 
 def detail_url(provider, value):
+    if provider['id'] == 'xingchen':
+        item = catalog_sources.detail_item('xingchen', value)
+        return f'https://www.xingchenys.com/movie/{item}/' if item else None
     if provider['id'] == 'kanju':
         item = catalog_sources.detail_item('kanju', value)
         return 'https://www.kanju.ai/player/' + quote(item, safe='-_') if item else None
@@ -311,9 +315,8 @@ def search_provider(source_id, query):
     query = normalize_query(query)
     if not query:
         raise ValueError("empty query")
-    if source_id == 'kanju':
-        # The original application signs its own requests. Never emulate that
-        # signature or forward a user's credentials through our server.
+    if source_id in CLIENT_CATALOGUES:
+        # These catalogues need a browser session. Keep any verification local.
         return dict(source_id=source_id, query=query, status='client_required', results=[], cached=False)
     key = (source_id, query.casefold())
     now = time.monotonic()
@@ -480,7 +483,7 @@ def load_detail(source, page):
     now = time.monotonic()
     base = {"source_id": source, "item_id": item, "page_url": page, "status": "ok", "title": "",
             "description": "", "episodes": [], "truncated": False, "cached": False, "playback_verified": False}
-    if source == 'kanju':
+    if source in CLIENT_CATALOGUES:
         return {**base, 'status': 'client_required'}
     with _lock:
         for old in [k for k, (expiry, _) in _cache.items() if expiry <= now]:

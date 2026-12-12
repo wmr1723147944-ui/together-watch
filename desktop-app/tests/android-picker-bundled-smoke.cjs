@@ -36,8 +36,8 @@ async function run(){
     assert.equal(await js('document.querySelectorAll("[data-live-source]:checked").length'),0);
     await js('localStorage.setItem(TogetherWatchSourceLibrary.KEY, JSON.stringify(["pkavi"]))');
     const probe=()=>js(read('episode-picker-probe.js').trim()+'('+JSON.stringify(current)+','+JSON.stringify(origin)+')');
-    for(const [source,item,episode] of [['kanju','drama','ep-one'],['pkavi','12','1-1'],['233dm','0123456789abcdef01234567','1-1'],['cupfox','12','ep1'],['yhdmoe','12','EP1']]){
-        current={source,item,episode};offline=['kanju','pkavi','233dm'].includes(source);
+    for(const [source,item,episode] of [['kanju','drama','ep-one'],['xingchen','9129','1-1'],['pkavi','12','1-1'],['233dm','0123456789abcdef01234567','1-1'],['cupfox','12','ep1'],['yhdmoe','12','EP1']]){
+        current={source,item,episode};offline=['kanju','pkavi','233dm','xingchen'].includes(source);
         await win.loadURL(origin+'/discover?picker=1&native=1');
         assert.deepEqual(await js('[...document.querySelectorAll("[data-live-source]:checked")].map(s=>s.dataset.liveSource)'),['pkavi']);
         assert.equal(await js('!!TogetherWatchCatalogNavigation && !!__twMetadataQueue'),true);
@@ -45,6 +45,7 @@ async function run(){
         if(offline){
             const batch=await js('__twMetadataQueue.drain()');assert.equal(batch.requests.length,1);
             const row=batch.requests[0];assert.equal(row.payload.source,source);
+            if(source==='xingchen')assert.equal(row.payload.page_url,'https://www.xingchenys.com/movie/9129/');
             // Native cached/playing-page directory reply: no server required.
             await js('__twMetadataQueue.complete('+JSON.stringify(batch.token)+','+JSON.stringify(row.id)+','+JSON.stringify({status:'ok',title:'目录回归',selection_scope:'complete',episodes:[{id:episode,title:'第1集'},{id:source==='kanju'?'ep-two':'1-2',title:'第2集'}]})+')');
         }
@@ -112,6 +113,6 @@ async function run(){
     assert.equal(await js(read('next-episode.js').trim()+'(document,'+JSON.stringify(origin)+','+JSON.stringify(current)+',true,1)'),
         origin+'/discover/play/kanju/drama/ep-two');
     assert.deepEqual(unexpected,[],'never downloads remote homepage/scripts or navigates an original site');
-    console.log('PASS bundled picker: five sources, offline shell/cache, next after stale reply and retry, current episode, previous/next, close, portrait and landscape.');
+    console.log('PASS bundled picker: six sources, offline shell/cache, next after stale reply and retry, current episode, previous/next, close, portrait and landscape.');
 }
 app.whenReady().then(run).then(()=>{win?.destroy();app.exit(0);}).catch(e=>{console.error(e);win?.destroy();app.exit(1);});

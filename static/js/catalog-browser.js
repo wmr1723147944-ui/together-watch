@@ -16,6 +16,7 @@
             : source==='kanju' ? `https://www.kanju.ai/player/${encodeURIComponent(item)}`
             : source==='233dm' ? `https://www.233dm.com/anime/${item}.html`
             : source==='pkavi' ? `https://www.pkavi.com/mv/${item}.html`
+            : source==='xingchen' ? `https://www.xingchenys.com/movie/${item}/`
             : source==='cupfox' ? `https://www.cupfox.in/vod-detail/${item}.html`
             : source==='yhdmoe' ? `https://yhdmoe.com/watch/${item}` : null;
         return page && shared.safeResultUrl(source,page)
@@ -404,7 +405,7 @@
                 if (data.status === 'verification_required') { note('原站要求手动验证；若验证码无法显示或通过，请换一个来源。', shared.nativeMetadata(id)?'verify':null, true); return; }
                 if (data.status === 'access_blocked') { note('原站拒绝了本次访问，不是普通验证码；请换一个来源。'); return; }
                 if (data.status === 'cancelled') { note('已取消原站查询，其他结果不受影响。', 'retry', true); return; }
-                if (data.status === 'client_required') { note('当前环境尚不支持此项查询，其他结果不受影响。', false, true); return; }
+                if (data.status === 'client_required') { note(id==='xingchen'?'请使用安卓 0.3.52 或 Windows 0.6.35 及以上版本查询。':'当前环境尚不支持此项查询，其他结果不受影响。', false, true); return; }
                 if (data.status !== 'ok' || !Array.isArray(data.results)) throw new Error(data.status==='busy'?'busy':'unavailable');
                 receive(data);
                 if (notice) notice.replaceChildren(el('span', name + '：已完成，结果已合入上方影片。'));

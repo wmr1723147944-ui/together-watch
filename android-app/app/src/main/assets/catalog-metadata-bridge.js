@@ -5,7 +5,7 @@
     if (window.__twMetadataQueue) return;
     const adapters=window.TogetherWatchCatalogAdapters;
     if(!adapters)return;
-    const supportedSources=Object.freeze(['pkavi','233dm','kanju','huarw']);
+    const supportedSources=Object.freeze(['pkavi','233dm','kanju','huarw','xingchen']);
     const pending=new Map(), cancelled=[];
     const token=globalThis.crypto.randomUUID?.() || Array.from(crypto.getRandomValues(new Uint8Array(16)),n=>n.toString(16).padStart(2,'0')).join('');
     function normalize(job,raw) {

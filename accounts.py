@@ -18,7 +18,7 @@ from werkzeug.security import check_password_hash, generate_password_hash
 from poster_policy import poster_url, poster_candidates
 from catalog_sources import selection as catalog_selection
 
-SOURCES = {'kanju', 'huarw', 'cupfox', 'blender', 'yhdmoe', '233dm', 'pkavi'}
+SOURCES = {'kanju', 'huarw', 'cupfox', 'blender', 'yhdmoe', '233dm', 'pkavi', 'xingchen'}
 HASH_SLOTS = threading.BoundedSemaphore(2)
 SCHEMA_LOCK = threading.Lock()
 SCHEMA = """
@@ -118,6 +118,8 @@ def history_key(row):
     if not isinstance(row, dict) or row.get('source') not in SOURCES or row.get('exact_episode') is False or row.get('episode') == 'page':
         raise ValueError('历史记录的来源或集数无效')
     item, episode = row.get('item'), row.get('episode')
+    if row['source'] == 'xingchen' and not catalog_selection('xingchen', item, episode):
+        raise ValueError('历史记录的条目或集数无效')
     legacy = all(isinstance(v, str) and re.fullmatch(r'[A-Za-z0-9_.-]{1,240}', v) and '..' not in v for v in (item, episode))
     if not legacy and not (row['source'] == 'kanju' and catalog_selection('kanju', item, episode)):
         raise ValueError('历史记录的条目或集数无效')

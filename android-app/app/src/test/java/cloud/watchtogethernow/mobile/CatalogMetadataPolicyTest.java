@@ -5,7 +5,7 @@ import static org.junit.Assert.*;
 
 public final class CatalogMetadataPolicyTest {
     @Test public void allAndroidSourcesBuildChineseSearchRequests() throws Exception {
-        for(String source:new String[]{"huarw","kanju","233dm","pkavi"}) {
+        for(String source:new String[]{"huarw","kanju","233dm","pkavi","xingchen"}) {
             JSONObject request=CatalogMetadataPolicy.request("search",new JSONObject().put("source",source).put("q","元气少女"));
             assertNotNull(source,request);
             assertEquals("元气少女",request.getString("q"));
@@ -35,6 +35,20 @@ public final class CatalogMetadataPolicyTest {
         assertNull(CatalogMetadataPolicy.request("search",new JSONObject().put("source","kanju").put("q","\t\u3000\u202e")));
         for(int i=0;i<151;i++)longQuery.append('a');
         assertNull(CatalogMetadataPolicy.request("search",new JSONObject().put("source","kanju").put("q",longQuery.toString())));
+    }
+    @Test public void xingchenSearchUsesOnePathSegmentAndAStableMovieId() throws Exception {
+        String root="https://www.xingchenys.com";
+        JSONObject req=new JSONObject().put("source","xingchen");
+        assertEquals(root+"/search/a%20b%3F%23%2F/",CatalogMetadataPolicy.request("search",req.put("q","a b?#/")).getString("url"));
+        assertNull(CatalogMetadataPolicy.request("search",req.put("q","..")));
+        req.remove("q");
+        for(String suffix:new String[]{"/",".html"}) {
+            JSONObject detail=CatalogMetadataPolicy.request("detail",req.put("page_url",root+"/movie/9129"+suffix));
+            assertEquals("9129",detail.getString("item"));
+            assertEquals(root+"/movie/9129/",detail.getString("url"));
+        }
+        for(String url:new String[]{root+".evil.test/movie/1/",root+"/movie/1/?q=1",root+"/watch/1-1-1/"})
+            assertNull(CatalogMetadataPolicy.request("detail",req.put("page_url",url)));
     }
     @Test public void fixedSearchAndDetailIdentities() throws Exception {
         assertEquals("https://huarw.com/search?wd=a%20b",CatalogMetadataPolicy.request("search",new JSONObject().put("source","huarw").put("q","a b")).getString("url"));

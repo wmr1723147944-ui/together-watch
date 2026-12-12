@@ -1065,7 +1065,7 @@ public final class MainActivity extends ComponentActivity {
     }
     private boolean guardEpisodeMedia(){
         return programSelection!=null && programSelection.exact()
-            && programSelection.source.matches("kanju|cupfox|yhdmoe|pkavi|233dm|huarw");
+            && programSelection.source.matches("kanju|cupfox|yhdmoe|pkavi|233dm|huarw|xingchen");
     }
     private String mediaScanScript(){
         if(!guardEpisodeMedia())return discoveryScript;

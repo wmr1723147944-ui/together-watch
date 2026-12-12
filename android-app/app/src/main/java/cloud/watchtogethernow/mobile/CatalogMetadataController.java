@@ -260,7 +260,7 @@ final class CatalogMetadataController {
         if(job.interactive) {
             // Only an explicit catalogue button can open this dialog. Search
             // background requests never trigger a verification popup.
-            String name=source.equals("pkavi")?"七味网":source.equals("kanju")?"看剧 AI":source.equals("huarw")?"华人影院":"233 动漫";
+            String name=source.equals("xingchen")?"星辰影视":source.equals("pkavi")?"七味网":source.equals("kanju")?"看剧 AI":source.equals("huarw")?"华人影院":"233 动漫";
             AlertDialog dialog=new AlertDialog.Builder(activity).setTitle("原站查询 · "+name)
                 .setView(page.view).setNegativeButton("取消",(d,w)->finish(job,status("cancelled"),true))
                 .setNeutralButton("显示键盘",null)
