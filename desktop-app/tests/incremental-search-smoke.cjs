@@ -22,6 +22,8 @@ exports.run=async({server,output,until})=>{
             }
             if(url.pathname==='/api/discover/search'){
                 const data=await request.json();
+                if(['斗破苍弯','斗破苍穹'].includes(data.q))return json({source_id:data.source,status:'ok',
+                    results:data.q==='斗破苍穹'?[{title:data.q,page_url:'https://www.cupfox.in/vod-detail/456.html'}]:[]});
                 return new Promise(resolve=>waiting.push(()=>resolve(json({source_id:data.source,status:'ok',results:[]}))));
             }
             return net.fetch(request,{bypassCustomProtocolHandlers:true});
@@ -35,6 +37,26 @@ exports.run=async({server,output,until})=>{
         await require('./choose-sources.cjs')(wc,['cupfox']);
         await until('real recommendations replace the guide',()=>js(`catalogFeedGuide.hidden && catalogHeroTitle.textContent==="片单测试" &&
             document.querySelector(".catalog-spotlight").offsetHeight>0 && catalogFeedGrid.offsetHeight>0`));
+        for (const width of [390,1280]) {
+            win.setContentSize(width,844);
+            await until('search viewport',()=>js(`innerWidth===${width}`));
+            await js(`discoveryQuery.focus();discoveryQuery.value='pdcs';
+                discoveryQuery.dispatchEvent(new Event('input',{bubbles:true}));`);
+            assert.ok(await js(`!catalogSuggestions.hidden && catalogSuggestions.textContent.includes('片单测试') &&
+                document.documentElement.scrollWidth<=innerWidth+1 && (()=>{
+                    const box=catalogSuggestions.getBoundingClientRect();
+                    return catalogSuggestions.contains(document.elementFromPoint(box.x+30,box.y+22));
+                })()`));
+            assert.equal(waiting.length,0);
+            await js(`discoveryQuery.value='斗破苍弯';discoveryForm.requestSubmit()`);
+            await until('correction painted',()=>js(`catalogSuggestions.hidden && !catalogCorrection.hidden &&
+                discoveryLiveResults.textContent.includes('斗破苍穹')`));
+            await js('catalogCorrection.click()');
+            await until('accepted correction',()=>js(`discoveryQuery.value==='斗破苍穹' && catalogCorrection.hidden &&
+                discoveryLiveResults.textContent.includes('斗破苍穹')`));
+            await js('catalogBack.click()');
+        }
+        win.setContentSize(390,844);
         await js(fs.readFileSync(path.resolve(__dirname,'../../android-app/app/src/main/assets/catalog-metadata-bridge.js'),'utf8'));
         await require('./choose-sources.cjs')(wc,['cupfox','yhdmoe','kanju','pkavi']);
         await js(`document.getElementById('discoveryQuery').value='渐进测试';document.getElementById('discoveryForm').requestSubmit();

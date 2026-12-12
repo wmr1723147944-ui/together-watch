@@ -4,6 +4,7 @@
     const adapters = typeof module === 'object' && module.exports ? require('./catalog-adapters.js') : globalThis.TogetherWatchCatalogAdapters;
     const feedApi = typeof module === 'object' && module.exports ? require('./catalog-feed.js') : globalThis.TogetherWatchFeed;
     const libraryApi = typeof module === 'object' && module.exports ? require('./source-library.js') : globalThis.TogetherWatchSourceLibrary;
+    const titleApi = typeof module === 'object' && module.exports ? require('./title-search.js') : globalThis.TogetherWatchTitleSearch;
 
     // Reconstruct only reviewed detail URLs from public programme identities.
     // Never use a media URL, title search, or a guessed neighbouring episode.
@@ -60,6 +61,8 @@
         const results = $('discoveryLiveResults'), status = $('discoveryLiveStatus'), details = shared.createDetails(doc, fetcher, {onLoaded: detailLoaded});
         const sources = [...root.querySelectorAll('[data-live-source]')];
         const picker=doc.body?.classList?.contains('episode-picker')===true;
+        const titles = picker ? null : titleApi?.createIndex();
+        let steps = [], directHit = false;
         let pickerClosed=false;
         let generation = 0, records = [], activeQuery = '', completed = 0, pending = 0, groupCount = 0, sourceCount = 0;
         const controllers = new Set(), cards = new Map(), retries = new Set();
@@ -75,6 +78,7 @@
         $('discoveryDetailClose')?.addEventListener('click',cancelSourceSearch);
         const managed=root.dataset.sourceLibrary==='1';
         const feed = picker ? null : feedApi?.createFeed(doc, fetcher, { groupResults, addPoster: shared.addPoster, registerPosters:shared.registerPosters, openGroup,
+            onTitle: titles?.add,
             enabled:id=>!managed || sources.some(s=>s.checked && s.dataset.liveSource===id) });
         const library=managed && libraryApi?.mount(doc,sources,()=>{
             if(picker) {
@@ -89,6 +93,7 @@
                 }
                 return;
             }
+            titles?.reset();
             feed?.setVisible(false);feed?.reset();
             // Only repeat an explicitly submitted search, never send a draft.
             if(activeQuery && shared.normalizeQuery(query.value)===activeQuery)run();
@@ -115,6 +120,7 @@
             return node;
         }
         function stop() {
+            hideSuggestions();
             cancelSourceSearch();
             generation++;
             pending=0;sourceContext=null;
@@ -134,6 +140,7 @@
             if ($('sourceLibrary')?.open) { library?.dismiss(); return true; }
             if ($('watchHistoryDialog')?.open) { $('watchHistoryDialog').close(); return true; }
             if ($('discoveryDetail')?.open) { if(picker)pickerClosed=true;details.close(); return true; }
+            if ($('catalogSuggestions')?.hidden === false) { hideSuggestions(); return true; }
             if (activeQuery) { home(); return true; }
             return false;
         }
@@ -282,8 +289,22 @@
         }
         function render() {
             const groups = groupResults(records,24); groupCount = groups.length;
+            const needle = filmKey(activeQuery);
+            const rank = group => filmKey(group.title) === needle ? 0
+                : group.choices.some(c => !c.row.supplement) ? 1 : 2;
+            groups.sort((a,b) => rank(a) - rank(b));
+            const hint = $('catalogCorrection');
+            if (hint) {
+                const suggested = !directHit && groups[0]?.title;
+                hint.hidden = !suggested || filmKey(suggested) === needle;
+                if (!hint.hidden) {
+                    hint.textContent = '你是不是想搜：' + suggested;
+                    hint.onclick = () => chooseTitle(suggested);
+                }
+            }
             const nextCards=new Map(), used=new Set();
             for (const group of groups) {
+                titles?.add(group.title);
                 shared.registerPosters(doc,group);
                 const identities=new Set(group.choices.map(c=>c.source+':'+c.row.page_url));
                 let entry=[...cards.values()].find(e=>!used.has(e)
@@ -312,6 +333,13 @@
                 entry.facts.textContent = (group.year || '年份待核对') + ' · ' + group.choices.length + ' 个来源条目';
             }
             for(const entry of cards.values())if(!used.has(entry))entry.card.remove();
+            // A late exact match can move ahead of suggestions without losing
+            // the existing card, its click handlers, or the open source panel.
+            let pos = 0;
+            for (const {card} of nextCards.values()) {
+                if (results.children[pos] !== card) results.insertBefore(card, results.children[pos]);
+                pos++;
+            }
             cards.clear();for(const [key,entry] of nextCards)cards.set(key,entry);
             const context=sourceContext;
             if(context && $('discoveryDetail')?.open && !context.playing && !context.fromFeed) {
@@ -341,22 +369,25 @@
             for (const button of retries) button.disabled = pending > 0;
             if(!pending)maybeFindSources();
         }
-        async function searchSource(source, current, interactive = false, notice = null, attempt = 0) {
+        async function searchSource(source, current, {interactive=false, notice=null, attempt=0, lane, step=-1} = {}) {
             const id = source.dataset.liveSource, name = source.dataset.sourceName || id;
+            const extra = steps[step];
             const controller = new AbortController(); controllers.add(controller);
             // A queued search may yield to a slow detail reader, then resume.
             const timer = setTimeout(() => controller.abort(), shared.metadataTimeout(id,interactive)+(shared.nativeMetadata(id)&&!interactive?60000:0));
-            let repeat=false;
+            let repeat=false, queued=false;
             function receive(data) {
-                if(current!==generation || controller.signal.aborted || data?.source_id!==id || data.status!=='ok' || !Array.isArray(data.results))return;
+                if(current!==generation || !controllers.has(controller) || controller.signal.aborted || data?.source_id!==id || data.status!=='ok' || !Array.isArray(data.results))return;
                 let record=records.find(item=>item.source===id);
                 if(!record){record={source:id,name,rows:[]};records.push(record);}
                 // Preserve arrival order and prior rows when a dynamic page sends
                 // an incomplete later snapshot. Replace metadata, not DOM cards.
                 for(const row of data.results.slice(0,12)) {
                     const page=shared.safeResultUrl(id,row?.page_url);if(!page || typeof row.title!=='string')continue;
+                    if (!filmKey(row.title) || (extra && !extra.accept(row.title))) continue;
+                    if (!extra) directHit = true;
                     const index=record.rows.findIndex(old=>old.page_url===page);
-                    if(index<0){if(record.rows.length<12)record.rows.push(row);}
+                    if(index<0){if(record.rows.length<12)record.rows.push({...row, page_url:page, supplement:!!extra});}
                     else {const old=record.rows[index];record.rows[index]={...old,...row,year:row.year||old.year,poster_url:row.poster_url||old.poster_url};}
                 }
                 render();
@@ -372,7 +403,7 @@
                         retries.delete(button);
                         pending++; completed--; progress();
                         row.replaceChildren(el('span', name + (retryMode==='verify'?'：请在原站手动完成验证；若验证码不显示或无法通过，可关闭窗口并换来源。':retryMode==='inspect'?'：正在打开原站查询，完成后结果会回到这里…':'：正在重试…')));
-                        await searchSource(source, current, retryMode!=='retry', row);
+                        await searchSource(source, current, {interactive:retryMode!=='retry', notice:row, step});
                     }); row.append(button);
                 }
                 if(inspect) {
@@ -381,11 +412,11 @@
                         if(current!==generation || pending)return;
                         retries.delete(button);pending++;completed--;progress();
                         row.replaceChildren(el('span',name+'：正在打开原站…'));
-                        await searchSource(source,current,true,row);
+                        await searchSource(source,current,{interactive:true,notice:row,step});
                     });row.append(button);
                 }
                 if (allowOriginal && !shared.nativeMetadata(id)) {
-                    const url = shared.originalSearch(id, activeQuery);
+                    const url = shared.originalSearch(id, extra?.q || activeQuery);
                     if (url) {
                         const link = el('a', '在原站继续搜索');
                         link.href = url; link.target = '_self'; link.rel = 'noreferrer';
@@ -396,7 +427,8 @@
                 $('catalogSearchNotes').hidden = false;
             }
             try {
-                const response = await shared.metadataRequest('search', { source: id, q: activeQuery }, fetcher, controller.signal, interactive,receive);
+                if (extra && directHit && !notice) return;
+                const response = await shared.metadataRequest('search', { source: id, q: extra?.q || activeQuery }, fetcher, controller.signal, interactive,receive);
                 if (current !== generation) return;
                 if (!response.ok) throw new Error(response.status === 429 ? 'rate' : 'unavailable');
                 const data = await response.json();
@@ -408,9 +440,17 @@
                 if (data.status === 'client_required') { note(id==='xingchen'?'请使用安卓 0.3.52 或 Windows 0.6.35 及以上版本查询。':'当前环境尚不支持此项查询，其他结果不受影响。', false, true); return; }
                 if (data.status !== 'ok' || !Array.isArray(data.results)) throw new Error(data.status==='busy'?'busy':'unavailable');
                 receive(data);
+                // Reuse this provider's pending slot. Original searches always
+                // precede probes in each lane. Never probe a challenge or error.
+                if (lane && !directHit && !controller.signal.aborted && steps[step+1]
+                    && !records.find(record=>record.source===id)?.rows.length) {
+                    queued = true;
+                    lane.push({source, step:step+1, notice});
+                    return;
+                }
                 if (notice) notice.replaceChildren(el('span', name + '：已完成，结果已合入上方影片。'));
             } catch (error) {
-                repeat=current===generation && !interactive && error.message!=='rate' && error.message!=='invalid' && attempt<retryDelays.length;
+                repeat=current===generation && !extra && !interactive && error.message!=='rate' && error.message!=='invalid' && attempt<retryDelays.length;
                 if(repeat) {
                     if(!notice){notice=el('div',null,'catalog-query-note');$('catalogSearchNotesBody').append(notice);}
                     notice.replaceChildren(el('span',name+`：暂未读取成功，正在自动补查（${attempt+1} / ${retryDelays.length}），已有结果可直接选片。`));
@@ -419,19 +459,22 @@
                     'retry', true, error.message!=='rate' && shared.nativeMetadata(id));
             } finally {
                 clearTimeout(timer); controllers.delete(controller);
-                if (current === generation && !repeat) { pending--; completed++; progress(); }
+                if (current === generation && !repeat && !queued) { pending--; completed++; progress(); }
             }
             if(repeat) {
                 const waiting=new AbortController();controllers.add(waiting);
                 await new Promise(resolve=>{const timer=setTimeout(resolve,retryDelays[attempt]);waiting.signal.addEventListener('abort',()=>{clearTimeout(timer);resolve();},{once:true});});
                 controllers.delete(waiting);
-                if(current===generation)return searchSource(source,current,false,notice,attempt+1);
+                if(current===generation)return searchSource(source,current,{notice,attempt:attempt+1,lane,step});
             }
         }
         async function run() {
             const value = shared.normalizeQuery(query.value);
             if (!value) { home(); return; }
             stop(); activeQuery = value; query.value = value; const current = generation;
+            steps = titles?.plan(value) || [];
+            directHit = false;
+            if ($('catalogCorrection')) $('catalogCorrection').hidden = true;
             feed?.setVisible(false);
             const queue = sources.filter(source => source.checked !== false);
             records = []; cards.clear(); results.replaceChildren(); groupCount = 0; completed = 0; pending = sourceCount = queue.length;
@@ -440,14 +483,83 @@
             $('catalogResultTitle').textContent = '“' + value + '”的搜索结果'; progress();
             // Server requests must not hold the two on-device WebView slots (or
             // vice versa). Bound each lane to two; never launch every site tab.
-            const local=queue.filter(source=>shared.nativeMetadata(source.dataset.liveSource));
-            const remote=queue.filter(source=>!local.includes(source));
-            async function worker(lane) { while (current === generation && lane.length) await searchSource(lane.shift(), current); }
+            const local=[], remote=[];
+            for (const source of queue) {
+                const lane = shared.nativeMetadata(source.dataset.liveSource) ? local : remote;
+                lane.push({source});
+            }
+            async function worker(lane) {
+                while (current === generation && lane.length) {
+                    const job = lane.shift();
+                    await searchSource(job.source, current, {lane, step:job.step, notice:job.notice});
+                }
+            }
             await Promise.all([worker(local),worker(local),worker(remote),worker(remote)]);
         }
         $('discoveryForm').addEventListener('submit', event => { event.preventDefault(); run(); });
         $('discoveryClear').addEventListener('click', home); $('catalogBack').addEventListener('click', home);
-        query.addEventListener('input', () => { $('discoveryClear').hidden = !query.value; });
+        const suggestions = $('catalogSuggestions');
+        let selected = -1;
+        function hideSuggestions() {
+            if (!suggestions) return;
+            selected = -1;
+            suggestions.hidden = true;
+            query.setAttribute('aria-expanded','false');
+            query.removeAttribute('aria-activedescendant');
+        }
+        function chooseTitle(title) {
+            query.value = title;
+            $('discoveryForm').requestSubmit();
+            doc.defaultView?.scrollTo?.({top:0,behavior:'instant'});
+        }
+        function showSuggestions() {
+            if (!titles || !suggestions) return;
+            hideSuggestions();
+            const names = titles.suggest(shared.normalizeQuery(query.value));
+            if (!names.length) return;
+            suggestions.replaceChildren();
+            for (const name of names) {
+                const item = el('div', name);
+                item.id = 'catalogOption' + suggestions.children.length;
+                item.setAttribute('role','option');
+                item.setAttribute('aria-selected','false');
+                item.addEventListener('mousedown', e => e.preventDefault());
+                item.addEventListener('click', () => chooseTitle(name));
+                suggestions.append(item);
+            }
+            query.setAttribute('aria-expanded','true');
+            suggestions.hidden = false;
+        }
+        query.addEventListener('input', e => {
+            $('discoveryClear').hidden = !query.value;
+            if (e?.isComposing) hideSuggestions(); else showSuggestions();
+        });
+        if (titles && suggestions) {
+            query.addEventListener('compositionend', showSuggestions);
+            query.addEventListener('keydown', e => {
+                if (e.isComposing || e.keyCode === 229) return;
+                if (suggestions.hidden && e.key === 'ArrowDown') showSuggestions();
+                if (suggestions.hidden) return;
+                const items = suggestions.children;
+                if (e.key === 'Escape') {
+                    e.preventDefault(); hideSuggestions();
+                } else if (e.key === 'Enter' && selected >= 0) {
+                    e.preventDefault(); chooseTitle(items[selected].textContent);
+                } else if (e.key === 'ArrowDown' || e.key === 'ArrowUp') {
+                    e.preventDefault();
+                    if (selected >= 0) items[selected].setAttribute('aria-selected','false');
+                    const down = e.key === 'ArrowDown';
+                    selected = selected < 0 ? (down ? 0 : items.length - 1)
+                        : (selected + (down ? 1 : -1) + items.length) % items.length;
+                    items[selected].setAttribute('aria-selected','true');
+                    items[selected].scrollIntoView({block:'nearest'});
+                    query.setAttribute('aria-activedescendant', items[selected].id);
+                }
+            });
+            const outside = e => { if (e.target !== query && !suggestions.contains(e.target)) hideSuggestions(); };
+            doc.addEventListener('pointerdown', outside);
+            doc.addEventListener('focusin', outside);
+        }
         for (const button of root.querySelectorAll('[data-discovery-query]')) button.addEventListener('click', () => {
             query.value = button.dataset.discoveryQuery; run(); root.scrollIntoView?.({ block: 'start', behavior: 'smooth' });
         });

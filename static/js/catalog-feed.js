@@ -5,7 +5,7 @@
 })(typeof globalThis !== 'undefined' ? globalThis : this, function () {
     'use strict';
     const MAX_VISIBLE = 480, KEEP_VISIBLE = 240;
-    function createFeed(doc, fetcher, { groupResults, addPoster, registerPosters=()=>{}, openGroup, enabled=()=>true }) {
+    function createFeed(doc, fetcher, { groupResults, addPoster, registerPosters=()=>{}, openGroup, enabled=()=>true, onTitle }) {
         const $ = id => doc.getElementById(id), grid = $('catalogFeedGrid');
         if (!grid) return null;
         const win = doc.defaultView || globalThis;
@@ -181,6 +181,7 @@
                 return true;
             });
             for (const group of groupResults([{ source: source.id, name: source.name, rows: fresh }], 60)) {
+                onTitle?.(group.title);
                 registerPosters(doc,group);
                 const old = entries.get(group.key);
                 if (old) {

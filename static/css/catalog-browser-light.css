@@ -21,6 +21,26 @@
 .catalog-cinema .catalog-search:focus-within { background: #fff; border-color: #00a1d6; box-shadow: 0 0 0 3px #00a1d610; }
 .catalog-search input { width: 0; flex: 1; min-width: 0; height: 34px; border: 0; background: transparent; outline: 0; box-shadow: none; padding: 0; font: inherit; font-size: 14px; color: #31363d; }
 .catalog-search input::placeholder { color: #6b7584; }
+.site-nav-catalog #discoveryForm { position:relative; overflow:visible }
+#catalogSuggestions {
+    position:absolute; z-index:2; top:calc(100% + 8px); inset-inline:0;
+    border:1px solid #ffffff14; border-radius:16px; padding:6px; background:#232427;
+    box-shadow:0 12px 32px #0003; max-height:min(240px,40vh); overflow:auto;
+    color:#f6f6f7; text-align:left; font-size:15px; overscroll-behavior:contain;
+}
+#catalogSuggestions [role=option] {
+    padding:0 14px; line-height:44px; cursor:pointer; border-radius:11px;
+    white-space:nowrap; text-overflow:ellipsis; overflow:hidden;
+}
+#catalogSuggestions :is([aria-selected=true],[role=option]:hover) { background:#ffa7861a; color:#ffb699 }
+.catalog-browser #catalogCorrection {
+    max-width:100%; margin:0 0 16px; padding:8px 14px; border-radius:18px;
+    background:#ffa7861a; color:var(--d-accent); border:0; cursor:pointer; overflow-wrap:anywhere;
+}
+@media (max-width:680px) {
+    #catalogSuggestions { background:#fff; color:#242629; border-color:#e6e7eb }
+    #catalogSuggestions :is([aria-selected=true],[role=option]:hover) { color:#9a4028 }
+}
 .catalog-search button { display: inline-flex; justify-content: center; align-items: center; border: 0; background: transparent; color: #757b84; padding: 4px 9px; border-radius: 6px; min-height: 32px; }
 .catalog-search .catalog-search-submit { gap: 7px; color: #30343b; font-size: 13px; }
 .catalog-search-submit svg { fill: none; stroke: currentColor; stroke-width: 1.8; stroke-linecap: round; }

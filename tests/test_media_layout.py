@@ -36,7 +36,7 @@ class MediaLayoutTests(unittest.TestCase):
 
     def test_health_and_catalog_assets_report_the_same_deployment_version(self):
         version = self.client.get('/health').json['catalog_ui_version']
-        self.assertEqual(version, '20261212-xingchen')
+        self.assertEqual(version, '20261212-title-search')
         for path in ('/', '/discover', '/discover?picker=1'):
             html = self.client.get(path).text
             self.assertIn(f'data-catalog-version="{version}"', html)
@@ -49,7 +49,7 @@ class MediaLayoutTests(unittest.TestCase):
             self.assertIn(f'catalog-mobile.js?v={version}', html)
             self.assertLess(html.index('id="catalogSpotlightGrid"'),html.index('id="continueWatching"'))
             self.assertLess(html.index('id="continueWatching"'),html.index('id="catalogFeedGrid"'))
-            for asset in ('source-library.js', 'source-discovery.js', 'catalog-browser.js'):
+            for asset in ('source-library.js', 'source-discovery.js', 'title-search.js', 'catalog-browser.js'):
                 self.assertIn(f'{asset}?v={version}', html)
                 with self.client.get(f'/static/js/{asset}?v={version}') as response:
                     self.assertEqual(response.status_code, 200)

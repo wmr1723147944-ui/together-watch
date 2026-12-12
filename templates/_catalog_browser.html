@@ -76,6 +76,7 @@
     <section id="discoveryLive" class="catalog-results" hidden aria-busy="false" aria-labelledby="catalogResultTitle">
         <header class="catalog-section-title"><div><button id="catalogBack" type="button" class="catalog-back">← 返回推荐</button><h2 id="catalogResultTitle">搜索结果</h2></div><span id="catalogResultCount"></span></header>
         <p id="discoveryLiveStatus" role="status" aria-live="polite"></p>
+        <button id="catalogCorrection" type="button" hidden></button>
         <div id="catalogSkeleton" class="catalog-grid" hidden aria-hidden="true">{% for i in range(8) %}<div class="catalog-skeleton"></div>{% endfor %}</div>
         <div id="discoveryLiveResults" class="catalog-grid" data-link-target="_self"></div>
         <div id="catalogEmpty" class="catalog-empty" hidden>

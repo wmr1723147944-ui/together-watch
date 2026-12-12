@@ -181,6 +181,7 @@ function fixture(sources=['ddys','huarw','cupfox']) {
         addEventListener(k,f){this.handlers[k]=f;},append(...nodes){for(const n of nodes){n.parent=this;this.children.push(n);}},
         replaceChildren(...nodes){for(const n of this.children)n.parent=null;this.children=[];this.append(...nodes);},
         remove(){if(this.parent)this.parent.children=this.parent.children.filter(n=>n!==this);this.parent=null;},
+        insertBefore(item,before){item.remove();item.parent=this;this.children.splice(this.children.indexOf(before),0,item);},
         setAttribute(k,v){this.attributes[k]=v;},focus(){},querySelectorAll(){return [];}};}
     const elements=new Map();
     for(const id of ['sourceDiscovery','discoveryQuery','discoveryWelcome','discoveryLive','discoveryLiveResults','discoveryLiveStatus',
@@ -191,6 +192,78 @@ function fixture(sources=['ddys','huarw','cupfox']) {
     root.querySelectorAll=selector=>selector==='[data-live-source]'?choices:[];
     return {elements,doc:{getElementById:id=>elements.get(id),createElement:tag=>node(tag)}};
 }
+test('a miss triggers bounded probes with strict post-filtering and a clickable correction',async()=>{
+    const f=fixture(['cupfox']), calls=[];
+    const hint=f.doc.createElement('button');
+    f.elements.set('catalogCorrection',hint);
+    const browser=createBrowser(f.doc,async(url,{body})=>{
+        const {q}=JSON.parse(body);calls.push(q);
+        const names=q==='远山' ? ['远山的呼唤'] : q==='旧梦' ? ['江南旧梦','远城旧梦'] : [];
+        return {ok:true,json:async()=>({source_id:'cupfox',status:'ok',results:names.map((title,i)=>
+            row(title,2021,'https://www.cupfox.in/vod-detail/'+(101+i)+'.html'))})};
+    });
+    f.elements.get('discoveryQuery').value='远山旧梦';
+    await browser.run();
+    assert.deepEqual(calls,['远山旧梦','远山','旧梦']);
+    const grid=f.elements.get('discoveryLiveResults');
+    assert.equal(grid.children.length,1);
+    assert.equal(grid.children[0].children[1].textContent,'远城旧梦');
+    assert.equal(hint.hidden,false);
+    assert.equal(hint.textContent,'你是不是想搜：远城旧梦');
+    assert.equal(f.elements.get('discoveryLive').attributes['aria-busy'],'false');
+});
+test('typo probes stop on access challenges, cancellation, errors and rate limits',async()=>{
+    for (const status of ['verification_required','access_blocked','cancelled','client_required','unavailable',429]) {
+        const f=fixture(['cupfox']), calls=[];
+        const browser=createBrowser(f.doc,async(url,{body})=>{
+            calls.push(JSON.parse(body).q);
+            return {ok:status!==429,status,json:async()=>({source_id:'cupfox',status,results:[]})};
+        },{retryDelays:[]});
+        f.elements.get('discoveryQuery').value='斗破仓穹';
+        await browser.run();
+        assert.deepEqual(calls,['斗破仓穹']);
+        assert.equal(f.elements.get('discoveryLive').attributes['aria-busy'],'false');
+    }
+});
+test('changing the query aborts a pending probe and prevents the next one',async()=>{
+    const f=fixture(['cupfox']), calls=[];
+    let finish;
+    const browser=createBrowser(f.doc,async(url,{body,signal})=>{
+        const {q}=JSON.parse(body);calls.push(q);
+        if(q==='远山')await new Promise(resolve=>{finish=()=>{assert.ok(signal.aborted);resolve();};});
+        return {ok:true,json:async()=>({source_id:'cupfox',status:'ok',
+            results:q==='远山'?[row('远山旧事',2023,'https://www.cupfox.in/vod-detail/1.html')]:[]})};
+    });
+    f.elements.get('discoveryQuery').value='远山旧梦';
+    const first=browser.run();
+    await new Promise(resolve=>setImmediate(resolve));
+    f.elements.get('discoveryQuery').value='开端';
+    await browser.run();
+    finish();await first;
+    assert.deepEqual(calls,['远山旧梦','远山','开端']);
+    assert.equal(f.elements.get('discoveryLiveResults').children.length,0);
+});
+test('a late exact result ranks ahead of a correction, which still merges across sources',async()=>{
+    const f=fixture(['cupfox','huarw','ddys']), calls=[];
+    let finish;
+    const late=new Promise(resolve=>{finish=resolve;});
+    const browser=createBrowser(f.doc,async(url,{body})=>{
+        const {source,q}=JSON.parse(body);calls.push([source,q]);
+        if(source==='ddys')await late;
+        const results=source==='ddys'?[row(q)]:q==='斗破苍穹'?[row(q,2022,source==='cupfox'
+            ?'https://www.cupfox.in/vod-detail/123.html':'https://huarw.com/movie/1')]:[];
+        return {ok:true,json:async()=>({source_id:source,status:'ok',results})};
+    });
+    f.elements.get('discoveryQuery').value='斗破仓穹';
+    const done=browser.run();
+    await new Promise(resolve=>setImmediate(resolve));
+    const grid=f.elements.get('discoveryLiveResults'), first=grid.children[0];
+    assert.match(first.children[2].textContent,/2 个来源/);
+    finish();await done;
+    assert.equal(grid.children[1],first);
+    assert.equal(grid.children[0].children[1].textContent,'斗破仓穹');
+    assert.equal(calls.length,5);
+});
 test('only imported providers receive searches; clearing preferences cancels outstanding requests',async()=>{
     const f=fixture(['cupfox','yhdmoe']),calls=[];
     f.elements.get('sourceDiscovery').dataset.sourceLibrary='1';
