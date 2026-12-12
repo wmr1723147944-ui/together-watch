@@ -9,6 +9,8 @@ import android.os.SystemClock;
 import android.util.Log;
 import android.view.View;
 import android.view.ViewGroup;
+import android.view.Window;
+import android.view.WindowManager;
 import android.widget.FrameLayout;
 import android.webkit.CookieManager;
 import android.webkit.PermissionRequest;
@@ -19,6 +21,8 @@ import android.webkit.WebResourceError;
 import android.webkit.WebResourceRequest;
 import android.webkit.WebView;
 import android.webkit.WebViewClient;
+import androidx.core.view.WindowCompat;
+import androidx.core.view.WindowInsetsCompat;
 import org.json.JSONArray;
 import org.json.JSONObject;
 import org.json.JSONTokener;
@@ -74,6 +78,7 @@ final class CatalogMetadataController {
         detach(page.view);
         page.view.setFocusable(interactive);page.view.setFocusableInTouchMode(interactive);
         page.view.setImportantForAccessibility(interactive?View.IMPORTANT_FOR_ACCESSIBILITY_AUTO:View.IMPORTANT_FOR_ACCESSIBILITY_NO_HIDE_DESCENDANTS);
+        page.view.getSettings().setBuiltInZoomControls(interactive);
         page.view.getSettings().setOffscreenPreRaster(!interactive);
         // An unattached WebView has no visible window/compositor. Dynamic sites
         // that wait for a rendering frame can then work only in the manual dialog.
@@ -258,9 +263,24 @@ final class CatalogMetadataController {
             String name=source.equals("pkavi")?"七味网":source.equals("kanju")?"看剧 AI":source.equals("huarw")?"华人影院":"233 动漫";
             AlertDialog dialog=new AlertDialog.Builder(activity).setTitle("原站查询 · "+name)
                 .setView(page.view).setNegativeButton("取消",(d,w)->finish(job,status("cancelled"),true))
+                .setNeutralButton("显示键盘",null)
                 .setPositiveButton("已完成，继续",null).create();job.dialog=dialog;
             dialog.setOnCancelListener(d->finish(job,status("cancelled"),true));
-            dialog.show();dialog.getWindow().setLayout(ViewGroup.LayoutParams.MATCH_PARENT,ViewGroup.LayoutParams.MATCH_PARENT);
+            // AlertDialog checks for native text editors in onCreate. A web
+            // form can appear much later, after this window has blocked IME.
+            dialog.create();
+            Window window=dialog.getWindow();
+            window.clearFlags(WindowManager.LayoutParams.FLAG_ALT_FOCUSABLE_IM);
+            window.setSoftInputMode(WindowManager.LayoutParams.SOFT_INPUT_ADJUST_RESIZE);
+            window.setLayout(ViewGroup.LayoutParams.MATCH_PARENT,ViewGroup.LayoutParams.MATCH_PARENT);
+            dialog.show();
+            page.view.requestFocus();
+            // Keep the site's selected field and input type. Never read or
+            // inject the answer, reload the form or dismiss on a keyboard tap.
+            dialog.getButton(AlertDialog.BUTTON_NEUTRAL).setOnClickListener(v->{
+                if(current(job) && page.view.requestFocus())
+                    WindowCompat.getInsetsController(window,page.view).show(WindowInsetsCompat.Type.ime());
+            });
             dialog.getButton(AlertDialog.BUTTON_POSITIVE).setOnClickListener(v->{
                 if(!job.done)job.page.view.loadUrl(job.req.optString("url"));
             });

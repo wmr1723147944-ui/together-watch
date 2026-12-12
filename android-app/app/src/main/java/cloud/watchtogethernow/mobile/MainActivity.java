@@ -1287,6 +1287,9 @@ public final class MainActivity extends ComponentActivity {
         playbackGate.setVisibility(waiting?View.VISIBLE:View.GONE);
         videoWebView.setImportantForAccessibility(waiting?View.IMPORTANT_FOR_ACCESSIBILITY_NO_HIDE_DESCENDANTS:View.IMPORTANT_FOR_ACCESSIBILITY_AUTO);
         videoWebView.setFocusable(!waiting);
+        // setFocusable(false) also clears touch-mode focus. Restore it when
+        // the user switches to the original page to complete a form.
+        videoWebView.setFocusableInTouchMode(!waiting);
         if(!waiting)return;
         playbackGate.findViewById(R.id.gateChange).setVisibility(programRevision==0 || !ownerKey.isEmpty()?View.VISIBLE:View.GONE);
         playbackGate.findViewById(R.id.gateChoices).setVisibility(!protectedPage && !mediaCandidates.isEmpty()?View.VISIBLE:View.GONE);

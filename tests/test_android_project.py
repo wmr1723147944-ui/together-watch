@@ -158,6 +158,26 @@ class AndroidProjectTests(unittest.TestCase):
             self.assertIn(marker, controller)
         self.assertIn('this,catalogWebView,videoContainer,catalogScript', activity)
 
+    def test_verification_dialog_allows_keyboard_without_reloading_the_form(self):
+        java = ANDROID / 'app/src/main/java/cloud/watchtogethernow/mobile'
+        controller = (java / 'CatalogMetadataController.java').read_text(encoding='utf-8')
+        activity = (java / 'MainActivity.java').read_text(encoding='utf-8')
+        self.assertIn('setFocusableInTouchMode(interactive)', controller)
+        self.assertIn('setFocusableInTouchMode(!waiting)', activity)
+        start = controller.split('private void startPage(Job job)', 1)[1].split('private boolean current(', 1)[0]
+        interactive = start.split('if(job.interactive) {', 1)[1].split('\n        }', 1)[0]
+        # AlertDialog itself may set the blocking flag while creating the content.
+        unblock = interactive.index('clearFlags(WindowManager.LayoutParams.FLAG_ALT_FOCUSABLE_IM)')
+        self.assertLess(interactive.index('dialog.create()'), unblock)
+        self.assertLess(unblock, interactive.index('dialog.show()'))
+        self.assertIn('SOFT_INPUT_ADJUST_RESIZE', interactive)
+        self.assertIn('page.view.requestFocus()', interactive.split('getButton(', 1)[0])
+        button = interactive.split('getButton(AlertDialog.BUTTON_NEUTRAL).setOnClickListener', 1)[1].split('});', 1)[0]
+        self.assertIn('current(job)', button)
+        self.assertIn('show(WindowInsetsCompat.Type.ime())', button)
+        for action in ('loadUrl(', 'reload(', 'evaluateJavascript(', 'finish(', 'dismiss('):
+            self.assertNotIn(action, button)
+
     def test_launcher_icons_adapt_to_round_masks_and_android_themed_icons(self):
         res = ANDROID / 'app/src/main/res'
         ns = '{http://schemas.android.com/apk/res/android}'
