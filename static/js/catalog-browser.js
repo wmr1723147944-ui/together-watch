@@ -332,7 +332,11 @@
                 : sourceCount ? '本次没有获得匹配影片，可换个关键词再试。' : managed && sources.length ? '还没有导入片源，点「管理片源」选择后再搜索。' : '自动搜索暂未开放，请稍后再试。';
             live.setAttribute('aria-busy', String(pending > 0));
             $('catalogSkeleton').hidden = !pending || groupCount > 0;
-            $('catalogEmpty').hidden = pending > 0 || groupCount > 0;
+            $('catalogEmpty').hidden = pending > 0 || groupCount > 0 || picker || !sources.length;
+            if ($('catalogSearchManage')) {
+                $('catalogEmpty').dataset.needsSource = String(!sourceCount);
+                $('catalogSearchManage').hidden = !library;
+            }
             for (const button of retries) button.disabled = pending > 0;
             if(!pending)maybeFindSources();
         }

@@ -9,6 +9,17 @@
         const $ = id => doc.getElementById(id), grid = $('catalogFeedGrid');
         if (!grid) return null;
         const win = doc.defaultView || globalThis;
+        const guide = $('catalogFeedGuide');
+        const sources = guide ? [...doc.querySelectorAll('[data-live-source]')] : [];
+        const messages = {
+            offline: ['和朋友一起看', '暂时没有可选片源，可以先加入朋友的房间。'],
+            start: ['今天，想看点什么？', '选个带片单的片源，就能在这里浏览推荐。'],
+            search: ['今天，想看点什么？', '已选片源没有这类片单，直接搜片名试试。'],
+            loading: ['正在加载片单…', '找到影片后就会显示在这里。'],
+            failed: ['片单没能加载', '可以重新加载，也可以直接搜片名。'],
+            more: ['这一页暂无影片', '再往后翻一页，或直接搜片名。'],
+            empty: ['这个分类暂无影片', '换个分类看看，或试试其他片源。']
+        };
         const configs = [...doc.querySelectorAll('[data-feed-source]')].map(el => ({
             id: el.dataset.feedSource, name: el.dataset.sourceName, categories: el.dataset.categories.split(',')
         }));
@@ -22,14 +33,31 @@
         function cancel() {
             generation++; for (const c of controllers) c.abort(); controllers.clear(); busy = false;
         }
+        function renderGuide(available, failed) {
+            if (!guide) return;
+            guide.hidden = entries.size > 0;
+            if (guide.hidden) return;
+            const state = !sources.length ? 'offline'
+                : !sources.some(s=>enabled(s.dataset.liveSource)) ? 'start'
+                : !states.length ? 'search' : busy ? 'loading'
+                : available ? 'more' : failed ? 'failed' : 'empty';
+            if (guide.dataset.state === state) return;
+            guide.dataset.state = state;
+            const [title, hint] = messages[state];
+            $('catalogGuideTitle').textContent = title;
+            $('catalogGuideHint').textContent = hint;
+            $('catalogGuideRetry').hidden = !['failed','more'].includes(state);
+            $('catalogGuideRetry').querySelector('span').textContent = state === 'more' ? '再看一页' : '重新加载';
+            $('catalogGuideSearch').hidden = !['search','failed','more','empty'].includes(state);
+            $('catalogGuideManage').hidden = !['start','search','empty'].includes(state);
+        }
         function renderStatus() {
             renderSpotlight();
             const available = states.some(s => !s.done && !s.error), failed = states.filter(s => s.error);
             grid.setAttribute('aria-busy', String(busy));
-            $('catalogFeedSkeleton').hidden = !busy || entries.size > 0;
-            $('catalogFeedEmpty').hidden = busy || entries.size > 0 || !states.length;
-            const guide=$('catalogFeedGuide');
-            if(guide)guide.hidden=states.length>0;
+            $('catalogFeedSkeleton').hidden = !!guide || !busy || entries.size > 0;
+            $('catalogFeedEmpty').hidden = !!guide || busy || entries.size > 0 || !states.length;
+            renderGuide(available, failed.length);
             const button = $('catalogFeedMore'); button.disabled = busy;
             button.hidden = !busy && !available && !failed.length;
             button.textContent = busy ? '正在加载…' : entries.size >= MAX_VISIBLE ? '继续浏览（保留最近的影片）'
@@ -256,6 +284,11 @@
             else { renderStatus(); maybeLoad(); }
         }
         $('catalogFeedMore').addEventListener('click', () => load(true));
+        $('catalogGuideRetry')?.addEventListener('click', () => load(true));
+        $('catalogGuideSearch')?.addEventListener('click', () => {
+            win.scrollTo({top:0, behavior:'instant'});
+            $('discoveryQuery').focus({preventScroll:true});
+        });
         $('catalogFeedRefresh').addEventListener('click', () => reset());
         $('catalogHeroOpen').addEventListener('click', () => { if (featured) openGroup(featured, $('catalogHeroOpen'), true); });
         $('catalogHeroPrevious')?.addEventListener('click',()=>advancePreview(-1));

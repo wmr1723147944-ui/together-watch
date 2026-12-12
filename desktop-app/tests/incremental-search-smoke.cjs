@@ -15,7 +15,11 @@ exports.run=async({server,output,until})=>{
         await wc.session.protocol.handle('http',async request=>{
             const url=new URL(request.url);
             if(url.origin!==server)return new Response('',{status:404});
-            if(url.pathname==='/api/discover/feed')return json({source_id:url.searchParams.get('source'),category:'all',page:1,status:'ok',results:[],has_more:false});
+            if(url.pathname==='/api/discover/feed'){
+                const source=url.searchParams.get('source');
+                const results=source==='cupfox'?[{title:'片单测试',page_url:'https://www.cupfox.in/vod-detail/123.html'}]:[];
+                return json({source_id:source,category:'all',page:1,status:'ok',results,has_more:false});
+            }
             if(url.pathname==='/api/discover/search'){
                 const data=await request.json();
                 return new Promise(resolve=>waiting.push(()=>resolve(json({source_id:data.source,status:'ok',results:[]}))));
@@ -26,6 +30,11 @@ exports.run=async({server,output,until})=>{
         await wc.session.protocol.handle('https',request=>new URL(request.url).hostname==='image.tmdb.org'
             ?new Response(poster,{headers:{'Content-Type':'image/png'}}):new Response('',{status:404}));
         await win.loadURL(server+'/discover');
+        await require('./choose-sources.cjs')(wc,['yhdmoe']);
+        await until('empty category',()=>js('!catalogFeedGuide.hidden && catalogFeedGuide.dataset.state==="empty"'));
+        await require('./choose-sources.cjs')(wc,['cupfox']);
+        await until('real recommendations replace the guide',()=>js(`catalogFeedGuide.hidden && catalogHeroTitle.textContent==="片单测试" &&
+            document.querySelector(".catalog-spotlight").offsetHeight>0 && catalogFeedGrid.offsetHeight>0`));
         await js(fs.readFileSync(path.resolve(__dirname,'../../android-app/app/src/main/assets/catalog-metadata-bridge.js'),'utf8'));
         await require('./choose-sources.cjs')(wc,['cupfox','yhdmoe','kanju','pkavi']);
         await js(`document.getElementById('discoveryQuery').value='渐进测试';document.getElementById('discoveryForm').requestSubmit();

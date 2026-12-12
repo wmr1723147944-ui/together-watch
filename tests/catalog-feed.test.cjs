@@ -29,6 +29,50 @@ function reply(url,results,more=false,extra={}) {
     return {ok:true,json:async()=>({source_id:q.get('source'),category:q.get('category'),page,status:'ok',results,has_more:more,next_page:more?page+1:null,...extra})};
 }
 
+test('empty guide follows the active category until the first real recommendation arrives',async()=>{
+    const f=fixture(['yhdmoe']), get=id=>f.elements.get(id);
+    for (const id of ['catalogFeedGuide','catalogGuideTitle','catalogGuideHint','catalogGuideRetry','catalogGuideSearch','catalogGuideManage'])
+        f.elements.set(id,f.doc.createElement());
+    const guide=get('catalogFeedGuide'), label=f.doc.createElement('span');
+    get('catalogGuideRetry').querySelector=()=>label;
+    const configs=f.doc.querySelectorAll();
+    const sources=[];
+    f.doc.querySelectorAll=selector=>selector==='[data-live-source]'?sources:configs;
+    const noSources=createFeed(f.doc,assert.fail,f.hooks);
+    await noSources.setVisible(true);
+    assert.equal(guide.dataset.state,'offline');
+    assert.equal(get('catalogGuideManage').hidden,true);
+    sources.push({dataset:{liveSource:'yhdmoe'}});
+    let enabled=false, attempts=0;
+    const feed=createFeed(f.doc,async url=>{
+        attempts++;
+        assert.equal(guide.dataset.state,'loading');
+        if(attempts===1)return {ok:false};
+        return reply(url,attempts===3?[row('yhdmoe',5)]:[],attempts===2);
+    },{...f.hooks,enabled:()=>enabled});
+    await feed.setVisible(true);
+    assert.equal(guide.dataset.state,'start');
+    assert.equal(get('catalogGuideManage').hidden,false);
+    enabled=true;
+    await feed.reset('movie');
+    assert.equal(guide.dataset.state,'search');
+    assert.equal(attempts,0);
+    await feed.reset('animation');
+    assert.equal(guide.dataset.state,'failed');
+    await get('catalogGuideRetry').handlers.click();
+    assert.equal(guide.dataset.state,'more');
+    assert.equal(label.textContent,'再看一页');
+    get('catalogFeedSentinel').getBoundingClientRect=()=>({top:500,bottom:501});
+    feed.maybeLoad();await tick();
+    assert.ok(guide.hidden);
+    assert.equal(get('catalogHeroTitle').textContent,'影片5');
+    await feed.reset('all');
+    assert.equal(guide.hidden,false);
+    assert.equal(guide.dataset.state,'empty');
+    assert.equal(get('catalogGuideRetry').hidden,true);
+    assert.equal(get('catalogGuideSearch').hidden,false);
+});
+
 test('feed mixes real pages with at most two requests and does not cut a page to 12 titles',async()=>{
     const f=fixture(),calls=[];let active=0,peak=0;
     const feed=createFeed(f.doc,async(url,opts)=>{

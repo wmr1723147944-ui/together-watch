@@ -20,19 +20,13 @@
         function apply() {
             for (const source of sources) source.checked = !!saved?.includes(source.dataset.liveSource);
             const count=sources.filter(s=>s.checked).length;
-            if (launch) {
-                launch.textContent = '管理片源';
-                launch.setAttribute('aria-label', '管理片源，已导入 ' + count + ' 个');
-            }
+            launch?.setAttribute('aria-label', '管理片源，已导入 ' + count + ' 个');
             const notice=$('sourceLibraryNotice');
             if(notice)notice.textContent='';
-            if($('catalogFeedGuide')) {
-                $('catalogGuideTitle').textContent=!sources.length?'暂无可导入的片源':count?'这个分类暂无推荐片单':'想看什么，先选片源';
-                $('catalogGuideHint').textContent=!sources.length?'可以先加入朋友的房间。':count
-                    ?'你的片源仍可搜片。想浏览推荐，可以换个分类，或添加带片单的片源。'
-                    :'勾选喜欢的片源就能搜片。选择带片单的来源，首页还会显示推荐。';
-                $('catalogGuideManage').hidden=!sources.length;
-            }
+        }
+        function updateCount() {
+            const count=[...fields.values()].filter(box=>box.checked).length;
+            $('sourceLibraryCount').textContent=count ? '已选 ' + count + ' 个' : '未选择';
         }
         function close() { if (panel?.open) panel.close(); }
         function persist(ids) {
@@ -45,6 +39,7 @@
         function open() {
             if (!panel || panel.open) return;
             for (const [id,field] of fields) field.checked = !!saved?.includes(id);
+            updateCount();
             $('sourceLibraryTitle').textContent = saved===null ? '选择要导入的片源' : '管理片源';
             $('sourceLibraryDismiss').textContent = saved===null ? '暂不导入' : '取消';
             panel.showModal();
@@ -58,11 +53,14 @@
                 const name=doc.createElement('span'),caption=doc.createElement('small');
                 box.type='checkbox';box.value=id;name.textContent=s.dataset.sourceName || id;
                 caption.textContent=feeds.has(id)?'搜片 + 片单':'搜片';
+                if(feeds.has(id))label.className='has-feed';
                 label.append(box,name,caption);list.append(label);fields.set(id,box);
             }
             if(!sources.length)list.textContent='暂无可导入的来源，可以先跳过。';
+            list.addEventListener('change',updateCount);
             launch?.addEventListener('click',open);
             $('catalogGuideManage')?.addEventListener('click',open);
+            $('catalogSearchManage')?.addEventListener('click',open);
             $('sourceLibrarySave').addEventListener('click',()=>persist([...fields].filter(([,box])=>box.checked).map(([id])=>id)));
             $('sourceLibraryDismiss').addEventListener('click',dismiss);
             panel.addEventListener('cancel',event=>{event.preventDefault();dismiss();});

@@ -1,0 +1,120 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 1600 700">
+  <title>一起看 · 湖畔放映室</title>
+  <defs>
+    <linearGradient id="sky" x2="0" y2="1">
+      <stop stop-color="#162247"/><stop offset=".34" stop-color="#504e8b"/>
+      <stop offset=".64" stop-color="#b47198"/><stop offset=".88" stop-color="#ffac8b"/><stop offset="1" stop-color="#ffdb9c"/>
+    </linearGradient>
+    <radialGradient id="light">
+      <stop stop-color="#fff6b7"/><stop offset=".29" stop-color="#ffbb76" stop-opacity=".87"/>
+      <stop offset=".64" stop-color="#fd8178" stop-opacity=".32"/><stop offset="1" stop-color="#ff7398" stop-opacity="0"/>
+    </radialGradient>
+    <linearGradient id="water" x2="0" y2="1">
+      <stop stop-color="#fba490"/><stop offset=".46" stop-color="#936e9d"/><stop offset="1" stop-color="#343869"/>
+    </linearGradient>
+    <linearGradient id="ridge">
+      <stop stop-color="#514579"/><stop offset=".48" stop-color="#b26a88"/><stop offset=".68" stop-color="#fc9877"/>
+      <stop offset=".81" stop-color="#d07583"/><stop offset="1" stop-color="#735387"/>
+    </linearGradient>
+    <linearGradient id="bank" x2="0" y2="1">
+      <stop stop-color="#383367"/><stop offset="1" stop-color="#17192f"/>
+    </linearGradient>
+    <linearGradient id="fur" x1="0" y1=".2" x2=".88" y2=".88">
+      <stop stop-color="#fff8d9"/><stop offset=".45" stop-color="#ffdaaf"/><stop offset="1" stop-color="#c48fac"/>
+    </linearGradient>
+    <radialGradient id="spark">
+      <stop stop-color="#fff7ba"/><stop offset=".16" stop-color="#ffdf78" stop-opacity=".8"/><stop offset="1" stop-color="#ff9854" stop-opacity="0"/>
+    </radialGradient>
+    <path id="star" d="M0-9Q1-1 7 0 1 1 0 9-1 1-7 0-1-1 0-9Z" fill="#fff2c6"/>
+    <path id="pine" d="M0-103-8-74-4-77-15-54-8-57-21-36-11-39-27-15-14-21-32-1-2-7V3H2V-7L30-2 14-22 26-17 10-40 21-36 8-59 14-55 4-78 8-75Z"/>
+    <g id="grove">
+      <use href="#pine" transform="scale(.6)"/><use href="#pine" transform="translate(17) scale(.42)"/>
+      <use href="#pine" transform="translate(34) scale(.85)"/><use href="#pine" transform="translate(62) scale(.66)"/>
+      <use href="#pine" transform="translate(87) scale(1.14)"/><use href="#pine" transform="translate(108) scale(.65)"/>
+    </g>
+  </defs>
+  <!-- Twilight, high clouds and a pair of shooting stars. -->
+  <path fill="url(#sky)" d="M0 0h1600v414H0z"/>
+  <ellipse fill="url(#light)" cx="1112" cy="355" rx="463" ry="355"/>
+  <g fill="#ffe8cb">
+    <circle cx="1112" cy="344" r="82" fill="#fff4bf"/>
+    <circle cx="1112" cy="344" r="95" opacity=".12"/>
+    <path opacity=".35" d="m689 238 203-6-68-6 204 13-88 3Zm498 36 151-13-35 8 235-5-179 13Zm-667-97 178-12-17 7 107-1-30 4Zm431 139 140-3-92 6Z"/>
+    <path opacity=".65" d="m1417 36-160 85 3 1zm-424 16-87 43 4-4z"/>
+    <circle cx="1258" cy="121" r="2.6"/>
+    <path stroke="currentColor" style="color:#fff2cf" stroke-width="3" stroke-linecap="round" d="M1511 102h.1m-146 30h.1m-107 32h.1m-128-53h.1m-121-11h.1M829 88h.1m-97 107h.1m212-27h.1m-245-58h.1M1336 71h.1m105 124h.1M1048 56h.1M782 59h.1"/>
+  </g>
+  <use href="#star" x="792" y="139"/><use href="#star" x="1455" y="82"/>
+  <use href="#star" x="1050" y="174"/><use href="#star" x="1189" y="71"/>
+  <use href="#star" transform="translate(1321 205) scale(.68)"/>
+  <g stroke="#713e63" stroke-width="3" fill="none" stroke-linecap="round">
+    <path d="M926 276q10-1 16 5 3-9 15-13m24-8q6-2 10 2 2-6 10-8m-89 44q5-1 9 2 2-5 9-6"/>
+  </g>
+  <!-- Receding mountains -->
+  <path fill="url(#ridge)" d="M0 180 506 307 671 258 803 332 849 326 941 360 1002 349 1085 390 1131 371 1162 373 1260 321 1299 324 1355 300 1401 315 1600 239V430H0Z"/>
+  <path fill="#795082" opacity=".7" d="M0 301 457 268 680 327 772 313 885 366 961 374 1058 412H0ZM1600 240 1479 302 1374 323 1287 370 1231 375 1142 413H1600Z"/>
+  <path fill="url(#water)" d="M0 407h1600v293H0z"/>
+  <ellipse fill="url(#light)" cx="1112" cy="406" rx="266" ry="265" opacity=".75"/>
+  <path fill="#54467c" d="M0 246Q544 223 758 364L920 407 981 416H0Zm1600 38-172 48-62 52-79 14-53 21h366Z"/>
+  <g fill="#54467c">
+    <use href="#grove" transform="translate(1304 401) scale(.28)"/>
+    <use href="#grove" transform="translate(1337 391) scale(.42)"/>
+    <use href="#grove" transform="translate(1380 370) scale(.55)"/>
+    <use href="#grove" transform="translate(1420 345) scale(.72)"/>
+    <use href="#grove" transform="translate(1494 328) scale(.84)"/>
+  </g>
+  <g fill="#fff2b3">
+    <path d="m1016 409 180-2-39 4 16 2-140 1 36-3Zm35 14 75-4 76 3-40 3Zm-10 13 100-5 23 5-74 3Zm39 15 113-3-34 6Zm-70 14 130-5-24 6Zm54 15 47-5 75 3Zm42 19 66-4-17 4Zm-93 14 88-4-19 5Zm30 20 103-5-30 6Zm68 14 38-2-13 5Zm-66 19 43-2-26 4Z"/>
+    <path opacity=".5" d="M841 433h180l-132 3Zm60 18 164-4-51 5Zm283-13 175-2-93 4Zm-39 27 95-4-65 5Zm-270 26 186-8-61 8Zm271 21 90-3-29 4Zm-218-43 50-1-31 3Zm33 67 62-4-27 4Z"/>
+  </g>
+  <g fill="#30315f">
+    <path d="M1600 328 1488 365 1454 399 1415 407 1321 439 1346 444 1263 456 1600 465ZM0 268 700 354 829 419 923 438 891 441 1014 452H0Z"/>
+    <use href="#grove" transform="translate(1347 431) scale(.4)"/>
+    <use href="#grove" transform="translate(1403 413) scale(.7)"/>
+    <use href="#grove" transform="translate(1469 386) scale(1.4)"/>
+    <use href="#grove" transform="translate(853 430) scale(-.55 .55)"/>
+    <use href="#grove" transform="translate(804 414) scale(-.9 .9)"/>
+    <use href="#grove" transform="translate(748 390) scale(-1.4 1.4)"/>
+  </g>
+  <path fill="url(#bank)" d="M0 290 718 454Q856 466 996 563L1135 594 1320 532 1433 510 1600 429V700H0Z"/>
+  <g fill="#1e2042">
+    <use href="#grove" transform="translate(1502 502) scale(.94)"/>
+    <use href="#pine" transform="translate(1576 508) scale(2.92)"/>
+    <use href="#grove" transform="translate(849 539) scale(-1.4 1.4)"/>
+    <use href="#pine" transform="translate(785 526) scale(2.26)"/>
+    <path d="M0 398Q635 421 937 554T1600 472V700H0Z"/>
+  </g>
+  <!-- Pier and its edge lit by the setting sun. -->
+  <path fill="#392541" d="M1154 544h320v23h-320zm16 19h17v67h-17zm214 0h15v67h-15z"/>
+  <path fill="#d17a74" d="M1154 544 1199 517H1499L1460 544Z"/>
+  <path fill="#ffbe86" d="M1154 544h306v5h-306zm13-8h216l-220 2z"/>
+  <g stroke="#3a2847" stroke-width="3"><path d="m1201 547 32-26m24 26 32-26m34 26 28-26m34 26 28-26"/></g>
+  <ellipse fill="#6a394c" cx="1324" cy="536" rx="106" ry="6"/>
+  <!-- The two companions from the app icon. -->
+  <path fill="url(#fur)" stroke="#ffe3ad" stroke-width="3" d="M1252 536C1210 536 1217 484 1243 458Q1266 434 1295 439Q1282 423 1298 427C1336 435 1371 488 1367 521Q1366 541 1328 538Z"/>
+  <path fill="#ee674f" d="M1232 470Q1266 495 1342 464L1351 476Q1278 509 1225 482ZM1330 476Q1383 502 1410 474T1486 473L1462 479 1466 495Q1442 486 1417 501T1334 490Z"/>
+  <path fill="#ffab70" d="M1229 474Q1254 500 1346 469L1342 465Q1266 492 1232 470Z"/>
+  <path fill="url(#fur)" stroke="#fff1c2" stroke-width="3" d="M1209 534C1183 531 1190 493 1208 482Q1222 468 1244 470Q1234 456 1252 462C1280 473 1305 523 1284 534Q1260 540 1209 534Z"/>
+  <g fill="#3e2937">
+    <ellipse cx="1264" cy="459" rx="4.4" ry="7"/><ellipse cx="1286" cy="456" rx="4.4" ry="7"/>
+    <ellipse cx="1207" cy="494" rx="3.8" ry="6"/><ellipse cx="1225" cy="491" rx="3.8" ry="6"/>
+  </g>
+  <g fill="#ff947d">
+    <ellipse cx="1300" cy="467" rx="9" ry="4.6"/><ellipse cx="1237" cy="500" rx="8" ry="4.5"/>
+  </g>
+  <path fill="#17192f" d="M0 519Q554 507 920 595T1600 485V700H0Z"/>
+  <g fill="#17192f">
+    <path id="grass" d="M0 0q-4-33-26-45 17 3 25 16l-9-35Q2-49 5-26q6-22 22-29L13-23q8-10 25-9L10 0Z"/>
+    <use href="#grass" x="1480" y="574"/><use href="#grass" x="1535" y="546"/>
+    <use href="#grass" transform="translate(1416 601) scale(.62)"/>
+    <use href="#grass" transform="translate(881 600) scale(.91)"/>
+    <use href="#grass" transform="translate(914 609) scale(.7)"/>
+    <use href="#grass" transform="translate(784 580) scale(1.35)"/>
+  </g>
+  <g fill="url(#spark)">
+    <circle cx="1442" cy="525" r="15"/><circle cx="966" cy="563" r="12"/>
+    <circle cx="1476" cy="445" r="9"/><circle cx="858" cy="505" r="18"/>
+    <circle cx="1383" cy="582" r="11"/><circle cx="765" cy="447" r="9"/>
+    <circle cx="1002" cy="601" r="7"/><circle cx="1552" cy="479" r="17"/>
+  </g>
+</svg>

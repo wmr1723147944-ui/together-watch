@@ -3,8 +3,14 @@
 {% endif %}
 <small id="sourceLibraryNotice" role="status"></small>
 <dialog id="sourceLibrary" aria-labelledby="sourceLibraryTitle" aria-describedby="sourceLibraryHint">
-    <h2 id="sourceLibraryTitle">选择要导入的片源</h2>
-    <p id="sourceLibraryHint">只从勾选的片源找片。选择保存在这台设备上，随时可以改。</p>
+    <div class="library-intro">
+        <h2 id="sourceLibraryTitle">选择片源</h2>
+        <p id="sourceLibraryHint">只从勾选的片源找片，选择保存在本机。</p>
+    </div>
     <fieldset id="sourceLibraryList"><legend class="sr-only">本机片源</legend></fieldset>
-    <footer><button type="button" id="sourceLibraryDismiss">暂不导入</button><button type="button" id="sourceLibrarySave">保存选择</button></footer>
+    <footer>
+        <span id="sourceLibraryCount" role="status"></span>
+        <button type="button" id="sourceLibraryDismiss">暂不导入</button>
+        <button type="button" id="sourceLibrarySave">保存选择</button>
+    </footer>
 </dialog>

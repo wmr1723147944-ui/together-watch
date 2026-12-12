@@ -15,11 +15,32 @@
                 {% endfor %}
             </div>
         </div>
-        <div id="catalogFeedGuide" hidden>
-            <h2 id="catalogGuideTitle"></h2>
-            <p id="catalogGuideHint"></p>
-            <button type="button" id="catalogGuideManage" aria-haspopup="dialog" aria-controls="sourceLibrary">管理片源</button>
-        </div>
+        <section id="catalogFeedGuide" hidden aria-labelledby="catalogGuideTitle">
+            <div class="guide-scene">
+                <div class="guide-copy">
+                    <div class="guide-kicker" aria-hidden="true"><svg viewBox="0 0 24 24"><path d="M2 17h20M5 21h14M6 14a6 6 0 0 1 12 0M12 2v3M3 6l2 2m14 0 2-2M1 13h2m18 0h2"/></svg>一起看放映室</div>
+                    <div role="status" aria-atomic="true">
+                        <h2 id="catalogGuideTitle"></h2>
+                        <p id="catalogGuideHint"></p>
+                    </div>
+                    <div class="guide-actions">
+                        <button type="button" id="catalogGuideRetry" hidden><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M4 11a8 8 0 1 1 2 7M4 5v6h6"/></svg><span>重新加载</span></button>
+                        <button type="button" id="catalogGuideSearch" hidden><svg viewBox="0 0 24 24" aria-hidden="true"><circle cx="10.5" cy="10.5" r="7"/><path d="m16 16 5 5"/></svg>搜片名</button>
+                        <button type="button" id="catalogGuideManage" aria-haspopup="dialog" aria-controls="sourceLibrary"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M5 12h14M12 5v14"/></svg>选择片源</button>
+                    </div>
+                </div>
+            </div>
+            <div class="guide-shortcuts">
+                <a href="/#roomEntry">
+                    <svg viewBox="0 0 48 48" aria-hidden="true"><g transform="rotate(-12 24 24)"><path fill="currentColor" opacity=".26" d="M8 8h29a4 4 0 0 1 4 4v18H8z"/><path fill="currentColor" d="M4 18a4 4 0 0 1 4-4h32a4 4 0 0 1 4 4v5a4 4 0 0 0 0 8v5a4 4 0 0 1-4 4H8a4 4 0 0 1-4-4v-5a4 4 0 0 0 0-8z"/><path stroke="white" stroke-width="2" stroke-dasharray="3 3" d="M32 15v25"/><path fill="white" d="M16 21v12l10-6Z"/></g></svg>
+                    <span><strong>加入房间</strong><small>和朋友同步看</small></span>
+                </a>
+                <button type="button" data-watch-history>
+                    <svg viewBox="0 0 48 48" aria-hidden="true"><circle cx="26" cy="23" r="19" fill="currentColor" opacity=".22"/><circle cx="23" cy="26" r="16" fill="currentColor"/><path fill="none" stroke="white" stroke-linecap="round" stroke-width="3" d="M23 16v10l7 4"/></svg>
+                    <span><strong>观看历史</strong><small>接着上次看</small></span>
+                </button>
+            </div>
+        </section>
         <div class="catalog-spotlight">
         <div class="catalog-hero-wash" aria-hidden="true"><img id="catalogHeroWash" alt="" referrerpolicy="no-referrer" hidden></div>
         <div class="catalog-hero-image" id="catalogHeroImage" aria-hidden="true" hidden></div>
@@ -57,7 +78,12 @@
         <p id="discoveryLiveStatus" role="status" aria-live="polite"></p>
         <div id="catalogSkeleton" class="catalog-grid" hidden aria-hidden="true">{% for i in range(8) %}<div class="catalog-skeleton"></div>{% endfor %}</div>
         <div id="discoveryLiveResults" class="catalog-grid" data-link-target="_self"></div>
-        <p id="catalogEmpty" class="catalog-empty" hidden>暂时没有找到这部片。试试完整片名，或去掉季数、集数再搜。</p>
+        <div id="catalogEmpty" class="catalog-empty" hidden>
+            <svg viewBox="0 0 48 48" aria-hidden="true"><circle cx="20" cy="20" r="14"/><path d="m30 30 11 11M15 20h10"/></svg>
+            <strong>没找到想看的？</strong>
+            <p>试试去掉季数、集数，或再选几个片源。</p>
+            <button type="button" id="catalogSearchManage" aria-haspopup="dialog" aria-controls="sourceLibrary">管理片源</button>
+        </div>
         <details id="catalogSearchNotes" class="catalog-search-notes" hidden><summary id="catalogSearchNotesTitle">查看查询情况</summary><div id="catalogSearchNotesBody"></div></details>
     </section>
     <dialog id="discoveryDetail" class="discovery-detail catalog-detail" aria-labelledby="discoveryDetailTitle">
