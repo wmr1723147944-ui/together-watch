@@ -1152,6 +1152,7 @@ public final class MainActivity extends ComponentActivity {
         }
     }
     private void rememberCandidate(String rawUrl, JSONObject details) {
+        if (details==null && guardEpisodeMedia()) return;
         if (!sessionActive || finding || awaitingEpisode || protectedPage || MediaSourcePolicy.preferWeb(sourcePageUrl)) return;
         String url = UrlPolicy.normalizeHttpsUrl(rawUrl);
         if (url.isEmpty() || !playableCandidate(url,details)) return;
@@ -1187,6 +1188,8 @@ public final class MainActivity extends ComponentActivity {
                 protectedPage |= discovery.optBoolean("protectedVideo");
                 if (protectedPage) { readyWebSamples=0;mediaCandidates.clear(); updatePlaybackGate(); return; }
                 JSONArray candidates = discovery.optJSONArray("candidates");
+                // An earlier scan (or a prefetch request) is not evidence of the current episode.
+                if (guardEpisodeMedia()) mediaCandidates.clear();
                 List<JSONObject> active = new ArrayList<>();
                 if (candidates != null) for (int i = 0; i < candidates.length(); i++) {
                     JSONObject candidate = candidates.getJSONObject(i);
@@ -1361,7 +1364,8 @@ public final class MainActivity extends ComponentActivity {
                 else {
                     String url = urls.get(index - 2);
                     JSONObject details = mediaCandidates.get(url);
-                    openNative(url, details == null ? 0 : details.optDouble("position", 0));
+                    if(details==null){reportError("线路已经变化，请重新选择。");return;}
+                    openNative(url, details.optDouble("position", 0));
                 }
             }).setNegativeButton("取消", null).show();
     }

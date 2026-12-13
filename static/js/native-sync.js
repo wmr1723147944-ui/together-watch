@@ -26,15 +26,30 @@
             this.pendingLocal = 0;
             this.localSince = 0;
             this.roomDuration = 0;
+            this.durationMismatch = false;
             this.requestedAt = 0;
             this.resumeAt = 0;
             this.session = null;
             this.requestId = 0;
             this.stateVersion = 0;
         }
+        checkDuration() {
+            const duration = this.sample?.duration;
+            if (!this.roomDuration) this.durationMismatch = false;
+            else if (duration > 0) this.durationMismatch = Math.abs(this.roomDuration - duration) > 10;
+            if (!this.durationMismatch) return true;
+            // Different cuts: neither drive the room nor jump to the other
+            // cut's clock. Keep local controls, volume and chat available.
+            this.cancelCommand();
+            this.pending = null;
+            this.resumeAt = this.awaitingCommand = this.pendingLocal = 0;
+            return false;
+        }
         state(payload, event = 'room_state') {
             if (!payload) {
                 this.stateVersion++;
+                this.roomDuration = 0;
+                this.durationMismatch = false;
                 this.initialized = true;
                 if (this.pendingLocal) return;
                 this.pending = { time: this.sample?.time || 0, playing: true, speed: 1,
@@ -48,6 +63,7 @@
             this.revision = revision;
             this.initialized = true;
             if (Number(payload.duration) > 0) this.roomDuration = Number(payload.duration);
+            if (!this.checkDuration()) return;
             if (event === 'playback_ack') {
                 this.pendingLocal = Math.max(0, this.pendingLocal - 1);
                 return;
@@ -96,6 +112,8 @@
             if (!sample || !Number.isFinite(sample.time)) return;
             const recovered = this.sample && !this.sample.ready && sample.ready;
             this.sample = sample;
+            const wasMismatch = this.durationMismatch;
+            if (!this.checkDuration()) return;
             if (this.session !== sample.session) {
                 this.session = sample.session;
                 this.awaitingCommand = 0;
@@ -104,7 +122,7 @@
                 this.initialized = false;
                 this.pendingLocal = 0;
                 this.refresh();
-            } else if (recovered || (this.pendingLocal && this.now() - this.localSince > 5000)
+            } else if (wasMismatch || (recovered && !this.pendingLocal) || (this.pendingLocal && this.now() - this.localSince > 5000)
                 || (!this.initialized && this.now() - this.requestedAt > 5000)) {
                 // Recover locally instead of reporting a stale buffered frame
                 // as the new room position. Missing acknowledgements retry.

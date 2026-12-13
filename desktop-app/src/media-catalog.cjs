@@ -33,6 +33,13 @@ function featureIds(players) {
 class MediaCatalog {
     constructor() { this.reset(); }
     reset() { this.items = new Map(); this.protected = false; this.reason = ''; this.previousMain = ''; this.automaticId = ''; }
+    // A performance entry outlives its video element and may be reported on
+    // every subsequent scan. It must not keep an old player marked active.
+    finishScan(visibleIds) {
+        for (const [url,item] of this.items) {
+            if (item.dom && !visibleIds.has(item.id)) this.items.delete(url);
+        }
+    }
     // Compare complete, consecutive DOM snapshots, not the accumulated network list.
     observeMain(ids) {
         const unique = [...new Set(ids)];
@@ -73,8 +80,8 @@ class MediaCatalog {
         return item;
     }
     get(id) { return this.protected ? null : [...this.items.values()].find(item => item.id === id) || null; }
-    summaries() {
-        return [...this.items.values()].sort((a,b) => Number(b.active) - Number(a.active)).map(({id,label,active,duration}) => ({id,
+    summaries(currentOnly=false) {
+        return [...this.items.values()].filter(item=>!currentOnly || item.dom).sort((a,b) => Number(b.active) - Number(a.active)).map(({id,label,active,duration}) => ({id,
             label: `${active ? '正在播放 · ' : ''}${label}${duration ? ' · ' + Math.round(duration) + '秒' : ''}`}));
     }
 }

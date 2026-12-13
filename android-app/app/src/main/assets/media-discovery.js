@@ -5,6 +5,7 @@
     let protectedVideo = false;
     let longFormPlayers = 0;
     const playerSources=[];
+    const players=[];
     let visiblePlayers=0, opaquePlayers=0, readyBlobPlayers=0, inaccessibleFrames=0;
     function add(raw, active = false, position = 0, duration = 0, visible = false, base = location.href, attached=false, mime='') {
         try {
@@ -32,17 +33,26 @@
             }
             if (video.mediaKeys || video.__twEncrypted) { protectedVideo = true; continue; }
             const rect = video.getBoundingClientRect();
-            const visible = rect.width > 100 && rect.height > 70;
+            const visible = rect.width > 100 && rect.height > 70 && !video.ended && !video.error
+                && video.checkVisibility?.({opacityProperty:true,visibilityProperty:true})!==false;
             if(visible)visiblePlayers++;
             const active = visible && video.readyState >= 1 && !video.paused;
             if (visible && video.readyState >= 1 && Number.isFinite(video.duration) && video.duration >= 120) longFormPlayers++;
             const base=video.ownerDocument?.baseURI || location.href;
             const sources=Array.from(video.querySelectorAll('source[src]'));
             const attached=video.currentSrc || video.src || (sources.length===1 ? sources[0].src : '');
-            if(visible && video.readyState>=1 && Number.isFinite(video.duration) && video.duration>=120 && attached)playerSources.push(attached);
+            const urls=new Set();
+            if(visible && video.readyState>=1 && Number.isFinite(video.duration) && video.duration>=120){
+                if(attached)playerSources.push(attached);
+                players.push({active, attached, urls, area:rect.width*rect.height, position:video.currentTime,
+                    large:rect.width>=240 && rect.height>=130,decoded:video.readyState>=2 && video.videoWidth>0 && !!video.currentSrc && !video.srcObject});
+            }
             const record=(raw,bound,mime='')=>{
                 add(raw,active,video.currentTime || 0,Number.isFinite(video.duration)?video.duration:0,visible && video.readyState>=1,base,bound,mime);
-                try { const c=candidates.get(new URL(raw,base).href); if(c)c.referrerPolicy=video.getAttribute?.('referrerpolicy') || ''; } catch (_) { }
+                try {
+                    const url=new URL(raw,base).href,c=candidates.get(url);
+                    if(c){urls.add(url);c.referrerPolicy=video.getAttribute?.('referrerpolicy') || '';}
+                } catch (_) { }
             };
             record(attached,!!video.currentSrc && !video.srcObject);
             if (String(attached).startsWith('blob:')) {
@@ -73,6 +83,19 @@
         }
     }
     scan(document);
+    // Only collapse competing players when the decoded feature is provable.
+    // Retain ambiguity for two active full-size videos or a paused previous episode.
+    if (!protectedVideo && players.length>1) {
+        const playing=players.filter(p=>p.active && p.large);
+        const feature=playing[0];
+        if(playing.length===1 && feature.decoded && feature.position>0 && feature.urls.size===1 &&
+            players.every(p=>p===feature || !p.large || (!p.active && p.position===0 && p.area<=feature.area))) {
+            for(const p of players)for(const url of p.urls)if(!feature.urls.has(url))candidates.delete(url);
+            longFormPlayers=1;
+            playerSources.splice(0,playerSources.length,feature.attached);
+            readyBlobPlayers=String(feature.attached).startsWith('blob:')?1:0;
+        }
+    }
     for (const entry of performance.getEntriesByType('resource').slice(-200)) add(entry.name);
     // Never mix recognized protected playback with a captured network URL.
     const all=Array.from(candidates.values());

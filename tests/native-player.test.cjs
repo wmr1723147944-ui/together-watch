@@ -27,6 +27,35 @@ function harness() {
     };
 }
 
+test('different cuts block incoming and outgoing controls including queued and forced seeks',()=>{
+    const h=harness();
+    h.receive();h.reply(h.state({duration:600}));assert.equal(h.commands.length,1);
+    h.sync.state(h.state({duration:611,revision:2,force_sync:true,playing:true}));
+    assert.equal(h.sync.durationMismatch,true);assert.equal(h.commands.length,0);
+    h.clear();h.advance(3100);
+    h.receive({time:50},[{type:'seek',time:50,speed:1}]);
+    h.sync.state(h.state({revision:3,time:180}), 'sync_video');
+    assert.equal(h.emitted.length,0);assert.equal(h.commands.length,0);
+    h.receive({duration:611});assert.equal(h.emitted.at(-1).name,'request_room_state');
+    h.reply(h.state({duration:611,revision:4,time:20}));
+    assert.equal(h.sync.durationMismatch,false);assert.equal(h.commands.at(-1).time,20);
+});
+test('duration arriving late suspends a queued jump; matching room state re-enables controls',()=>{
+    const h=harness();
+    h.receive({duration:0});h.reply(h.state({duration:730}));h.receive({duration:600});
+    assert.equal(h.commands.length,0);assert.equal(h.sync.durationMismatch,true);
+    h.sync.state(h.state({duration:610,revision:2,time:25}));
+    assert.equal(h.commands.at(-1).time,25);
+});
+test('buffered seek still awaits its acknowledgement after local recovery',()=>{
+    const h=harness();
+    h.receive();h.reply(h.state({time:0}));h.clear();
+    h.receive({time:55,ready:false},[{type:'seek',time:55,speed:1}]);
+    h.advance(1800);h.receive({time:55,ready:true});
+    h.sync.state(h.state({time:1}));
+    assert.equal(h.commands.length,0);
+    assert.deepEqual(h.emitted.map(e=>e.name),['video_event']);
+});
 test('late join waits for confirmed room position before publishing a snapshot', () => {
     const h = harness();
     h.receive();
@@ -271,6 +300,18 @@ function video(changes = {}) {
         paused: false, readyState: 4, mediaKeys: null,
         getBoundingClientRect: () => ({ width: 640, height: 360 }), querySelectorAll: () => [], ...changes };
 }
+test('Android isolates the decoded feature from idle prefetch and a smaller promo, never two playing episodes',()=>{
+    const live=video({videoWidth:1080});
+    const idle=video({paused:true,currentTime:0,currentSrc:'https://media.example/next.mp4'});
+    const ad=video({currentSrc:'https://media.example/ad.mp4',getBoundingClientRect:()=>({width:160,height:90})});
+    const result=discover([idle,ad,live],[idle.currentSrc]);
+    assert.equal(result.longFormPlayers,1);
+    assert.deepEqual(Array.from(result.candidates.filter(c=>c.visible),c=>c.url),[live.currentSrc]);
+    assert.equal(discover([live,{...idle,paused:false}]).longFormPlayers,2);
+    assert.equal(discover([live,{...idle,currentTime:1}]).longFormPlayers,2);
+    assert.equal(discover([live,{...idle,mediaKeys:{}}]).candidates.length,0);
+    assert.equal(discover([{...live,currentSrc:'blob:https://media.example/id'},idle]).longFormPlayers,2);
+});
 test('discovery recognizes visible playback and ignores segments and unrelated URLs', () => {
     const result = discover([video()], ['https://media.example/part.ts', 'https://media.example/ad.js']);
     assert.equal(result.candidates.length, 1);

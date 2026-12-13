@@ -82,6 +82,20 @@ test('rejected autoplay is reported instead of silently claiming playback',async
     await Promise.resolve();await Promise.resolve();assert.equal(h.agent.sample().blocked,true);
 });
 
+test('builtin seek is committed once, even during buffering and a very late seeked',()=>{
+    const h=harness(true);
+    h.intent('pointerup');
+    h.v.readyState=1;h.v.seeking=true;
+    assert.equal(h.agent.seekTo(42),true);
+    assert.equal(h.agent.seekTo(61),true);
+    const result=h.agent.sample();
+    assert.equal(result.ready,false);
+    assert.deepEqual([...result.events].map(e=>[e.type,e.time]),[['seek',61]]);
+    h.advance(4000);h.intent();h.v.readyState=4;h.v.seeking=false;h.event('seeked');
+    assert.equal(h.agent.sample().events.length,0);
+    h.agent.apply({type:'state',id:2,time:20,speed:1,playing:false,seek:true,issuedAt:104000});
+    h.intent();h.event('seeked');assert.equal(h.agent.sample().events.length,0);
+});
 test('releasing a long drag still records the user seek',()=>{
     const h=harness();h.intent();h.advance(4000);h.intent('pointerup');h.v.currentTime=35;h.event('seeked');
     assert.equal(h.agent.sample().events[0].time,35);

@@ -7,19 +7,57 @@
     const levelRow=document.getElementById('source-level');
     let hls = null, loadId = 0, watchdog = null, failed = '', position = 0, reusable = false;
     let currentResource='',networkNote='';
+    let source=null, started=false, retryUsed=false, retryTimer=null;
+    let lastTime=0, lastProgress=0, healthySince=0;
+    // Reload only this local resource once. The room supplies a fresh clock
+    // after loadedmetadata; never play a hidden tab or choose another URL.
+    function reconnect(stalled=false) {
+        if (retryTimer) return true;
+        if (!source || failed || !started || retryUsed || networkNote || video.ended || window.__twMediaHold) return false;
+        const id=loadId, observed=video.currentTime;
+        retryUsed=true;
+        notice.textContent='连接中断，正在从当前进度重试…';
+        notice.hidden=false;
+        retryTimer=setTimeout(()=>{
+            retryTimer=null;
+            if (id!==loadId || failed || !source || window.__twMediaHold) return;
+            if (stalled && (video.paused || video.currentTime!==observed)) {
+                retryUsed=false; notice.hidden=true; return;
+            }
+            load({...source, position:video.currentTime || lastTime},true);
+        },1000);
+        return true;
+    }
+    function state() {
+        const now=Date.now();
+        if (!started || video.paused || video.ended || failed || window.__twMediaHold) {
+            lastProgress=healthySince=0;
+        } else if (!lastProgress || video.currentTime!==lastTime) {
+            lastTime=video.currentTime;lastProgress=now;
+            if (!healthySince) healthySince=now;
+            if (now-healthySince>=30000) retryUsed=false;
+        } else if (now-lastProgress>=15000 && !reconnect(true)) {
+            fail('重试后仍未恢复播放，请检查网络或更换线路。',true);
+        }
+        return {error:failed,ready:hasFrame() && !failed && !retryTimer,reusable};
+    }
     const hasFrame = () => video.readyState >= 2 && video.videoWidth > 0
         && (video.getVideoPlaybackQuality?.().totalVideoFrames || 0) > 0;
     function fail(message, canReuse = false) {
+        clearTimeout(retryTimer); retryTimer=null;
         reusable = canReuse && !networkNote;
         failed = networkNote || message; clearTimeout(watchdog); video.pause(); hls?.stopLoad();
         notice.textContent = failed + ' 可选集换源，或在「更多」中打开原网页。'; notice.hidden = false;
     }
     function destroy() {
+        clearTimeout(retryTimer); retryTimer=null; source=null; started=false;
+        lastProgress=healthySince=lastTime=0;
         ++loadId; currentResource='';networkNote='';clearTimeout(watchdog); hls?.destroy(); hls = null;
         video.pause(); video.removeAttribute('src'); video.load();
     }
-    function load(item) {
+    function load(item, retry=false) {
         destroy(); failed = ''; reusable = false; position = item.position || 0;
+        source=item; retryUsed=retry;
         currentResource=item.url;
         episodes.disabled=!item.episodes || !window.twPlayer;
         episodes.title=item.episodes?'在房间中选集或更换来源':'由房主选集或换源；单视频链接不提供剧集目录';
@@ -33,9 +71,10 @@
             hls = new Hls({ enableWorker: true, emeEnabled: false, maxBufferLength: 30, startLevel: 0,
                 xhrSetup(xhr) { xhr.withCredentials = false; } });
             hls.on(Hls.Events.ERROR, (_event, data) => {
-                if (id !== loadId || !data.fatal) return;
+                if (id !== loadId || failed || !data.fatal) return;
                 const code = Number(data.response?.code) || 0;
                 const denied = code === 401 || code === 403 || code === 404 || /key|drm/i.test(data.details || '');
+                if (!denied && data.type==='networkError' && (!code || code===408 || code>=500) && reconnect()) return;
                 fail(code === 401 || code === 403 ? '源站拒绝内置播放（登录或访问权限限制）。'
                     : code === 404 ? '视频地址已失效（404）。'
                     : /key|drm/i.test(data.details || '') ? '加密视频未能加载，请使用原网页及自己的观看权限。'
@@ -62,7 +101,12 @@
         notice.hidden=hasFrame();
         if(!notice.hidden)notice.textContent='线路已加载，正在确认视频画面…';
     });
-    video.addEventListener('playing', () => { if (!failed) notice.hidden = true; });
+    video.addEventListener('playing', () => {
+        if (failed) return;
+        started=true;
+        lastTime=video.currentTime;lastProgress=Date.now();
+        if (!retryTimer) notice.hidden=true;
+    });
     function togglePlayback(){
         if(failed || !currentResource)return;
         if(video.paused || video.ended){
@@ -74,6 +118,7 @@
     video.addEventListener('encrypted', () => fail('检测到 DRM 保护，请使用原网页及自己的观看权限。'));
     video.addEventListener('error', () => {
         if (!video.getAttribute('src') || failed) return;
+        if (video.error?.code===2 && reconnect()) return;
         fail(video.error?.code === 3 ? '设备无法解码这段视频。' : '媒体加载失败：地址失效、访问权限、跨域或编码不兼容。', video.error?.code === 3);
     });
     levels.onchange = () => { if (hls) hls.currentLevel = Number(levels.value); };
@@ -106,7 +151,7 @@
     });
     document.addEventListener('focusin',showControls);
     window.addEventListener('blur',()=>{hideControls();document.body.classList.remove('keyboard-controls');dismissPicture();});
-    window.__twBuiltin = { load, destroy, state: () => ({ error: failed, ready: hasFrame() && !failed, reusable }),
+    window.__twBuiltin = { load, destroy, state,
         dismissPicture, togglePlayback, showControls,
         noPublicAddress(resource) {
             if(resource!==currentResource)return;

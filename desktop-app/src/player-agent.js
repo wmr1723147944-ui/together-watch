@@ -19,6 +19,19 @@
         if (builtin && !holding) setRate(selectedRate);
         else preservePitch();
     }
+    function seekTo(time) {
+        if (!builtin || !video || !Number.isFinite(time) || !Number.isFinite(video.duration)) return false;
+        endHold(false, false);
+        pending = null;
+        const target = Math.max(0, Math.min(time, video.duration));
+        video.currentTime = target;
+        // The release/keyboard command is the intent. A slow seeked event may
+        // arrive seconds later, after the room has already moved on.
+        if (events.at(-1)?.type === 'seek') events.pop();
+        events.push({type:'seek', time:target, speed:selectedRate});
+        if (events.length > 16) events.shift();
+        return true;
+    }
     function chooseSpeed(rate) {
         if (!builtin || !video || !Number.isFinite(rate) || rate < .25 || rate > 4) return false;
         endHold(false);
@@ -53,7 +66,7 @@
         for (const [name, type] of [['play','play'],['pause','pause'],['seeked','seek'],['ratechange','speed']]) {
             listen(video, name, () => {
                 checkRate();
-                if (builtin && type === 'speed') return; // chooseSpeed already recorded the intent.
+                if (builtin && (type === 'speed' || type === 'seek')) return;
                 if (holding || (Date.now() < holdMuteUntil && (type === 'speed' || type === 'seek'))) return;
                 if (Date.now() > userUntil && (pending || Date.now() < suppressUntil)) return;
                 // Ignore source-script buffering/advert autoplay. Explicit page
@@ -163,5 +176,5 @@
         endHold(false);
         video?.pause();
     }
-    window.__twDesktopPlayer = { sample, apply, chooseSpeed, focus, canHold, beginHold, endHold, park, overlay(data) { window.__twDanmakuOverlay?.set(video,data); } };
+    window.__twDesktopPlayer = { sample, apply, chooseSpeed, seekTo, focus, canHold, beginHold, endHold, park, overlay(data) { window.__twDanmakuOverlay?.set(video,data); } };
 })();

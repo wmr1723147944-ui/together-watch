@@ -189,6 +189,24 @@ exports.run = async ({createDesktop, server, output, until}) => {
         await aw.executeJavaScript('video.preservesPitch=false;video.playbackRate=.9;true');
         await until('repair unexpected playback rate and pitch',()=>aw.executeJavaScript('video.preservesPitch && video.playbackRate===1.5 && !video.paused'));
         assert.ok(await bw.executeJavaScript('video.preservesPitch && video.playbackRate===1.5'));
+        const syncedTime=await aw.executeJavaScript('video.currentTime');
+        await until('receiving media at selected speed',()=>aw.executeJavaScript('video.currentTime>'+syncedTime+'+.5'));
+        const beforeRetry=await aw.executeJavaScript(`(()=>{
+            const before=video.currentTime;
+            window.reloaded=false;
+            video.addEventListener('loadedmetadata',()=>{window.reloaded=true;},{once:true});
+            Object.defineProperty(video,'error',{value:{code:2},configurable:true});
+            video.dispatchEvent(new Event('error'));delete video.error;
+            return before;
+        })()`);
+        try{await until('local network recovery continues at the room position',async()=>{
+            const other=await bw.executeJavaScript('video.paused ? -1 : video.currentTime');
+            return aw.executeJavaScript('window.reloaded && !video.paused && video.playbackRate===1.5 && video.currentTime>'+beforeRetry+' && Math.abs(video.currentTime-('+other+'))<1.5');
+        },15000);}catch(e){
+            for(const w of [aw,bw])console.log('RETRY DIAGNOSTIC',await w.executeJavaScript('({reloaded:window.reloaded,paused:video.paused,speed:video.playbackRate,time:video.currentTime,state:window.__twBuiltin.state()})'));
+            throw e;
+        }
+        console.log('RECOVERY PASS: network fault reloads the same film without resetting the room clock.');
         const room = a.state().roomView.webContents;
         await a.action('back');
         assert.equal(a.state().browsing,true);

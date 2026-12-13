@@ -15,6 +15,9 @@
     }
 
     // Preview locally during a drag. Only a committed seek should move the room.
+    function commitSeek(time) {
+        if (!window.__twDesktopPlayer?.seekTo(time)) video.currentTime = time;
+    }
     let scrubbing = false;
     function renderTime() {
         const length = playableLength() ? video.duration : 0;
@@ -55,7 +58,7 @@
     seek.addEventListener('input', () => { scrubbing = true; renderTime(); });
     seek.addEventListener('change', () => {
         scrubbing = false;
-        if (playableLength()) video.currentTime = Number(seek.value);
+        if (playableLength()) commitSeek(Number(seek.value));
         renderTime();
     });
     seek.addEventListener('pointercancel', resetTimeline);
@@ -123,7 +126,7 @@
                 if (!event.repeat) togglePlayback();
                 break;
             case 'ArrowLeft': case 'ArrowRight':
-                if (playableLength()) video.currentTime = clamp(video.currentTime + (event.key === 'ArrowLeft' ? -5 : 5), 0, video.duration);
+                if (playableLength()) commitSeek(clamp(video.currentTime + (event.key === 'ArrowLeft' ? -5 : 5), 0, video.duration));
                 break;
             case 'ArrowUp': case 'ArrowDown':
                 video.volume = clamp(video.volume + (event.key === 'ArrowDown' ? -.05 : .05), 0, 1);

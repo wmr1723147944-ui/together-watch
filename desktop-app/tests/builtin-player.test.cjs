@@ -5,7 +5,7 @@ const vm = require('node:vm');
 const fs = require('node:fs');
 const path = require('node:path');
 const source = ['picture-clicks.js','player.js'].map(f=>fs.readFileSync(path.join(__dirname,'../ui',f),'utf8')).join('\n');
-function setup() {
+function setup(clock=Date) {
     const listeners = {}, timers = new Set(), streams = [],documentListeners={},windowListeners={},classes=new Set();
     const video = { currentTime:0,duration:120,readyState:0,videoWidth:0,frames:0,style:{},paused:true,
         getVideoPlaybackQuality() {return {totalVideoFrames:this.frames};},
@@ -27,7 +27,7 @@ function setup() {
     const window = {Hls,twPlayer:{episodes:async()=>{episodeCalls++;}},addEventListener(k,f){windowListeners[k]=f;}}, document = {getElementById: id=>elements[id],addEventListener(k,f){documentListeners[k]=f;}, body:{classList:{
         add(...names){names.forEach(n=>classes.add(n));},remove(...names){names.forEach(n=>classes.delete(n));},toggle(n,enabled){if(enabled)classes.add(n);else classes.delete(n);}}}};
     video.ownerDocument=document;document.defaultView=window;
-    vm.runInNewContext(source,{window,document,Hls,Option:function(text,value){this.text=text;this.value=value;},setTimeout:fn=>{timers.add(fn);return fn;},clearTimeout:fn=>timers.delete(fn)});
+    vm.runInNewContext(source,{window,document,Hls,Date:clock,Option:function(text,value){this.text=text;this.value=value;},setTimeout:fn=>{timers.add(fn);return fn;},clearTimeout:fn=>timers.delete(fn)});
     return {api:window.__twBuiltin,video,notice,levels,streams,listeners,timers,elements,classes,documentListeners,windowListeners,episodeCalls:()=>episodeCalls};
 }
 
@@ -116,6 +116,36 @@ test('compatibility fallback is limited to load/decode failures, never key or ac
         t.streams.at(-1).events.error(null,{fatal:true,...data});assert.equal(t.api.state().reusable,false);
     }
     t.api.load({url:'https://example.com/a.mp4',kind:'mp4'});assert.equal(t.api.state().reusable,false);
+});
+test('stalled playback reopens the same source and position once, then stops retrying',()=>{
+    let now=1000;
+    const t=setup({now:()=>now});
+    t.api.load({url:'https://example.com/a.m3u8',kind:'hls'});
+    Object.assign(t.video,{currentTime:45,paused:false,readyState:4,videoWidth:640,frames:10});
+    t.listeners.canplay();t.listeners.playing();
+    now+=16000;assert.equal(t.api.state().ready,false);
+    const retry=[...t.timers].at(-1);retry();
+    assert.equal(t.streams.length,2);
+    assert.equal(t.streams[1].url,t.streams[0].url);
+    t.video.currentTime=0;t.listeners.loadedmetadata();assert.equal(t.video.currentTime,45);
+    t.video.paused=false;t.listeners.playing();now+=16000;
+    assert.match(t.api.state().error,/重试/);
+    assert.equal(t.streams.length,2);
+});
+test('a paused player, a replaced stream and an access denial cannot restart from a retry',()=>{
+    let now=1000;
+    const t=setup({now:()=>now});
+    t.api.load({url:'https://example.com/a.m3u8',kind:'hls'});
+    Object.assign(t.video,{currentTime:32,paused:true,readyState:4,videoWidth:640,frames:10});
+    t.listeners.canplay();t.listeners.playing();now+=60000;
+    assert.equal(t.api.state().ready,true);assert.equal(t.timers.size,0);
+    t.video.paused=false;t.listeners.playing();
+    t.streams[0].events.error(null,{fatal:true,type:'networkError',response:{code:503}});
+    const stale=[...t.timers].at(-1);
+    t.api.load({url:'https://example.com/b.m3u8',kind:'hls'});stale();
+    assert.equal(t.streams.length,2);
+    t.listeners.playing();t.streams[1].events.error(null,{fatal:true,type:'networkError',response:{code:403}});
+    assert.match(t.api.state().error,/拒绝/);assert.equal(t.timers.size,0);
 });
 test('startup timeout is bounded and callbacks from an old source cannot fail the new source', () => {
     const t=setup();t.api.load({url:'https://example.com/a.m3u8',kind:'hls'});

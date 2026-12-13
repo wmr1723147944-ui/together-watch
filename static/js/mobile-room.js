@@ -133,7 +133,7 @@ document.addEventListener('DOMContentLoaded', () => {
         cancelCommand: () => { commands = commands.filter(item => item.type !== 'state'); },
     });
     const experience = window.createRoomExperience({socket,room,addMessage,seek:time => {
-        if (!sync.sample || !companion?.connected) return false;
+        if (!sync.sample || !companion?.connected || sync.durationMismatch) return false;
         sync.receive(sync.sample,[{type:'seek',time,speed:sync.sample.speed}]);
         const id=++sync.commandId;sync.awaitingCommand=id;
         queueCommand({type:'state',session:nativeSession,id,time,speed:sync.sample.speed,
@@ -222,8 +222,8 @@ document.addEventListener('DOMContentLoaded', () => {
             const mode=data.playback_phase==='web'?'网页播放':data.playback_phase==='inline'?'房间播放':data.playback_phase==='builtin'?'内置播放':'播放';
             playerStatus.textContent = data.error || (!data.ready ? phaseText('awaiting_frame')
                 : !sync.initialized ? '正在获取房间进度…' : mode+' · 同步已连接');
-            if (sync.roomDuration > 0 && data.duration > 0 && Math.abs(sync.roomDuration - data.duration) > 10) {
-                playerStatus.textContent = '影片时长不同，请确认双方打开同一集、同一版本';
+            if (sync.durationMismatch && !data.error) {
+                playerStatus.textContent = '片长相差超过 10 秒，已暂停进度同步。请核对集数和线路，匹配后会自动恢复。';
             }
         },
         suspend() {

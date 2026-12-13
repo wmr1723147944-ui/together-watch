@@ -89,6 +89,7 @@ async function check({createDesktop,server,until},selection,verify){
         await until('room starts decoded feature without a second click',()=>wc.executeJavaScript('!video.paused && video.currentTime>0.5 && window.__twBuiltin.state().ready'));
         assert.equal(transfers[0],'https://player.example.com/index.m3u8');
         assert.ok(transfers.every(url=>!/trailer|promo|next/.test(url)));
+        assert.doesNotMatch(await c.win.webContents.executeJavaScript('mediaChoices.textContent'),/trailer|promo|next/);
         assert.ok(source.isAudioMuted() && !c.state().video.getVisible());
         assert.equal(await frame().executeJavaScript('feature.paused'),true);
         assert.ok(await frame().executeJavaScript('feature.play().catch(()=>{});new Promise(ok=>setTimeout(()=>ok(feature.paused && promo.paused),300))'),

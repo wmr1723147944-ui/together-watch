@@ -58,6 +58,20 @@ async function run(){
         const code=require('./java-player-script.cjs')({source,item,episode});
         assert.equal((await js(code)).episodeMatched,true,source);await delay(1650);
         assert.equal((await js(code)).candidates.length,1,source+' production scan');
+        if(source==='pkavi'){
+            await js(`(async()=>{
+                const v=document.querySelector('video');v.muted=true;
+                const next=document.createElement('video');next.preload='auto';next.style.cssText=v.style.cssText;
+                next.src='/next.mp4';document.body.appendChild(next);
+                await v.play();return true;
+            })()`);
+            await until('episode playing beside paused preload',()=>js('document.querySelector("video").currentTime>.2 && document.querySelectorAll("video")[1].duration>=120'));
+            await js(code);await delay(1650);
+            const resolved=await js(code);
+            assert.equal(resolved.longFormPlayers,1);
+            assert.equal(resolved.candidates.length,1);
+            assert.equal(resolved.candidates[0].url,await js('document.querySelector("video").currentSrc'));
+        }
     }
     console.log('PASS real DOM/media: target button, delayed video switch, stable correct media, late last-episode restore, ambiguous markers.');
 }

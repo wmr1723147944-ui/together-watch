@@ -202,7 +202,7 @@ async function createDesktop({ server = policy.SERVER, testSource = '', visible 
     });
     playerPartition.on('will-download', event => event.preventDefault());
 
-    function reportMedia(message) { status({ candidates: catalog.summaries(), builtin: !!builtin, inline:!!inline, ...(message ? { message } : {}) }); }
+    function reportMedia(message) { status({ candidates: catalog.summaries(supportsHandoff()), builtin: !!builtin, inline:!!inline, ...(message ? { message } : {}) }); }
     function leaveInline() {
         const old=inline;if(!old)return;
         inline=null;selected=null;
@@ -354,11 +354,12 @@ async function createDesktop({ server = policy.SERVER, testSource = '', visible 
                 if (epoch !== videoGeneration || wc !== video?.webContents) return false;
                 const sameEpisode=!nested || await confirmedPage(wc);
                 if (epoch !== videoGeneration || wc !== video?.webContents) return false;
-                const mainIds = [], players = [];let blob='';
+                const mainIds = [], players = [], visibleIds=new Set();let blob='';
                 for (const result of results.filter(Boolean)) {
                     if (result.data?.protected || preferWeb(result.page)) { catalog.block(); break; }
                     for (const item of (result.data?.candidates || []).slice(0, 200)) {
                         const entry = catalog.add(item.url, result.page, item.hls && item.main?'application/x-mpegurl':'', item);
+                        if(entry && item.dom && (!supportsHandoff() || (item.current && item.main && sameEpisode && item.featureSize)))visibleIds.add(entry.id);
                         if (item.main && sameEpisode) {
                             if (nested) players.push({...item, id:entry?.id || ''});
                             else mainIds.push(entry?.id || '');
@@ -366,7 +367,15 @@ async function createDesktop({ server = policy.SERVER, testSource = '', visible 
                         if(item.blobReady)blob=item.url;
                     }
                 }
-                if (nested) mainIds.push(...featureIds(players));
+                if (nested) {
+                    mainIds.push(...featureIds(players));
+                    // When a playing feature wins, do not leave its paused
+                    // prefetch available as a second "line" for this episode.
+                    if (mainIds.length===1 && mainIds[0]) {
+                        for (const id of visibleIds) if (id!==mainIds[0]) visibleIds.delete(id);
+                    }
+                }
+                catalog.finishScan(visibleIds);
                 catalog.observeMain(mainIds);
                 if(mainIds.length===1 && blob && !catalog.protected){blobScans=blob===lastBlob?Math.min(2,blobScans+1):1;lastBlob=blob;}
                 else{blobScans=0;lastBlob='';}
@@ -382,12 +391,13 @@ async function createDesktop({ server = policy.SERVER, testSource = '', visible 
         if (browsing || finderEpoch!==finderGeneration) return {ok:false,error:'播放页已切换。'};
         const item = catalog.get(id);
         if (!item) return { ok: false, error: catalog.reason || '候选已过期，请重新识别。' };
+        if (supportsHandoff() && !item.dom) return {ok:false,error:'这条线路已不在当前播放器中，请重新选择。'};
         if(currentProgram?.source==='kanju' && id!==catalog.automaticId)return {ok:false,error:'尚未确认这条线路属于当前集，请等待识别完成。'};
         leaveInline();closeBuiltin();
         const sourceEpoch = videoGeneration;
         const history = await readHistoryContext();
         await focusPlayer(false);
-        if(automatic && nestedPlayer() && (!liveContents(video) || !await confirmedPage(video.webContents) || catalog.automaticId!==id))
+        if(nestedPlayer() && (!liveContents(video) || !await confirmedPage(video.webContents) || (automatic && catalog.automaticId!==id)))
             return {ok:false,error:'播放页已变化，正在重新确认本集。'};
         if (sourceEpoch !== videoGeneration || !video || !current || !catalog.get(id) || browsing || finderEpoch!==finderGeneration || (automatic && manualWeb)) return { ok: false, error: '播放页已切换，请重新选择视频。' };
         manualWeb = false; autoAttempted = true;
@@ -1107,7 +1117,11 @@ async function createDesktop({ server = policy.SERVER, testSource = '', visible 
                 if(!stillCurrent())return;
                 if (builtin) {
                     const playback = await timeout(wc.executeJavaScript('window.__twBuiltin?.state()'));
-                    if(!playback?.ready){sample.ready=false;sample.events=[];}
+                    if(!playback?.ready){
+                        sample.ready=false;
+                        // A committed seek itself can empty the buffer before this poll.
+                        sample.events=sample.events.filter(e=>e.type==='seek');
+                    }
                     if (playback?.error) {
                         if(playback.reusable && !browsing){
                             if(!fallbackUntil)fallbackUntil=Date.now()+8000;
@@ -1310,7 +1324,7 @@ async function createDesktop({ server = policy.SERVER, testSource = '', visible 
             if(resumeAuto)restartScanWindow();
             const ok = await scanMedia();
             if(resumeAuto){if(!builtin && !inline && !manualWeb && !browsing)status(catalog.reason || '正在重新查找本集，确认正片后会自动打开内置播放器。');return;}
-            reportMedia(!ok ? '正在识别，请稍后再试。' : catalog.reason || (catalog.items.size ? '核对时长，选好线路后点「内置播放」。' : '未找到可用线路，请换源或手动打开原网页。'));
+            reportMedia(!ok ? '正在识别，请稍后再试。' : catalog.reason || (catalog.summaries(supportsHandoff()).length ? '核对时长，选好线路后点「内置播放」。' : '未找到可用线路，请换源或手动打开原网页。'));
         }
         else if (value === 'original') {
             const epoch=generation, page=requestedPage, finderEpoch=finderGeneration;
