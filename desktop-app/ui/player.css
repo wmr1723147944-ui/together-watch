@@ -12,7 +12,10 @@ footer{--accent:#ff80ad;position:fixed;inset:auto 0 0;padding:0 clamp(12px,1.5vw
     color:white;opacity:0;pointer-events:none;user-select:none;z-index:1}
 footer::before{content:"";position:absolute;inset:-44px 0 0;pointer-events:none;z-index:-1;
     background:linear-gradient(transparent,#0006 42%,#000c)}
-body.show-controls footer,body.keyboard-controls footer:focus-within,footer:has(:active,select:open),body:has(:popover-open) footer{opacity:1;pointer-events:auto}
+body.show-controls footer,body.keyboard-controls footer:focus-within,footer:has(:active,select:open),body:has(:popover-open) footer{
+    opacity:1;
+    & :is(input,select,button,.volume){pointer-events:auto}
+}
 body.full:not(.show-controls,.keyboard-controls):not(:has(:popover-open,select:open)) video{cursor:none}
 .timeline{position:relative}
 .toolbar,.volume{display:flex;align-items:center}

@@ -4,7 +4,7 @@ const assert = require('node:assert/strict');
 const vm = require('node:vm');
 const fs = require('node:fs');
 const path = require('node:path');
-const source = fs.readFileSync(path.join(__dirname,'../ui/player.js'),'utf8');
+const source = ['picture-clicks.js','player.js'].map(f=>fs.readFileSync(path.join(__dirname,'../ui',f),'utf8')).join('\n');
 function setup() {
     const listeners = {}, timers = new Set(), streams = [],documentListeners={},windowListeners={},classes=new Set();
     const video = { currentTime:0,duration:120,readyState:0,videoWidth:0,frames:0,style:{},paused:true,
@@ -26,9 +26,33 @@ function setup() {
     let episodeCalls=0;
     const window = {Hls,twPlayer:{episodes:async()=>{episodeCalls++;}},addEventListener(k,f){windowListeners[k]=f;}}, document = {getElementById: id=>elements[id],addEventListener(k,f){documentListeners[k]=f;}, body:{classList:{
         add(...names){names.forEach(n=>classes.add(n));},remove(...names){names.forEach(n=>classes.delete(n));},toggle(n,enabled){if(enabled)classes.add(n);else classes.delete(n);}}}};
+    video.ownerDocument=document;document.defaultView=window;
     vm.runInNewContext(source,{window,document,Hls,Option:function(text,value){this.text=text;this.value=value;},setTimeout:fn=>{timers.add(fn);return fn;},clearTimeout:fn=>timers.delete(fn)});
     return {api:window.__twBuiltin,video,notice,levels,streams,listeners,timers,elements,classes,documentListeners,windowListeners,episodeCalls:()=>episodeCalls};
 }
+
+test('only a nearby pair on the picture toggles once, even with native double-click delivery',()=>{
+    const t=setup(), v=t.video;
+    t.api.load({url:'https://example.com/a.mp4',kind:'mp4'});
+    let toggles=0;
+    v.play=()=>{v.paused=false;toggles++;return Promise.resolve();};
+    v.pause=()=>{v.paused=true;toggles++;};
+    const click=(timeStamp,clientX=100,extra={})=>{
+        const e={type:'click',detail:1,target:v,button:0,clientX,clientY:120,timeStamp,
+            preventDefault(){},stopPropagation(){},...extra};
+        t.documentListeners[e.type](e);
+    };
+    click(0);click(900);click(1060,170); // far apart in time or distance
+    click(1070,170,{target:t.elements.fit});click(1100,170);
+    assert.equal(toggles,0);
+    click(1450,177);
+    assert.equal(toggles,1);
+    click(1600);click(1800,100,{detail:2});click(1800,100,{type:'dblclick',detail:2});
+    assert.equal(toggles,2);
+    click(1900);t.listeners.loadstart();click(1980);
+    click(2000,100,{button:2});click(2050);
+    assert.equal(toggles,2);
+});
 
 test('bottom controls expire in window and fullscreen, keyboard navigation remains usable',()=>{
     const t=setup();t.api.fullscreen(true,false);assert.ok(t.classes.has('show-controls'));

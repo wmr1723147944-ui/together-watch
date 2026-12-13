@@ -9,6 +9,8 @@ function setup(){
     let ready=true,modal=false,videos=[v];
     const context=vm.createContext({window:{TogetherWatchCatalogAdapters:{episodeReady:(_d,ep)=>ready&&ep==='ep-1'}},document:{querySelector:()=>modal,querySelectorAll:()=>videos,
         documentElement:{getAttribute:k=>root.get(k),setAttribute:(k,v)=>root.set(k,v),removeAttribute:k=>root.delete(k)}}});
+    v.ownerDocument={defaultView:new EventTarget(),addEventListener(){},removeEventListener(){}};
+    vm.runInContext(fs.readFileSync(path.join(__dirname,'../ui/picture-clicks.js'),'utf8'),context);
     const run=(mode,token='test',ep='ep-1')=>vm.runInContext(code+'('+JSON.stringify(mode)+','+JSON.stringify(token)+','+JSON.stringify(ep)+')',context);
     return {v,run,events,root,selected:b=>{ready=b;},modal:b=>{modal=b;},multiple:()=>{videos=[v,{...v}];}};
 }

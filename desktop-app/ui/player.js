@@ -70,11 +70,7 @@
             video.play().catch(()=>{notice.textContent='暂时无法继续播放，请使用播放按钮重试。';notice.hidden=false;});
         }else video.pause();
     }
-    video.addEventListener('dblclick',event=>{
-        if(event.button!==0)return;
-        event.preventDefault();event.stopPropagation();
-        togglePlayback();
-    },true);
+    window.__twBindPictureClicks(video,togglePlayback);
     video.addEventListener('encrypted', () => fail('检测到 DRM 保护，请使用原网页及自己的观看权限。'));
     video.addEventListener('error', () => {
         if (!video.getAttribute('src') || failed) return;

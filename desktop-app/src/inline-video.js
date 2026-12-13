@@ -18,11 +18,16 @@
     const src=v.currentSrc,controls=v.controls;
     const valid=()=>v.isConnected && v.getAttribute('data-tw-inline')===token && document.documentElement.getAttribute('data-tw-inline-mode')===token && v.currentSrc===src && !v.mediaKeys
         && window.TogetherWatchCatalogAdapters.episodeReady(document,episode);
-    const stop=()=>{v.removeEventListener('encrypted',stop);v.removeEventListener('loadstart',stop);
+    const stop=()=>{unbind();v.removeEventListener('encrypted',stop);v.removeEventListener('loadstart',stop);
         if(v.getAttribute('data-tw-inline')===token){v.removeAttribute('data-tw-inline');v.controls=controls;}};
     prev?.stop();
     document.documentElement.setAttribute('data-tw-inline-mode',token);
     v.setAttribute('data-tw-inline',token);v.controls=true;
+    const unbind=window.__twBindPictureClicks(v,()=>{
+        if(!valid())return;
+        if(v.paused || v.ended)v.play().catch(()=>{});
+        else v.pause();
+    });
     v.addEventListener('encrypted',stop);v.addEventListener('loadstart',stop);
     window.__twInlineState={token,valid,stop};return true;
 })

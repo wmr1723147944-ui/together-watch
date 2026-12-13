@@ -25,11 +25,19 @@ exports.run = async ({createDesktop, server, output, until}) => {
         await wc.debugger.sendCommand('Input.dispatchMouseEvent',{type:'mousePressed',button:'left',clickCount:1,...point});
         await wc.debugger.sendCommand('Input.dispatchMouseEvent',{type:'mouseReleased',button:'left',clickCount:1,...point});
     }
-    async function doubleClickVideo(wc){
+    async function doubleClickVideo(wc,separate=false){
         const point=await wc.executeJavaScript('(()=>{const r=video.getBoundingClientRect();return {x:r.x+r.width*.3,y:r.y+r.height*.35};})()');
-        for(const clickCount of [1,2]){
-            await wc.debugger.sendCommand('Input.dispatchMouseEvent',{type:'mousePressed',button:'left',clickCount,...point});
-            await wc.debugger.sendCommand('Input.dispatchMouseEvent',{type:'mouseReleased',button:'left',clickCount,...point});
+        // Keep the interval deterministic even when a hidden window throttles timers.
+        const start=Date.now()/1000-.15;
+        for(const index of [0,1]){
+            const clickCount=separate?1:index+1;
+            const timestamp=start+index*.135;
+            if(index && separate){
+                point.x+=6;
+                await wc.debugger.sendCommand('Input.dispatchMouseEvent',{type:'mouseMoved',timestamp,...point});
+            }
+            await wc.debugger.sendCommand('Input.dispatchMouseEvent',{type:'mousePressed',button:'left',clickCount,timestamp,...point});
+            await wc.debugger.sendCommand('Input.dispatchMouseEvent',{type:'mouseReleased',button:'left',clickCount,timestamp:timestamp+.01,...point});
         }
     }
     try {
@@ -94,7 +102,8 @@ exports.run = async ({createDesktop, server, output, until}) => {
         await until('playing before double-click',()=>aw.executeJavaScript('!video.paused'));
         await until('peer playing before double-click',()=>bw.executeJavaScript('!video.paused'));
         await aw.executeJavaScript("window.tapEvents=[];for(const type of ['play','pause'])video.addEventListener(type,()=>tapEvents.push(type));true");
-        await doubleClickVideo(aw);
+        await doubleClickVideo(aw,true);
+        assert.ok(await aw.executeJavaScript('video.paused'),'two nearby single clicks must pause even without a native dblclick');
         await until('double-click pauses and synchronizes once',()=>bw.executeJavaScript('video.paused'));
         assert.equal(await aw.executeJavaScript('video.paused'),true);
         assert.deepEqual(await aw.executeJavaScript('tapEvents'),['pause'],'double-click sends one pause, not three toggles');
@@ -238,7 +247,7 @@ exports.run = async ({createDesktop, server, output, until}) => {
         await until('fullscreen double-click pauses peer',()=>bw.executeJavaScript('video.paused'));
         assert.equal(await aw.executeJavaScript('video.paused'),true);
         assert.equal(a.state().full,true,'double-click must stay in fullscreen');
-        await delay(350);await doubleClickVideo(aw);
+        await delay(350);await doubleClickVideo(aw,true);
         await until('fullscreen double-click resumes peer',()=>bw.executeJavaScript('!video.paused'));
         assert.equal(await aw.executeJavaScript('video.paused'),false);
         assert.equal(a.state().full,true);

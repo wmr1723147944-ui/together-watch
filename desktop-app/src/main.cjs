@@ -21,6 +21,7 @@ const MEDIA_SCAN = fs.readFileSync(path.join(__dirname, 'media-scan.js'), 'utf8'
 const MEDIA_BINDINGS = fs.readFileSync(path.join(__dirname, 'media-bindings.js'), 'utf8');
 const EPISODE_GUARD = fs.readFileSync(path.join(__dirname, '../ui/episode-media-guard.js'), 'utf8');
 const INLINE = fs.readFileSync(path.join(__dirname,'inline-video.js'),'utf8');
+const PICTURE_CLICKS = fs.readFileSync(path.join(__dirname,'../ui/picture-clicks.js'),'utf8');
 const MEDIA_HOLD = fs.readFileSync(path.join(__dirname,'media-handoff.js'),'utf8');
 const PLAYER_URL = policy.APP_ORIGIN + '/player.html';
 const FAST_SCAN_MS=24000, LATE_SCAN_MS=36000;
@@ -43,7 +44,7 @@ const timeout = (promise, ms = 2500) => {
     return Promise.race([promise, new Promise((_, reject) => { timer = setTimeout(() => reject(new Error('timeout')), ms); })]).finally(() => clearTimeout(timer));
 };
 function installAssets(ses, mediaTransport=null) {
-    const assets = new Map(['index.html','shell.css','shell.js','player.html','player.css','player.js','controls.js','app-icon.svg','enhancement.js','enhancement/efficiency.json','enhancement/quality.json','enhancement/ultra.json']
+    const assets = new Map(['index.html','shell.css','shell.js','player.html','player.css','picture-clicks.js','player.js','controls.js','app-icon.svg','enhancement.js','enhancement/efficiency.json','enhancement/quality.json','enhancement/ultra.json']
         .map(name => ['/' + name, path.join(__dirname, '..', 'ui', name)]));
     const bundledHls = path.join(__dirname, '..', 'ui', 'hls.min.js');
     assets.set('/hls.min.js', fs.existsSync(bundledHls) ? bundledHls : path.join(__dirname, '../../static/vendor/hls-1.5.18.min.js'));
@@ -230,7 +231,7 @@ async function createDesktop({ server = policy.SERVER, testSource = '', visible 
         let adopted=false;
         try{
             if(!allowed())return false;
-            const ok=await timeout(wc.executeJavaScriptInIsolatedWorld(991,[{code:CATALOG_SCRIPT+';'+INLINE+"('start',"+JSON.stringify(token)+','+JSON.stringify(p.episode)+')'}]));
+            const ok=await timeout(wc.executeJavaScriptInIsolatedWorld(991,[{code:CATALOG_SCRIPT+';'+PICTURE_CLICKS+';'+INLINE+"('start',"+JSON.stringify(token)+','+JSON.stringify(p.episode)+')'}]));
             if(!ok || !allowed())return false;
             if(builtin)closeBuiltin();
             inline={wc,css,token};adopted=true;selected=null;playerSession++;videoGeneration++;

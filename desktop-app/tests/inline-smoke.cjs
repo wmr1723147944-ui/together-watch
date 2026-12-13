@@ -58,6 +58,16 @@ exports.run=async({createDesktop,server,until})=>{
         const aw=a.state().video.webContents,bw=b.state().video.webContents;
         await control(a,'const v=document.querySelector("video");v.currentTime=8;v.play()');
         await until('compatible room playback advances',()=>bw.executeJavaScript('document.querySelector("video").currentTime>9 && !document.querySelector("video").paused'));
+        for(const paused of [true,false]){
+            for(const clickCount of paused?[1,1]:[1,2]){
+                for(const type of ['mousePressed','mouseReleased']){
+                    await aw.debugger.sendCommand('Input.dispatchMouseEvent',{type,button:'left',x:202,y:144,clickCount});
+                }
+            }
+            await until('compatible double click sync',()=>bw.executeJavaScript('document.querySelector("video").paused==='+paused));
+            assert.equal(await aw.executeJavaScript('document.querySelector("video").paused'),paused);
+            assert.equal(a.state().full,false);
+        }
         await control(b,'const v=document.querySelector("video");v.currentTime=17;v.pause()');
         await until('compatible reverse seek/pause',()=>aw.executeJavaScript('Math.abs(document.querySelector("video").currentTime-17)<1 && document.querySelector("video").paused'));
         await a.toggleFullscreen(true);assert.equal(a.state().full,true);await a.toggleFullscreen(false);
