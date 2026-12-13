@@ -14,7 +14,7 @@ function setup() {
         getAttribute() { return this.src; }, canPlayType() { return ''; } };
     const notice = {textContent:'',hidden:false}, levels = {options:[],
         replaceChildren(option) { this.options = [option]; },add(option) { this.options.push(option); } };
-    const elements = {video,notice,levels,fit:{setAttribute(){}},episodes:{disabled:true},'player-fullscreen':{},
+    const elements = {video,notice,levels,fit:{setAttribute(){}},episodes:{disabled:true},'player-fullscreen':{setAttribute(){}},
         'source-level':{},'picture-menu':{matches:()=>false}};
     class Hls {
         static Events = {ERROR:'error',MANIFEST_PARSED:'manifest'};
@@ -30,14 +30,16 @@ function setup() {
     return {api:window.__twBuiltin,video,notice,levels,streams,listeners,timers,elements,classes,documentListeners,windowListeners,episodeCalls:()=>episodeCalls};
 }
 
-test('fullscreen pointer controls expire after focus, keyboard navigation remains usable',()=>{
+test('bottom controls expire in window and fullscreen, keyboard navigation remains usable',()=>{
     const t=setup();t.api.fullscreen(true,false);assert.ok(t.classes.has('show-controls'));
     t.documentListeners.pointerdown({clientY:0});t.documentListeners.focusin();
     [...t.timers].forEach(fn=>fn());assert.equal(t.classes.has('show-controls'),false);assert.equal(t.classes.has('keyboard-controls'),false);
     t.documentListeners.keydown({key:'Tab'});assert.ok(t.classes.has('keyboard-controls'));
     t.documentListeners.mousemove({clientY:500});assert.equal(t.classes.has('keyboard-controls'),false);
-    assert.equal(t.classes.has('show-controls'),false,'picture and seek bar never show extra controls');
-    t.documentListeners.mousemove({clientY:20});assert.ok(t.classes.has('show-controls'));
+    assert.ok(t.classes.has('show-controls'));
+    t.api.fullscreen(false,false);
+    t.documentListeners.mouseleave();assert.equal(t.classes.has('show-controls'),false);
+    t.documentListeners.mousemove({clientY:650});assert.ok(t.classes.has('show-controls'));
     t.windowListeners.blur();assert.equal(t.classes.has('show-controls'),false);
 });
 

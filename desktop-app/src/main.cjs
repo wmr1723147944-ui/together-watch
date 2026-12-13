@@ -43,7 +43,7 @@ const timeout = (promise, ms = 2500) => {
     return Promise.race([promise, new Promise((_, reject) => { timer = setTimeout(() => reject(new Error('timeout')), ms); })]).finally(() => clearTimeout(timer));
 };
 function installAssets(ses, mediaTransport=null) {
-    const assets = new Map(['index.html','shell.css','shell.js','player.html','player.css','player.js','app-icon.svg','enhancement.js','enhancement/efficiency.json','enhancement/quality.json','enhancement/ultra.json']
+    const assets = new Map(['index.html','shell.css','shell.js','player.html','player.css','player.js','controls.js','app-icon.svg','enhancement.js','enhancement/efficiency.json','enhancement/quality.json','enhancement/ultra.json']
         .map(name => ['/' + name, path.join(__dirname, '..', 'ui', name)]));
     const bundledHls = path.join(__dirname, '..', 'ui', 'hls.min.js');
     assets.set('/hls.min.js', fs.existsSync(bundledHls) ? bundledHls : path.join(__dirname, '../../static/vendor/hls-1.5.18.min.js'));
@@ -358,7 +358,7 @@ async function createDesktop({ server = policy.SERVER, testSource = '', visible 
         playerControls.set(playerId,(event,action)=>{
             if(!playerPreferenceFrames.get(playerId)?.(event) || browsing)return false;
             if(action==='episodes')return showEpisodes();
-            if(action==='exit')return toggleFullscreen(false);
+            if(action==='fullscreen')return toggleFullscreen();
             if(action==='fit'){crop=!crop;return focusPlayer(full);}
             return false;
         });
@@ -1239,13 +1239,6 @@ async function createDesktop({ server = policy.SERVER, testSource = '', visible 
         }
         if (value === 'discover' && (draft || browsing)) return showDiscovery();
         if (!current) return;
-        if(value==='picture' && builtin && !browsing){
-            closeEpisodePicker();
-            if(toolsExpanded){toolsExpanded=false;layout();}
-            const wc=liveContents(builtin);
-            if(wc){wc.focus();await wc.executeJavaScript('window.__twBuiltin?.picture()').catch(()=>{});}
-            return;
-        }
         if (value?.type === 'play-media') return openBuiltin(value.id);
         if (value === 'scan-media') {
             const resumeAuto=!builtin && !inline && !manualWeb && !browsing && !selectionFailed && !pendingEpisode && !catalog.protected && !preferWeb(requestedPage);

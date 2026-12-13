@@ -103,14 +103,29 @@ exports.run = async ({createDesktop, server, output, until}) => {
         await until('double-click resumes and synchronizes',()=>bw.executeJavaScript('!video.paused'));
         assert.equal(await aw.executeJavaScript('video.paused'),false);
         assert.deepEqual(await aw.executeJavaScript('tapEvents'),['pause','play'],'second double-click sends one resume');
-        await control(aw, 'const v=document.querySelector("video");v.pause();v.currentTime=12');
+        await pointerClick(aw,'play');
+        await until('bottom pause button synchronizes',()=>bw.executeJavaScript('video.paused'));
+        await pointerClick(aw,'mute');
+        assert.equal(await aw.executeJavaScript('video.muted'),true);
+        assert.equal(await bw.executeJavaScript('video.muted'),false);
+        await pointerClick(aw,'mute');
+        const seekPoint=await aw.executeJavaScript(`(()=>{
+            const r=seek.getBoundingClientRect();
+            return {x:r.left+6+(r.width-12)*12.3/video.duration,y:r.top+r.height/2};
+        })()`);
+        const beforeSeek=await aw.executeJavaScript('video.currentTime');
+        await aw.debugger.sendCommand('Input.dispatchMouseEvent',{type:'mouseMoved',...seekPoint});
+        await aw.debugger.sendCommand('Input.dispatchMouseEvent',{type:'mousePressed',button:'left',clickCount:1,...seekPoint});
+        assert.equal(await aw.executeJavaScript('document.getElementById("elapsed").textContent'), '00:12');
+        assert.equal(await aw.executeJavaScript('video.currentTime'),beforeSeek,'only preview during drag');
+        await aw.debugger.sendCommand('Input.dispatchMouseEvent',{type:'mouseReleased',button:'left',clickCount:1,...seekPoint});
         try { await until('built-in peer receives pause and seek', () => bw.executeJavaScript('document.querySelector("video").paused && Math.abs(document.querySelector("video").currentTime-12)<1')); }
         catch(error){
             for(const c of [a,b])console.log('SYNC DIAGNOSTIC',await c.state().builtin.webContents.executeJavaScript('({state:window.__twBuiltin.state(),sample:window.__twDesktopPlayer?.sample()})'),await c.state().roomView.webContents.executeJavaScript('document.getElementById("mobilePlayerStatus").textContent'));
             throw error;
         }
         if(process.env.TW_SMOKE_ENHANCEMENT==='1'){
-            await a.action('picture');
+            await pointerClick(aw,'picture');
             const snapshot=()=>aw.executeJavaScript('JSON.stringify([video.currentSrc,video.currentTime,video.paused,video.playbackRate,levels.value])');
             const before=await snapshot(), pictures=[];
             const capture=async label=>{
@@ -160,7 +175,7 @@ exports.run = async ({createDesktop, server, output, until}) => {
             await aw.executeJavaScript('window.__twBuiltin.dismissPicture()');
             console.log('Enhancement GPU smoke: original / S / VL / Restore+VL; hold and release preserve paused pixels, peer and media clock.');
         }
-        await control(bw, 'const v=document.querySelector("video");v.playbackRate=1.5;v.play()');
+        await control(bw, 'speed.value="1.5";speed.dispatchEvent(new Event("change"));video.play()');
         await until('built-in reverse play and speed', () => aw.executeJavaScript('!document.querySelector("video").paused && document.querySelector("video").playbackRate===1.5'));
         const room = a.state().roomView.webContents;
         await a.action('back');
@@ -186,17 +201,31 @@ exports.run = async ({createDesktop, server, output, until}) => {
             await require('./room-design-smoke.cjs').run({client:a,peer:b,server,output,until});
             return;
         }
-        fs.writeFileSync(path.join(output,'windows-builtin-toolbar.png'), (await a.win.webContents.capturePage()).toPNG());
+        async function checkBar(name){
+            await aw.debugger.sendCommand('Input.dispatchMouseEvent',{type:'mouseMoved',x:70,y:100});
+            await delay(230);
+            const state=await aw.executeJavaScript(`(()=>{
+                const bar=document.querySelector('footer'),r=bar.getBoundingClientRect();
+                return [!video.controls && video.clientHeight===innerHeight, getComputedStyle(bar).opacity,
+                    r.bottom===innerHeight,document.querySelector('.toolbar').scrollWidth<=bar.clientWidth,
+                    document.getElementById('seek').getBoundingClientRect().bottom<=document.getElementById('play').getBoundingClientRect().top+1];
+            })()`);
+            assert.deepEqual(state,[true,'1',true,true,true],name);
+            fs.writeFileSync(path.join(output,'windows-builtin-'+name+'.png'),(await aw.capturePage()).toPNG());
+        }
+        assert.ok(await a.win.webContents.executeJavaScript('document.getElementById("discover").hidden && document.getElementById("fullscreen").hidden'));
+        await checkBar('toolbar');
         a.win.setContentSize(980,680);
-        fs.writeFileSync(path.join(output,'windows-builtin-toolbar-small.png'), (await a.win.webContents.capturePage()).toPNG());
+        await checkBar('toolbar-small');
         a.win.setContentSize(1360,850);
-        assert.ok(await aw.executeJavaScript('getComputedStyle(document.querySelector("footer")).display==="none" && video.clientHeight===innerHeight'));
-        await a.win.webContents.executeJavaScript('document.getElementById("pictureSettings").click()');
+        await delay(2700);
+        assert.equal(await aw.executeJavaScript('getComputedStyle(document.querySelector("footer")).opacity'),'0');
+        await pointerClick(aw,'picture');
         const pictureOpen=()=>aw.executeJavaScript('!!document.querySelector(":popover-open")');
         await until('windowed picture settings',pictureOpen);
         assert.equal(await aw.executeJavaScript('document.getElementById("source-level").hidden'),true);
         await aw.executeJavaScript('window.__twBuiltin.dismissPicture()');
-        await a.win.webContents.executeJavaScript('document.getElementById("fullscreen").click()');
+        await pointerClick(aw,'player-fullscreen');
         await until('video control fullscreen',()=>a.state().full && a.win.isFullScreen());
         await delay(500); // Native Windows fullscreen transition is asynchronous.
         await pointerClick(aw,'player-fullscreen');
@@ -214,8 +243,7 @@ exports.run = async ({createDesktop, server, output, until}) => {
         assert.equal(await aw.executeJavaScript('video.paused'),false);
         assert.equal(a.state().full,true);
         await aw.debugger.sendCommand('Input.dispatchMouseEvent',{type:'mouseMoved',x:300,y:350});
-        await delay(240);
-        assert.equal(await aw.executeJavaScript('getComputedStyle(document.querySelector("footer")).opacity'),'0','moving in picture never summons toolbar');
+        await checkBar('toolbar-full');
         await pointerClick(aw,'picture');
         await until('fullscreen picture menu',pictureOpen);
         await pointerClick(aw,'fit');

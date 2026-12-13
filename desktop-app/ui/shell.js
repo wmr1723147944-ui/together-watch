@@ -36,7 +36,6 @@ $('more').onclick = () => {
     if($('roomMore').hidden)showPanel('roomOptions');
     window.desktop.action({type:'tools',expanded:$('roomMore').hidden});
 };
-$('pictureSettings').onclick=()=>window.desktop.action('picture');
 $('leave').onclick = () => window.desktop.action('leave');
 $('finder-catalog').onclick = () => window.desktop.action('discover');
 $('gateOriginal').onclick = () => window.desktop.action('original');
@@ -84,7 +83,8 @@ window.desktop.onStatus(data => {
     if (typeof data.manualWeb === 'boolean') manualWeb=data.manualWeb;
     if (typeof data.builtin === 'boolean') builtin=data.builtin;
     if (typeof data.browsing === 'boolean') browsing=data.browsing;
-    $('pictureSettings').hidden=!builtin || browsing;
+    $('discover').hidden=builtin || browsing;
+    $('fullscreen').hidden=builtin || browsing || gate;
     $('cinema').hidden=!manualWeb;
     $('original').hidden=manualWeb;
     if (typeof data.host === 'boolean') $('gateChange').hidden=!data.host;
@@ -94,7 +94,7 @@ window.desktop.onStatus(data => {
     if (data.finderMode) { finderMode=data.finderMode; $('pick-current').hidden = finderMode === 'catalog'; $('finder-pick').hidden = finderMode === 'catalog'; if($('tools').hidden)finder(); }
     if (data.source) $('currentSource').value = data.source;
     if (typeof data.host === 'boolean') { $('discover').disabled = !data.host; $('discover').title = data.host ? '保留房间，选择其他影片或集数' : '由房主换片，你会自动跟随'; }
-    if (typeof data.browsing === 'boolean') { $('return-video').hidden=!browsing; $('fullscreen').hidden=browsing || gate; $('discover').hidden=browsing; }
+    if (typeof data.browsing === 'boolean') $('return-video').hidden=!browsing;
     if (typeof data.advanced === 'boolean') {
         $('roomMore').hidden=!data.advanced; $('tools').classList.toggle('expanded',data.advanced);
         $('more').setAttribute('aria-expanded',String(data.advanced)); $('more').textContent=data.advanced?'收起':'更多 ···';

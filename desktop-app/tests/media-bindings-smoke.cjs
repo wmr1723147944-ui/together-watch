@@ -61,7 +61,7 @@ async function run(){
     const player=native.webContents;
     player.session.protocol.handle('tw-app',req=>{
         const u=new URL(req.url);if(u.pathname.startsWith('/media/'))return transport.handle(req);
-        const name=u.pathname.slice(1);assert.ok(['player.html','player.css','player.js','hls.min.js'].includes(name));
+        const name=u.pathname.slice(1);assert.ok(['player.html','player.css','player.js','controls.js','enhancement.js','hls.min.js'].includes(name));
         return new Response(read('desktop-app/ui/'+name),{headers:{'Content-Type':name.endsWith('.html')?'text/html':name.endsWith('.css')?'text/css':'text/javascript'}});
     });
     await native.loadURL('tw-app://desktop/player.html');

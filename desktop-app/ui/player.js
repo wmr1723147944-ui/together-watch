@@ -63,17 +63,17 @@
         if(!notice.hidden)notice.textContent='线路已加载，正在确认视频画面…';
     });
     video.addEventListener('playing', () => { if (!failed) notice.hidden = true; });
-    video.addEventListener('dblclick',event=>{
-        const box=video.getBoundingClientRect();
-        // Leave Chromium's native seek bar/buttons alone. Only the picture is a
-        // double-click target; fullscreen remains on the explicit button/F11.
-        if(event.button!==0 || event.clientY>=box.bottom-64)return;
-        event.preventDefault();event.stopPropagation();
-        if(failed || !hasFrame())return;
+    function togglePlayback(){
+        if(failed || !currentResource)return;
         if(video.paused || video.ended){
             if(video.ended)video.currentTime=0;
             video.play().catch(()=>{notice.textContent='暂时无法继续播放，请使用播放按钮重试。';notice.hidden=false;});
         }else video.pause();
+    }
+    video.addEventListener('dblclick',event=>{
+        if(event.button!==0)return;
+        event.preventDefault();event.stopPropagation();
+        togglePlayback();
     },true);
     video.addEventListener('encrypted', () => fail('检测到 DRM 保护，请使用原网页及自己的观看权限。'));
     video.addEventListener('error', () => {
@@ -83,17 +83,17 @@
     levels.onchange = () => { if (hls) hls.currentLevel = Number(levels.value); };
     fit.onclick=()=>window.twPlayer?.fit();
     episodes.onclick=async()=>{if(!episodes.disabled)try{await window.twPlayer.episodes();}catch{notice.textContent='选集未能打开，请退出全屏后重试。';notice.hidden=false;}};
-    document.getElementById('player-fullscreen').onclick=()=>window.twPlayer?.exitFullscreen();
+    const fullButton=document.getElementById('player-fullscreen');
+    fullButton.onclick=()=>window.twPlayer?.toggleFullscreen();
     let controlsTimer,fullscreen=false;
     function hideControls(){clearTimeout(controlsTimer);document.body.classList.remove('show-controls');}
     function showControls(){
-        if(!fullscreen)return;
         document.body.classList.add('show-controls');
-        clearTimeout(controlsTimer);controlsTimer=setTimeout(hideControls,1800);
+        clearTimeout(controlsTimer);controlsTimer=setTimeout(hideControls,2200);
     }
-    function pointerControls(event){
+    function pointerControls(){
         document.body.classList.remove('keyboard-controls');
-        if(event.clientY<=64)showControls();else hideControls();
+        showControls();
     }
     function dismissPicture(){
         if(!menu.matches(':popover-open'))return false;
@@ -101,6 +101,8 @@
         return true;
     }
     document.addEventListener('mousemove',pointerControls);document.addEventListener('pointerdown',pointerControls);
+    document.addEventListener('pointerup',pointerControls);
+    document.addEventListener('mouseleave',hideControls);
     document.addEventListener('keydown',event=>{
         // Only keyboard navigation pins focused controls. Mouse-click focus
         // must not make a fullscreen button stay visible indefinitely.
@@ -109,8 +111,7 @@
     document.addEventListener('focusin',showControls);
     window.addEventListener('blur',()=>{hideControls();document.body.classList.remove('keyboard-controls');dismissPicture();});
     window.__twBuiltin = { load, destroy, state: () => ({ error: failed, ready: hasFrame() && !failed, reusable }),
-        picture(){menu.showPopover();document.getElementById('enhancement').focus();},
-        dismissPicture,
+        dismissPicture, togglePlayback, showControls,
         noPublicAddress(resource) {
             if(resource!==currentResource)return;
             networkNote='已识别本集，但这台电脑没有解析到可用的公网 IPv4 地址，内置播放器不能连接这个片源。';
@@ -120,7 +121,9 @@
             const changed=fullscreen!==!!enabled;
             fullscreen=!!enabled;
             document.body.classList.toggle('full',fullscreen);
-            if(changed){dismissPicture();if(fullscreen)showControls();else hideControls();}
+            fullButton.title=fullscreen?'退出全屏（Esc）':'全屏（F11）';
+            fullButton.setAttribute('aria-label',fullscreen?'退出全屏':'全屏');
+            if(changed){dismissPicture();showControls();}
             video.style.objectFit = crop ? 'cover' : 'contain';
             fit.setAttribute('aria-pressed',String(!!crop));
             fit.textContent=crop?'恢复完整画面':'铺满屏幕（裁边）';
