@@ -12,7 +12,7 @@ const {createMetadataBrowser}=require('./metadata-browser.cjs');
 const {verificationMode}=require('./verification-mode.cjs');
 const {readPlayingMetadata}=require('./playing-metadata.cjs');
 const {script:CATALOG_SCRIPT,api:catalogAdapters}=require('./catalog-adapters.cjs');
-const { MediaCatalog, preferWeb, mediaKind, xingchenFeatureIds } = require('./media-catalog.cjs');
+const { MediaCatalog, preferWeb, mediaKind, featureIds } = require('./media-catalog.cjs');
 const {MediaTransport,anonymousHeaders}=require('./media-transport.cjs');
 const {PageLoadRecovery}=require('./page-load-recovery.cjs');
 const {episodeConfirmation}=require('./episode-confirmation.cjs');
@@ -101,12 +101,12 @@ async function createDesktop({ server = policy.SERVER, testSource = '', visible 
         restartScanWindow();
         liveContents(video)?.setAudioMuted(true);
     }
-    const gateText = () => pageLoad.current?.verification ? '星辰影视需要你在原网页完成验证。验证后点「接回内置播放」，不用重新进房。'
+    const gateText = () => pageLoad.current?.verification ? '请在原网页完成验证，再点「接回内置播放」，不用重新进房。'
         : pageLoad.message || (selectionFailed ? '还没确认是哪一集。可重试本集、换来源，或打开原网页核对。'
         : catalog.reason || (preferWeb(requestedPage) ? '这个平台需要在原网页播放。'
         : pendingEpisode ? '正在加载并确认所选集数…'
         : autoAttempted || Date.now() >= resolveUntil ? '未找到可直接播放的正片。可以重新查找、换来源，或手动打开原网页。'
-        : currentProgram?.source==='xingchen' && slowScan() ? '还没确认正片。可以手动打开原网页，开始播放后点「接回内置播放」。'
+        : supportsHandoff() && slowScan() ? '还没确认正片。可以手动打开原网页，开始播放后点「接回内置播放」。'
         : slowScan() ? '片源响应较慢，还在查找本集的视频，不用重复点击。'
         : '正在为这一集准备内置播放…'));
     let draft = null, managed = null, finderMode = 'catalog', selecting = false;
@@ -291,19 +291,50 @@ async function createDesktop({ server = policy.SERVER, testSource = '', visible 
         scanning = collectMedia().catch(() => false).finally(() => { scanning = null; });
         return scanning;
     }
-    function matchesXingchen(wc, checkingPrompt=false) {
+    // Kanju has a separate per-episode guard and a top-frame-only fallback.
+    function nestedPlayer() {
+        return ['xingchen','pkavi','233dm','cupfox','yhdmoe','blender'].includes(currentProgram?.source);
+    }
+    function supportsHandoff() {
+        return nestedPlayer() || (currentProgram?.source==='kanju' && currentProgram.episode!=='page');
+    }
+    function matchesProgram(wc, checkingPrompt=false) {
+        if (!supportsHandoff()) return false;
         const url=wc.getURL();
         if(!sourceAllowed(url))return false;
         const page=new URL(url);
         // A challenge can add a temporary query. Ignore it only to display
         // the prompt; playback still requires an exact canonical episode.
-        if(checkingPrompt){page.search='';page.hash='';}
+        if(checkingPrompt) {
+            const requested=new URL(requestedPage);
+            return page.origin===requested.origin && page.pathname===requested.pathname;
+        }
+        if(['cupfox','yhdmoe','blender'].includes(currentProgram.source)) return page.href===requestedPage;
         const actual=catalogAdapters.fromPage(page.href);
-        return actual?.source==='xingchen' && actual.item===currentProgram?.item && actual.episode===currentProgram.episode;
+        return actual?.source===currentProgram.source && actual.item===currentProgram.item && actual.episode===currentProgram.episode;
+    }
+    // Some sites keep the same page URL when the user changes episodes.
+    // Only the initial selection may click; a later check must never do so.
+    function episodeButton(source, episode, select) {
+        const sakura=source==='yhdmoe';
+        const buttons=document.querySelectorAll(sakura?'a.my-episode[play_ep]':'span.play-btn[ep_slug]');
+        const button=Array.from(buttons).find(n=>n.getAttribute(sakura?'play_ep':'ep_slug')===episode);
+        if(!button)return false;
+        const active=sakura?'disabled':'on';
+        if(select && !button.classList.contains(active))button.click();
+        return button.classList.contains(active);
+    }
+    function checkEpisodeButton(wc, program, select=false) {
+        const args=JSON.stringify([program.source, program.episode, select]);
+        return timeout(wc.executeJavaScriptInIsolatedWorld(991,[{code:'('+episodeButton.toString()+')(...'+args+')'}])).catch(()=>false);
+    }
+    async function confirmedPage(wc) {
+        if(!matchesProgram(wc))return false;
+        return !['cupfox','yhdmoe'].includes(currentProgram.source) || checkEpisodeButton(wc,currentProgram);
     }
     async function collectMedia() {
         const epoch = videoGeneration, wc = video.webContents;
-        const xingchen=currentProgram?.source==='xingchen';
+        const nested=nestedPlayer();
         try {
             if (preferWeb(sourcePage)) catalog.block('该平台需保留原网页登录与播放，不转移会员或受保护视频。');
             else {
@@ -315,26 +346,27 @@ async function createDesktop({ server = policy.SERVER, testSource = '', visible 
                         const code=program ? CATALOG_SCRIPT+';'+EPISODE_GUARD+';window.__twEpisodeMediaGuard.read('+JSON.stringify(program)+',()=>{const d='+MEDIA_SCAN+';return {...d,protectedVideo:d.protected,longFormPlayers:d.candidates.filter(c=>c.main).length,playerSources:d.candidates.filter(c=>c.main).map(c=>c.url),candidates:d.candidates.map(c=>({...c,visible:c.main,attached:c.current}))};})' : MEDIA_SCAN;
                         // The main preload does not run in a nested player. Install the
                         // same page-only Hls observer there, without any native bridge.
-                        const data = await timeout(frame.executeJavaScript(xingchen && frame!==wc.mainFrame
+                        const data = await timeout(frame.executeJavaScript(nested && frame!==wc.mainFrame
                             ? MEDIA_BINDINGS+'\n;'+code : code));
                         return { data, page: frame.url === 'about:blank' ? wc.getURL() : frame.url };
                     } catch { return null; }
                 }));
                 if (epoch !== videoGeneration || wc !== video?.webContents) return false;
+                const sameEpisode=!nested || await confirmedPage(wc);
+                if (epoch !== videoGeneration || wc !== video?.webContents) return false;
                 const mainIds = [], players = [];let blob='';
-                const sameEpisode=!xingchen || matchesXingchen(wc);
                 for (const result of results.filter(Boolean)) {
                     if (result.data?.protected || preferWeb(result.page)) { catalog.block(); break; }
                     for (const item of (result.data?.candidates || []).slice(0, 200)) {
                         const entry = catalog.add(item.url, result.page, item.hls && item.main?'application/x-mpegurl':'', item);
                         if (item.main && sameEpisode) {
-                            if (xingchen) players.push({...item, id:entry?.id || ''});
+                            if (nested) players.push({...item, id:entry?.id || ''});
                             else mainIds.push(entry?.id || '');
                         }
                         if(item.blobReady)blob=item.url;
                     }
                 }
-                if (xingchen) mainIds.push(...xingchenFeatureIds(players));
+                if (nested) mainIds.push(...featureIds(players));
                 catalog.observeMain(mainIds);
                 if(mainIds.length===1 && blob && !catalog.protected){blobScans=blob===lastBlob?Math.min(2,blobScans+1):1;lastBlob=blob;}
                 else{blobScans=0;lastBlob='';}
@@ -355,9 +387,9 @@ async function createDesktop({ server = policy.SERVER, testSource = '', visible 
         const sourceEpoch = videoGeneration;
         const history = await readHistoryContext();
         await focusPlayer(false);
-        if (sourceEpoch !== videoGeneration || !video || !current || !catalog.get(id) || browsing || finderEpoch!==finderGeneration || (automatic && manualWeb)) return { ok: false, error: '播放页已切换，请重新选择视频。' };
-        if(automatic && currentProgram?.source==='xingchen' && (!matchesXingchen(video.webContents) || catalog.automaticId!==id))
+        if(automatic && nestedPlayer() && (!liveContents(video) || !await confirmedPage(video.webContents) || catalog.automaticId!==id))
             return {ok:false,error:'播放页已变化，正在重新确认本集。'};
+        if (sourceEpoch !== videoGeneration || !video || !current || !catalog.get(id) || browsing || finderEpoch!==finderGeneration || (automatic && manualWeb)) return { ok: false, error: '播放页已切换，请重新选择视频。' };
         manualWeb = false; autoAttempted = true;
         selected = null; videoGeneration++;
         const epoch = videoGeneration;
@@ -386,7 +418,7 @@ async function createDesktop({ server = policy.SERVER, testSource = '', visible 
         watchParkedMedia(wc);
         win.contentView.addChildView(view);
         video.webContents.setAudioMuted(true);
-        sourceHeld=currentProgram?.source==='xingchen';
+        sourceHeld=nestedPlayer();
         if(sourceHeld)holdMedia(video.webContents,true);
         else pauseOriginal().catch(() => {});
         layout();
@@ -471,7 +503,7 @@ async function createDesktop({ server = policy.SERVER, testSource = '', visible 
         if (win.isDestroyed()) return;
         const blocked=pageLoad.blocked && !pageLoad.current?.verification;
         status({advanced:toolsExpanded,browsing,cinema,gate:!!current && !builtin && !inline && (!manualWeb || blocked) && !browsing,gateText:gateText(),manualWeb,inline:!!inline,
-            canResumeBuiltin:manualWeb && !blocked && !browsing && currentProgram?.source==='xingchen'});
+            canResumeBuiltin:manualWeb && !blocked && !browsing && supportsHandoff() && !selectionFailed});
         const [width, height] = win.getContentSize();
         if (!video || !roomView) {
             const top = finderMode === 'catalog' ? 72 : 200;
@@ -616,7 +648,7 @@ async function createDesktop({ server = policy.SERVER, testSource = '', visible 
             watchParkedMedia(wc);
             wc.on('dom-ready',async()=>{
                 const ticket=pageLoad.current, epoch=videoGeneration;
-                if(!ticket || wc!==liveContents(video) || currentProgram?.source!=='xingchen' || !matchesXingchen(wc,true))return;
+                if(!ticket || wc!==liveContents(video) || !matchesProgram(wc,true))return;
                 const challenge=await timeout(wc.executeJavaScriptInIsolatedWorld(991,[{code:`
                     /just a moment|security check|请稍候|安全验证|安全检查/i.test(document.title) ||
                     !!document.querySelector('form#challenge-form, #challenge-running')
@@ -628,8 +660,8 @@ async function createDesktop({ server = policy.SERVER, testSource = '', visible 
             wc.on('frame-created',(_event,{frame})=>{
                 // A short-lived advert may navigate away before this callback.
                 frame?.on('dom-ready',()=>{
-                    if(wc!==liveContents(video) || currentProgram?.source!=='xingchen' || frame.isDestroyed()
-                        || !matchesXingchen(wc) || !sourceAllowed(frame.url) || preferWeb(frame.url))return;
+                    if(wc!==liveContents(video) || !nestedPlayer() || frame.isDestroyed()
+                        || !matchesProgram(wc) || !sourceAllowed(frame.url) || preferWeb(frame.url))return;
                     frame.executeJavaScript(MEDIA_BINDINGS+'\n;window.__twMediaBindings?.read(null);').catch(()=>{});
                 });
             });
@@ -1013,14 +1045,7 @@ async function createDesktop({ server = policy.SERVER, testSource = '', visible 
                 if(pendingEpisode!==request)return;
                 const clicked = loaded && (request.source==='kanju'
                     ? await timeout(wc.executeJavaScriptInIsolatedWorld(991,[{code:CATALOG_SCRIPT+';TogetherWatchCatalogAdapters.episodeReady(document,'+JSON.stringify(request.episode)+')'}]))
-                    : await timeout(wc.executeJavaScript(`(${function(source, episode) {
-                    const sakura = source === 'yhdmoe';
-                    const el = Array.from(document.querySelectorAll(sakura ? 'a.my-episode[play_ep]' : 'span.play-btn[ep_slug]')).find(n => n.getAttribute(sakura ? 'play_ep' : 'ep_slug') === episode);
-                    if (!el) return false;
-                    const active = sakura ? 'disabled' : 'on';
-                    if (!el.classList.contains(active)) el.click();
-                    return el.classList.contains(active);
-                }.toString()})(${JSON.stringify(request.source)},${JSON.stringify(request.episode)})`)));
+                    : await checkEpisodeButton(wc,request,true));
                 if (!stillCurrent()) return;
                 if(pendingEpisode!==request || !confirmation.check(request))return;
                 if(clicked){confirmEpisode(null);scanWindowStarted=true;restartScanWindow();}
@@ -1268,9 +1293,11 @@ async function createDesktop({ server = policy.SERVER, testSource = '', visible 
         if (!current) return;
         if(value==='resume-builtin'){
             const wc=liveContents(video);
-            if(!wc || !manualWeb || browsing || builtin || currentProgram?.source!=='xingchen')return;
-            if(pageLoad.current?.verification || pageLoad.blocked)return status('请先完成星辰影视的网页验证。');
-            if(!matchesXingchen(wc))return status('网页已切换，请回到房间所选的这一集。');
+            if(!wc || !manualWeb || browsing || builtin || !supportsHandoff())return;
+            if(pageLoad.current?.verification || pageLoad.blocked)return status('请先完成原网页的验证。');
+            const epoch=videoGeneration;
+            if(selectionFailed || !await confirmedPage(wc))return status('网页已切换，请回到房间所选的这一集。');
+            if(epoch!==videoGeneration || wc!==liveContents(video) || !manualWeb || browsing || builtin)return;
             manualWeb=false;toolsExpanded=false;selected=null;
             catalog.observeMain([]);lastScan=0;
             wc.setAudioMuted(true);

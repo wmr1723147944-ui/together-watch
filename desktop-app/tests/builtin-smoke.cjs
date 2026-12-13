@@ -186,6 +186,9 @@ exports.run = async ({createDesktop, server, output, until}) => {
         }
         await control(bw, 'speed.value="1.5";speed.dispatchEvent(new Event("change"));video.play()');
         await until('built-in reverse play and speed', () => aw.executeJavaScript('!document.querySelector("video").paused && document.querySelector("video").playbackRate===1.5'));
+        await aw.executeJavaScript('video.preservesPitch=false;video.playbackRate=.9;true');
+        await until('repair unexpected playback rate and pitch',()=>aw.executeJavaScript('video.preservesPitch && video.playbackRate===1.5 && !video.paused'));
+        assert.ok(await bw.executeJavaScript('video.preservesPitch && video.playbackRate===1.5'));
         const room = a.state().roomView.webContents;
         await a.action('back');
         assert.equal(a.state().browsing,true);

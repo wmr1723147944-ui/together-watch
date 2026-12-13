@@ -3,11 +3,17 @@
 // separate origin; a prefetch and a smaller video must not win the handoff.
 const assert=require('node:assert/strict');
 const fs=require('node:fs'),path=require('node:path');
+const policy=require('../src/policy.cjs');
 exports.run=async options=>{
-    await check(options,false);
-    await check(options,true);
+    for (const selection of [
+        'pkavi/514960/2-6','xingchen/9129/6-6','233dm/0123456789abcdef01234567/1-2',
+        'cupfox/12/ep2','yhdmoe/12/EP2','blender/12345678-1234-1234-1234-123456789abc/video'
+    ]) {
+        await check(options,selection,false);
+        if (/^(pkavi|xingchen)\//.test(selection)) await check(options,selection,true);
+    }
 };
-async function check({createDesktop,server,until},verify){
+async function check({createDesktop,server,until},selection,verify){
     const dir=process.env.TW_HLS_FIXTURE||path.resolve(__dirname,'../../.review-artifacts/handoff-hls');
     const resource=url=>{
         const name=path.basename(new URL(url).pathname);
@@ -22,16 +28,19 @@ async function check({createDesktop,server,until},verify){
     };
     const c=await createDesktop({server,visible:false,testMediaFetch});
     try {
-        await c.start({nickname:'fixture',consent:true,room:verify?'xingchen-verify':'xingchen-local',source:server+'/discover'});
-        const source=c.state().video.webContents;
+        const link=server+'/discover/play/'+selection;
+        const {page}=policy.playSelection(link,server);
+        await c.start({nickname:'fixture',consent:true,room:'source-fixture',source:server+'/discover'});
         const html=body=>new Response(body,{headers:{'content-type':'text/html'}});
         let pageLoads=0;
-        const page='https://www.xingchenys.com/watch/9129-6-6/';
-        await source.session.protocol.handle('https',req=>{
+        await c.state().video.webContents.session.protocol.handle('https',req=>{
             const u=new URL(req.url);
-            if(u.href===page && ++pageLoads===1 && verify)return new Response('<title>Just a moment...</title><form id="challenge-form"></form>',
+            const isPage=u.href.split('#')[0]===page.split('#')[0];
+            if(isPage && ++pageLoads===1 && verify)return new Response('<title>Just a moment...</title><form id="challenge-form"></form>',
                 {status:403,headers:{'content-type':'text/html'}});
-            if(u.host==='www.xingchenys.com')return html(`<style>body{margin:0}</style>
+            if(isPage)return html(`<style>body{margin:0}</style>
+                <span class="play-btn on" ep_slug="ep2"></span>
+                <a class="my-episode disabled" play_ep="EP2"></a>
                 <iframe style="width:100%;height:90vh" src="https://player.example.com/frame"></iframe>`);
             if(u.host!=='player.example.com')return new Response('',{status:404});
             if(u.pathname==='/frame')return html(`<style>body{margin:0}video{width:100%;height:100%}</style>
@@ -50,7 +59,9 @@ async function check({createDesktop,server,until},verify){
             if(u.pathname==='/hls.js')return new Response(fs.readFileSync(path.resolve(__dirname,'../../static/vendor/hls-1.5.18.min.js')),{headers:{'content-type':'text/javascript'}});
             return resource(req.url.replace(/\/(?:promo|next)\.m3u8/,'/index.m3u8'));
         });
-        await c.action({type:'source',source:page});
+        const started=await c.start({nickname:'fixture',consent:true,source:link});
+        assert.ok(started.ok,selection+': '+started.error);
+        const source=c.state().video.webContents;
         if(verify){
             await until('explicit verification prompt',()=>c.win.webContents.executeJavaScript('gateText.textContent.includes("验证")'));
             assert.equal(c.state().video.getVisible(),false);
@@ -60,7 +71,7 @@ async function check({createDesktop,server,until},verify){
             await source.loadURL(page);
         }
         const frame=()=>source.mainFrame.framesInSubtree.find(f=>f.url==='https://player.example.com/frame');
-        await until('source frame decodes',()=>frame()?.executeJavaScript('feature.readyState>=2 && feature.duration>=120 && promo.duration>=120 && preload.duration>=120 && preload.paused'));
+        await until(selection+' source frame decodes',()=>frame()?.executeJavaScript('feature.readyState>=2 && feature.duration>=120 && promo.duration>=120 && preload.duration>=120 && preload.paused'));
         if(verify){
             await until('resume option',()=>c.win.webContents.executeJavaScript('!document.getElementById("resume-builtin").hidden'));
             await c.win.webContents.executeJavaScript('document.getElementById("resume-builtin").click()');
@@ -85,6 +96,11 @@ async function check({createDesktop,server,until},verify){
         await c.action('original');
         await until('explicit original releases the hold',()=>frame().executeJavaScript('!window.__twMediaHold'));
         assert.ok(c.state().video.getVisible() && !source.isAudioMuted());
-        console.log('XINGCHEN PASS: nested HLS, no prefetch handoff, source paused and room playing.');
+        if(selection.startsWith('cupfox/') || selection.startsWith('yhdmoe/')){
+            await source.executeJavaScript("document.querySelector('.play-btn').classList.remove('on');document.querySelector('.my-episode').classList.remove('disabled')");
+            await c.action('resume-builtin');
+            assert.ok(c.state().video.getVisible() && !source.isAudioMuted(),'wrong episode must not be adopted even at the same URL');
+        }
+        console.log(selection,verify?'verification':'automatic','PASS: nested HLS, no prefetch handoff, source paused and room playing.');
     }finally{c.close();}
 };

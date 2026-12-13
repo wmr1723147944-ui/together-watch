@@ -19,7 +19,7 @@ function mediaKind(value, mime = '') {
 }
 // An episode page can keep a full-size second player paused for preloading.
 // Don't break a tie on document order, network timing, or a guessed URL.
-function xingchenFeatureIds(players) {
+function featureIds(players) {
     const visible = players.filter(p => p.main && p.current && p.featureSize);
     const ids = [...new Set(visible.map(p => p.id))];
     if (ids.length <= 1) return ids;
@@ -78,4 +78,4 @@ class MediaCatalog {
             label: `${active ? '正在播放 · ' : ''}${label}${duration ? ' · ' + Math.round(duration) + '秒' : ''}`}));
     }
 }
-module.exports = { MediaCatalog, mediaKind, preferWeb, xingchenFeatureIds };
+module.exports = { MediaCatalog, mediaKind, preferWeb, featureIds };

@@ -4,6 +4,32 @@
     let video = null, events = [], serial = 0, appliedCommand = 0, pending = null;
     let blocked = false, suppressUntil = 0, userUntil = 0, cleanup = [], focused = null;
     let holding = null, holdMuteUntil = 0;
+    // In the built-in player only the speed menu, a room command or a local
+    // hold should change the clock. Do not send decoder rate resets to peers.
+    const builtin = !!window.__twBuiltin;
+    let selectedRate = 1;
+    function preservePitch() {
+        if (video.preservesPitch === false) video.preservesPitch = true;
+    }
+    function setRate(rate) {
+        preservePitch();
+        if (video.playbackRate !== rate) video.playbackRate = rate;
+    }
+    function checkRate() {
+        if (builtin && !holding) setRate(selectedRate);
+        else preservePitch();
+    }
+    function chooseSpeed(rate) {
+        if (!builtin || !video || !Number.isFinite(rate) || rate < .25 || rate > 4) return false;
+        endHold(false);
+        if (rate !== selectedRate) {
+            selectedRate = rate;
+            setRate(rate);
+            events.push({type:'speed', time:video.currentTime, speed:rate});
+            if (events.length > 16) events.shift();
+        }
+        return true;
+    }
     const videos = root => {
         const found = Array.from(root.querySelectorAll('video'));
         for (const el of root.querySelectorAll('*')) if (el.shadowRoot) found.push(...videos(el.shadowRoot));
@@ -17,13 +43,17 @@
         for (const remove of cleanup) remove();
         cleanup = []; video = next; serial++; events = []; pending = null; appliedCommand = 0;
         if (!video) return;
+        selectedRate = video.playbackRate;
+        preservePitch();
         window.__twDanmakuOverlay?.clear();
         const listen = (target, name, fn) => { target.addEventListener(name, fn, true); cleanup.push(() => target.removeEventListener(name, fn, true)); };
         const intent = event => { if (event.isTrusted) userUntil = Date.now() + 1400; };
         for (const name of ['pointerdown', 'pointerup', 'keydown', 'keyup']) listen(document, name, intent);
-        listen(video, 'loadedmetadata', () => { endHold(false, false); serial++; pending = null; events = []; });
+        listen(video, 'loadedmetadata', () => { endHold(false, false); checkRate(); serial++; pending = null; events = []; });
         for (const [name, type] of [['play','play'],['pause','pause'],['seeked','seek'],['ratechange','speed']]) {
             listen(video, name, () => {
+                checkRate();
+                if (builtin && type === 'speed') return; // chooseSpeed already recorded the intent.
                 if (holding || (Date.now() < holdMuteUntil && (type === 'speed' || type === 'seek'))) return;
                 if (Date.now() > userUntil && (pending || Date.now() < suppressUntil)) return;
                 // Ignore source-script buffering/advert autoplay. Explicit page
@@ -38,6 +68,7 @@
     function sample() {
         if (!video?.isConnected || !area(video)) bind(videos(document).filter(v => area(v)).sort((a,b) => area(b)-area(a))[0] || null);
         if (!video) return null;
+        checkRate();
         if (holding && video.ended) endHold(true);
         else if (holding && (video.paused || video.readyState < 3 || Math.abs(video.playbackRate-holding.boosted)>.01)) endHold(false);
         if (pending && !video.seeking && video.readyState >= 3) {
@@ -62,9 +93,11 @@
         if (Number.isFinite(video.duration) && video.duration > 0) time = Math.min(time, video.duration);
         pending = command.seek ? { time, at: Date.now(), playing: command.playing, speed: command.speed } : null;
         if (command.seek) video.currentTime = time;
-        video.playbackRate = command.speed;
-        if (command.playing) video.play().then(() => { blocked = false; }).catch(() => { blocked = true; pending = null; });
-        else video.pause();
+        selectedRate = command.speed;
+        setRate(selectedRate);
+        if (command.playing) {
+            if (video.paused || video.ended) video.play().then(() => { blocked = false; }).catch(() => { blocked = true; pending = null; });
+        } else if (!video.paused) video.pause();
         appliedCommand = command.id;
     }
     function holdTime() {
@@ -83,14 +116,14 @@
         if (!canHold(x,y,fullscreen)) return false;
         holding={start:video.currentTime,speed:video.playbackRate,boosted:Math.max(2,video.playbackRate)};
         userUntil=0;holdMuteUntil=Date.now()+500;
-        video.playbackRate=holding.boosted;
+        setRate(holding.boosted);
         return true;
     }
     function endHold(commit, restorePosition = true) {
         if (!holding || !video) return;
         const time=holdTime(), speed=holding.speed;
         holding=null;userUntil=0;holdMuteUntil=Date.now()+500;
-        video.playbackRate=speed;
+        setRate(speed);
         if (commit) events.push({type:'seek',time:video.currentTime,speed});
         else if (restorePosition) video.currentTime=time;
     }
@@ -130,5 +163,5 @@
         endHold(false);
         video?.pause();
     }
-    window.__twDesktopPlayer = { sample, apply, focus, canHold, beginHold, endHold, park, overlay(data) { window.__twDanmakuOverlay?.set(video,data); } };
+    window.__twDesktopPlayer = { sample, apply, chooseSpeed, focus, canHold, beginHold, endHold, park, overlay(data) { window.__twDanmakuOverlay?.set(video,data); } };
 })();

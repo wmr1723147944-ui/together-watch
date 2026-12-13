@@ -4,7 +4,7 @@ const assert = require('node:assert/strict');
 const vm = require('node:vm');
 const fs = require('node:fs');
 const source = fs.readFileSync(require('node:path').join(__dirname,'../src/player-agent.js'),'utf8');
-function harness() {
+function harness(builtin=false) {
     const listeners = new Map(), docListeners = new Map(); let now=100000;
     const v = {isConnected:true,currentTime:0,duration:100,playbackRate:1,readyState:4,paused:true,ended:false,seeking:false,parentElement:null,
         getBoundingClientRect:()=>({left:0,top:0,right:800,bottom:450,width:800,height:450}),
@@ -12,10 +12,51 @@ function harness() {
         play(){this.paused=false; listeners.get('play')?.();return Promise.resolve();},pause(){this.paused=true;listeners.get('pause')?.();},
         getAttribute:()=>null,removeAttribute(){},style:{cssText:'',setProperty(){}}};
     const document={querySelectorAll:q=>q==='video'?[v]:[],addEventListener:(k,f)=>docListeners.set(k,f),removeEventListener:k=>docListeners.delete(k)};
-    const context=vm.createContext({window:{},document,Date:{now:()=>now},Promise}); vm.runInContext(source,context);
+    const context=vm.createContext({window:{__twBuiltin:builtin},document,Date:{now:()=>now},Promise}); vm.runInContext(source,context);
     const agent=context.window.__twDesktopPlayer; agent.sample();
     return {v,agent,event:k=>listeners.get(k)?.(),intent:(name='pointerdown')=>docListeners.get(name)?.({isTrusted:true}),advance:n=>{now+=n;}};
 }
+test('built-in: repair pitch and unsolicited speed without propagating the change',()=>{
+    const h=harness(true);
+    h.intent(); // Even an unrelated click must not count as choosing a rate.
+    h.v.preservesPitch=false;h.v.playbackRate=1.1;h.event('ratechange');
+    assert.equal(h.v.preservesPitch,true);
+    assert.equal(h.v.playbackRate,1);
+    h.event('ratechange');
+    assert.equal(h.agent.sample().events.length,0);
+    h.advance(3000);
+    assert.ok(h.agent.chooseSpeed(1.5));
+    h.event('ratechange');
+    const chosen=h.agent.sample();
+    assert.equal(chosen.events.length,1);
+    assert.equal(chosen.events[0].speed,1.5);
+    h.v.playbackRate=1;h.v.preservesPitch=false;h.event('loadedmetadata');
+    assert.equal(h.agent.sample().speed,1.5);
+    assert.equal(h.v.preservesPitch,true);
+    h.v.paused=false;
+    assert.ok(h.agent.beginHold(300,200));
+    assert.equal(h.agent.sample().visualSpeed,2);
+    h.agent.endHold(true);
+    assert.equal(h.v.playbackRate,1.5);
+});
+test('sync: avoid redundant rate writes, preserve explicit remote rates and manual web controls',()=>{
+    for(const builtin of [true,false]){
+        const h=harness(builtin);
+        let rate=1,writes=0;
+        Object.defineProperty(h.v,'playbackRate',{get:()=>rate,set:x=>{rate=x;writes++;}});
+        const apply=(id,speed)=>h.agent.apply({type:'state',id,time:0,speed,playing:true,seek:false,issuedAt:100000});
+        h.v.preservesPitch=false;
+        apply(1,1);assert.equal(writes,0);
+        assert.equal(h.v.preservesPitch,true);
+        apply(2,1.05);apply(3,1.05);
+        assert.equal(writes,1);
+        assert.equal(h.agent.sample().speed,1.05);
+        if(!builtin){
+            h.intent();h.v.playbackRate=.75;h.event('ratechange');
+            assert.equal(h.agent.sample().events[0].speed,.75);
+        }
+    }
+});
 test('remote playback changes never echo as local user controls',async()=>{
     const h=harness(); h.agent.apply({type:'state',id:1,time:20,speed:1,playing:true,seek:true,issuedAt:100000});
     h.event('seeked'); assert.equal(h.agent.sample().events.length,0); assert.equal(h.v.currentTime,20);

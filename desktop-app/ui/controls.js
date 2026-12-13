@@ -83,7 +83,15 @@
             speed.add(extra);
         }
     }
-    speed.onchange = () => { video.playbackRate = Number(speed.value); showControls(); };
+    speed.onchange = () => {
+        const rate = Number(speed.value);
+        if (!window.__twDesktopPlayer?.chooseSpeed(rate)) {
+            // The menu can be used before the first room sample binds the video.
+            video.preservesPitch = true;
+            if (video.playbackRate !== rate) video.playbackRate = rate;
+        }
+        showControls();
+    };
     video.addEventListener('ratechange', renderSpeed);
     renderSpeed();
 
