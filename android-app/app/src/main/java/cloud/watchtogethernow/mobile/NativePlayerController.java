@@ -295,7 +295,7 @@ final class NativePlayerController {
     }
 
     void apply(JSONObject command) {
-        if (player == null || command.optInt("session", -1) != session) return;
+        if (suspended || player == null || command.optInt("session", -1) != session) return;
         if ("volume".equals(command.optString("type"))) {
             player.setVolume((float) Math.max(0, Math.min(1, command.optDouble("value", 1))));
             return;

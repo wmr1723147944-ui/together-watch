@@ -110,6 +110,13 @@ exports.run = async ({createDesktop,server,output,until}) => {
         await wait('phone catches paused host',async()=>{const s=await state(pv);return s.paused&&Math.abs(s.time-10)<1;});
         await key(hostVideo,'p');
         await wait('Windows play reaches Android adapter',async()=>{const s=await state(pv);return !s.paused&&s.time>11;});
+        await host.action('discover');
+        await wait('browser player paused while searching',async()=>hostVideo.isAudioMuted() && (await state(hostVideo)).paused);
+        await hostVideo.executeJavaScript('document.querySelector("video").play().catch(()=>{});true',true);
+        await delay(1400);
+        assert.ok((await state(hostVideo)).paused && !(await state(pv)).paused);
+        await host.action('return-video');
+        await wait('browser playback rejoins',async()=>!hostVideo.isAudioMuted() && !(await state(hostVideo)).paused);
         await key(pv,'l');
         await wait('Android pause/seek reaches Windows',async()=>{const s=await state(hostVideo);return s.paused&&Math.abs(s.time-20)<1;});
         await key(pv,'p');
@@ -140,7 +147,20 @@ exports.run = async ({createDesktop,server,output,until}) => {
         for(const route of ['/same','/cross','/empty']){
             await phone.loadURL('https://www.kanju.ai'+route);
             const raw=await pv.executeJavaScript(sampleScript);
-            if(route==='/same')assert.equal(raw.active,true);
+            if(route==='/same'){
+                assert.equal(raw.active,true);
+                const media='document.querySelector("iframe").contentDocument.querySelector("video")';
+                const hold=read('desktop-app/src/media-handoff.js');
+                await pv.executeJavaScript(media+'.play()',true);
+                await pv.executeJavaScript(hold+"('hold')");
+                await pv.executeJavaScript(media+'.play().catch(()=>{});true',true);
+                await delay(350);
+                assert.ok(await pv.executeJavaScript(media+'.paused && '+media+'.muted'));
+                assert.deepEqual((await pv.executeJavaScript(sampleScript)).events,[]);
+                await pv.executeJavaScript(hold+"('restore')");
+                await pv.executeJavaScript(media+'.play()',true);
+                assert.equal(await pv.executeJavaScript(media+'.paused'),false);
+            }
             else assert.equal(raw.reason,route==='/cross'?'cross_origin_frame':'no_video');
         }
         // Reverse the roles. Android finds the current episode on the original

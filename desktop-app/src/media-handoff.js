@@ -1,10 +1,11 @@
-/* Pause (and mute autoplay attempts) while an independent player is loading.
+/* Pause (and mute autoplay attempts) during handoff or while browsing.
  * No reload: the site's blob and episode remain alive for explicit fallback. */
 ((action) => {
     function visit(win, depth = 0) {
         if (depth > 5) return;
         try {
             if (action === 'hold') {
+                win.__twDesktopPlayer?.park?.();
                 if (!win.__twMediaHold) {
                     const saved = new Map();
                     const pause = event => {

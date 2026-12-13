@@ -294,9 +294,8 @@ public final class MainActivity extends ComponentActivity {
             }
         });
         roomContainer.addView(roomWebView, new FrameLayout.LayoutParams(-1, -1));
-        roomPage=new RoomPageController(this,roomWebView,roomContainer,SERVER_ORIGIN,()->{
-            if(sessionActive && foreground && !destroyed){final int epoch=++bridgeGeneration;mainHandler.post(()->tickBridge(epoch));}
-        },()->{cancelPendingMicrophone();appliedProgramRevision=0;++bridgeGeneration;},this::openExternal);
+        roomPage=new RoomPageController(this,roomWebView,roomContainer,SERVER_ORIGIN,this::restartBridge,
+            ()->{cancelPendingMicrophone();appliedProgramRevision=0;++bridgeGeneration;},this::openExternal);
         try (InputStream input = getAssets().open("media-discovery.js")) {
             ByteArrayOutputStream output = new ByteArrayOutputStream();
             byte[] bytes = new byte[4096]; int count;
@@ -555,8 +554,7 @@ public final class MainActivity extends ComponentActivity {
         bootstrapRoomPage();
         showVideoTab();
         openProgramPage(videoUrl);
-        final int generation = ++bridgeGeneration;
-        mainHandler.post(() -> tickBridge(generation));
+        restartBridge();
     }
 
     private void reportError(String message) {setStatus(message);Toast.makeText(this,message,Toast.LENGTH_LONG).show();}
@@ -588,14 +586,22 @@ public final class MainActivity extends ComponentActivity {
         if(episodePicker!=null)episodePicker.close();
         pendingSetupSelection=null;
         originalFinderActive=original;
+        boolean leavingPlayer=sessionActive && !finding;
         finding=true;navigationBack.setEnabled(true);hideKeyboard();
+        ++bridgeGeneration;
+        mainHandler.removeCallbacks(prepareTick);
         exitNativeFullscreen();hideFullscreenVideo();nativePlayer.pauseLocally();destroyCompanion();
-        videoWebView.evaluateJavascript("window.__twAndroidPage?.pause();document.querySelectorAll('video,audio').forEach(v=>v.pause())",null);
+        parkMediaPage(videoWebView);
+        if(leavingPlayer && trustedRoomPage()) {
+            // Save the last sample and drop only playback sync, not voice/chat.
+            roomWebView.evaluateJavascript("window.TogetherWatchMobile?.receive({active:false,program_revision:"+programRevision+"})",null);
+        }
         nativePlayerView.setVisibility(View.GONE);videoWebView.setVisibility(View.GONE);
         catalogWebView.setVisibility(original?View.GONE:View.VISIBLE);
         if(originalFinderWebView!=null) {
             originalFinderWebView.setVisibility(original?View.VISIBLE:View.GONE);
-            if(!original)pauseFinder(originalFinderWebView);
+            if(original && foreground)resumeMediaPage(originalFinderWebView,true);
+            else parkMediaPage(originalFinderWebView);
         }
         setupPanel.setVisibility(View.GONE);mainContent.setVisibility(View.VISIBLE);browserToolbar.setVisibility(View.VISIBLE);
         findViewById(R.id.finderToolbar).setVisibility(View.VISIBLE);
@@ -607,13 +613,30 @@ public final class MainActivity extends ComponentActivity {
         updateRoomControls();
     }
 
-    private void pauseFinder(WebView view) {
-        if(view!=null)view.evaluateJavascript("document.querySelectorAll('video,audio').forEach(v=>v.pause())",null);
+    private void setPageMuted(WebView view,boolean muted) {
+        // Covers cross-origin frames which the page script cannot reach.
+        if(WebViewFeature.isFeatureSupported(WebViewFeature.MUTE_AUDIO))WebViewCompat.setAudioMuted(view,muted);
+    }
+
+    private void parkMediaPage(WebView view) {
+        if(view==null)return;
+        setPageMuted(view,true);
+        view.getSettings().setMediaPlaybackRequiresUserGesture(true);
+        view.evaluateJavascript(handoffScript+"('hold')",null);
+        view.onPause();
+    }
+
+    private void resumeMediaPage(WebView view,boolean webPlayback) {
+        if(!foreground || view==null)return;
+        view.onResume();
+        view.getSettings().setMediaPlaybackRequiresUserGesture(!webPlayback);
+        view.evaluateJavascript(handoffScript+"('restore')",null);
+        setPageMuted(view,!webPlayback);
     }
 
     private void hideFinders() {
         catalogWebView.setVisibility(View.GONE);
-        if(originalFinderWebView!=null){pauseFinder(originalFinderWebView);originalFinderWebView.setVisibility(View.GONE);}
+        if(originalFinderWebView!=null){parkMediaPage(originalFinderWebView);originalFinderWebView.setVisibility(View.GONE);}
     }
 
     private void openFinderPage(String url) {
@@ -631,7 +654,8 @@ public final class MainActivity extends ComponentActivity {
         if(!sessionActive)return;
         if(episodePicker!=null)episodePicker.close();
         hideFinders();finding=false;
-        nativePlayer.resumeLoading();
+        resumeRoomMedia();
+        restartBridge();
         nativePlayerView.setVisibility(nativePlayer.isActive()?View.VISIBLE:View.GONE);
         videoWebView.setVisibility(nativePlayer.isActive()?View.GONE:View.VISIBLE);
         setupPanel.setVisibility(View.GONE);mainContent.setVisibility(View.VISIBLE);
@@ -778,6 +802,7 @@ public final class MainActivity extends ComponentActivity {
         if(episodePicker!=null)episodePicker.close();
         hideFullscreenVideo();
         hideFinders();
+        boolean returningFromFinder=finding;
         finding=false;
         // Reloading a failed URL is not a room episode change. Keep the applied
         // revision, otherwise the bridge can reset the episode's timeline.
@@ -790,7 +815,10 @@ public final class MainActivity extends ComponentActivity {
         preparation.start(android.os.SystemClock.elapsedRealtime());
         mainHandler.removeCallbacks(prepareTick);
         mainHandler.post(prepareTick);
+        if(foreground)videoWebView.onResume();
+        setPageMuted(videoWebView,true);
         videoWebView.getSettings().setMediaPlaybackRequiresUserGesture(true);
+        if(returningFromFinder)restartBridge();
         browserToolbar.setVisibility(View.VISIBLE);statusText.setVisibility(View.VISIBLE);
         nativePlayerView.setVisibility(View.GONE);videoWebView.setVisibility(View.VISIBLE);showVideoTab();
         if(MediaSourcePolicy.preferWeb(page)) videoWebView.loadUrl("about:blank");
@@ -905,8 +933,13 @@ public final class MainActivity extends ComponentActivity {
         if (nativeFullscreen || fullscreenView != null) applyImmersive(true);
     }
 
+    private void restartBridge() {
+        if(destroyed || !foreground || !sessionActive || finding)return;
+        final int generation=++bridgeGeneration;
+        mainHandler.post(()->tickBridge(generation));
+    }
     private void tickBridge(int generation) {
-        if (destroyed || !foreground || !sessionActive || generation != bridgeGeneration) return;
+        if (destroyed || !foreground || !sessionActive || finding || generation != bridgeGeneration) return;
         if(!trustedRoomPage()){scheduleBridge(generation);return;}
         roomWebView.evaluateJavascript("window.TogetherWatchMobile?.program()", result->{
             if(!bridgeCurrent(generation))return;
@@ -919,7 +952,7 @@ public final class MainActivity extends ComponentActivity {
         String url=roomWebView.getUrl();
         return roomPage.isReady() && UrlPolicy.isTrustedServerUrl(url,SERVER_HOST) && ("/mobile-room/"+activeRoom).equals(Uri.parse(url).getPath());
     }
-    private boolean bridgeCurrent(int generation) {return !destroyed && foreground && sessionActive && generation==bridgeGeneration && trustedRoomPage();}
+    private boolean bridgeCurrent(int generation) {return !destroyed && foreground && sessionActive && !finding && generation==bridgeGeneration && trustedRoomPage();}
     private void scheduleBridge(int generation) {mainHandler.postDelayed(()->tickBridge(generation),300);}
     private boolean currentProgramPage() {
         if(programSelection==null)return false;
@@ -1227,6 +1260,7 @@ public final class MainActivity extends ComponentActivity {
         }catch(Exception ignored){}
         hideFullscreenVideo();
         destroyCompanion();
+        setPageMuted(videoWebView,true);
         if(resolverPageReady && (programRevision==0 || currentProgramPage())) {
             webHandoff.begin(videoPageGeneration,programRevision);
             videoWebView.evaluateJavascript(handoffScript+"('hold')",null);
@@ -1264,9 +1298,8 @@ public final class MainActivity extends ComponentActivity {
         videoWebView.setVisibility(View.VISIBLE);
         preferWebThisPage = true;
         mainHandler.removeCallbacks(prepareTick);
-        videoWebView.getSettings().setMediaPlaybackRequiresUserGesture(false);
+        resumeMediaPage(videoWebView,true);
         if(keepPage){
-            videoWebView.evaluateJavascript(handoffScript+"('restore')",null);
             readyWebSamples=0;showVideoTab();
             setStatus("已保留本集的网页播放器；如果画面暂停，点一下播放。");return;
         }
@@ -1399,7 +1432,9 @@ public final class MainActivity extends ComponentActivity {
             return UrlPolicy.normalizeHttpsUrl(url).isEmpty();
         }
         @Override public void onPageFinished(WebView view,String url) {
-            if(!catalogue && finding && originalFinderActive && !pageLayoutScript.isEmpty())view.evaluateJavascript(pageLayoutScript,null);
+            if(catalogue)return;
+            if(!foreground || !finding || !originalFinderActive)parkMediaPage(view);
+            else if(!pageLayoutScript.isEmpty())view.evaluateJavascript(pageLayoutScript,null);
         }
         @Override public void onPageStarted(WebView view,String url,Bitmap icon) {
             if(catalogue && catalogMetadata!=null)catalogMetadata.navigation();
@@ -1484,7 +1519,7 @@ public final class MainActivity extends ComponentActivity {
             resolverPageReady=UrlPolicy.isHttpsWebUrl(url);
             videoLoading=false;
             if(!pageLayoutScript.isEmpty())view.evaluateJavascript(pageLayoutScript,null);
-            if(finding)return;
+            if(finding || !foreground){parkMediaPage(view);return;}
             if (!sessionActive || nativePlayer.isActive() || !UrlPolicy.isHttpsWebUrl(url)) return;
             int generation = videoPageGeneration;
             if(programRevision>0){
@@ -2229,12 +2264,20 @@ public final class MainActivity extends ComponentActivity {
         closeRoutingPopup();
         ++bridgeGeneration;
         if (nativePlayer != null) nativePlayer.pauseLocally();
-        if(videoWebView!=null)videoWebView.evaluateJavascript("window.__twAndroidPage?.pause();document.querySelectorAll('video,audio').forEach(v=>v.pause())",null);
-        pauseFinder(originalFinderWebView);
+        parkMediaPage(videoWebView);
+        parkMediaPage(originalFinderWebView);
         if (roomWebView != null && UrlPolicy.isTrustedServerUrl(roomWebView.getUrl(), SERVER_HOST)) {
             roomWebView.evaluateJavascript("window.TogetherWatchMobile?.suspend()", null);
         }
         super.onStop();
+    }
+
+    private void resumeRoomMedia() {
+        if(!sessionActive || finding || !foreground)return;
+        if(!nativePlayer.isActive() && !webHandoff.matches(videoPageGeneration,programRevision))
+            resumeMediaPage(videoWebView,preferWebThisPage);
+        else videoWebView.onResume();
+        nativePlayer.resumeLoading();
     }
 
     @Override
@@ -2243,12 +2286,12 @@ public final class MainActivity extends ComponentActivity {
         foreground = true;
         if(roomPage!=null)roomPage.resume();
         updateFullscreenBack();
-        if(nativePlayer!=null && sessionActive && !finding)nativePlayer.resumeLoading();
+        if(finding && originalFinderActive)resumeMediaPage(originalFinderWebView,true);
+        resumeRoomMedia();
         if(clientUpdates!=null)clientUpdates.check(false);
-        if (sessionActive) {
+        if (sessionActive && !finding) {
             mainHandler.removeCallbacks(prepareTick);mainHandler.post(prepareTick);
-            final int generation = ++bridgeGeneration;
-            mainHandler.post(() -> tickBridge(generation));
+            restartBridge();
         }
     }
 

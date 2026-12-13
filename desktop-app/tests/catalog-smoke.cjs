@@ -81,15 +81,14 @@ exports.run=async({createDesktop,server,output,until})=>{
                 assert.equal(await manual.webContents.executeJavaScript('typeof window.twSourceMetadata'),'undefined');
                 assert.equal(await manual.webContents.executeJavaScript('typeof require'),'undefined');
                 await finder.executeJavaScript('document.getElementById("discoveryClear").click()');
-                await until('clearing search closes verification window',()=>manual.isDestroyed());
+                // Cancellation keeps the verification session for a retry.
+                await until('clearing search parks the silent verification window',()=>
+                    !manual.isDestroyed() && !manual.isVisible() && manual.webContents.isAudioMuted());
                 assert.equal(host.verifications(),0);assert.equal(a.state().current,null);
                 await finder.executeJavaScript('document.getElementById("discoveryQuery").value="测试";document.getElementById("discoveryForm").requestSubmit()');
                 await until('challenge can be retried after cancellation',()=>finder.executeJavaScript('!!document.querySelector(".catalog-query-note button:not(:disabled)")'));
                 await finder.executeJavaScript('document.querySelector(".catalog-query-note button").click()');
-                await until('new verification window',()=>{
-                    manual=BrowserWindow.getAllWindows().find(w=>w.id!==a.win.id && w.webContents.getURL().startsWith('https://www.233dm.com/search/'));return !!manual;
-                });
-                await until('new verification button ready',()=>manual.webContents.executeJavaScript('!!document.getElementById("verify")'));
+                await until('retained verification button ready',()=>!manual.isDestroyed() && manual.webContents.executeJavaScript('!!document.getElementById("verify")'));
                 await manual.webContents.executeJavaScript('document.getElementById("verify").click()',true);
             }
             await until('unified search result',()=>finder.executeJavaScript('!!document.querySelector(".discovery-title-card button")'));
@@ -157,7 +156,15 @@ exports.run=async({createDesktop,server,output,until})=>{
             assert.equal((await picker.executeJavaScript('twSourceMetadata.request("bad-search","search",{source:"kanju",q:"test",url:"https://example.invalid"})')).status,'unavailable');
             assert.deepEqual([...host.otherHosts],[]);
             assert.equal(await picker.executeJavaScript('document.querySelector("#discoveryEpisodes [aria-current]").getAttribute("href")'),api.selection(source,item,episode(1)).path);
+            if(source==='kanju')await b.action('discover');
             await picker.executeJavaScript('document.querySelectorAll("#discoveryEpisodes a")[1].click()');
+            if(source==='kanju'){
+                await until('new episode reaches guest room',()=>b.state().roomView.webContents.executeJavaScript('window.TogetherWatchMobile.program()?.revision===2'));
+                await delay(1600);
+                assert.ok(b.state().browsing && b.state().video.webContents.isAudioMuted(),'host cannot interrupt guest search');
+                assert.equal(b.state().video.webContents.getURL(),api.selection(source,item,episode(1)).page);
+                await b.action('return-video');
+            }
             await until('invited guest changes episode',()=>b.state().video.webContents.getURL()===api.selection(source,item,episode(2)).page);
             await b.action('original'); await until('guest reopens web playback for new episode',()=>!!b.state().selected);
             assert.equal(a.state().episodeView,null);assert.equal(a.state().roomView,roomView);assert.equal(a.state().current.room,id);

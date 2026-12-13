@@ -236,12 +236,23 @@ class AndroidProjectTests(unittest.TestCase):
 
     def test_back_preserves_catalogue_original_finder_and_room(self):
         activity = (ANDROID / "app/src/main/java/cloud/watchtogethernow/mobile/MainActivity.java").read_text(encoding="utf-8")
-        finder = activity.split('private void showFinder(boolean original)', 1)[1].split('private void pauseFinder', 1)[0]
+        finder = activity.split('private void showFinder(boolean original)', 1)[1].split('private void setPageMuted', 1)[0]
+        self.assertIn('++bridgeGeneration', finder)
+        self.assertIn('nativePlayer.pauseLocally()', finder)
+        self.assertIn('parkMediaPage(videoWebView)', finder)
+        self.assertIn('receive({active:false', finder)
+        self.assertNotIn('.suspend()', finder)  # Switching views must not end voice.
+        self.assertIn('WebViewCompat.setAudioMuted(view,muted)', activity)
+        bridge = activity.split('private void tickBridge(int generation)', 1)[1].split('private void samplePlayer(', 1)[0]
+        self.assertLess(bridge.index('|| finding ||'), bridge.index('applyRoomProgram('))
+        self.assertIn('!finding && generation==bridgeGeneration', bridge)
         self.assertIn('if(catalogWebView.getUrl()==null)catalogWebView.loadUrl', finder)
         self.assertNotIn('videoWebView.loadUrl', finder)
         resume = activity.split('private void resumePlayback()', 1)[1].split('private void chooseCurrentPage', 1)[0]
         self.assertNotIn('.loadUrl(', resume)
         self.assertNotIn('startResolved', resume)
+        self.assertIn('resumeRoomMedia()', resume)
+        self.assertIn('restartBridge()', resume)
         back = activity.split('private void handleBackNavigation()', 1)[1].split('protected void onStop', 1)[0]
         self.assertIn('catalogueBackScript.trim()', back)
         self.assertIn('if("\\"home\\"".equals(handled))finish()', back)

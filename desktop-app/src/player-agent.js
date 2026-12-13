@@ -121,5 +121,14 @@
         }
         return true;
     }
-    window.__twDesktopPlayer = { sample, apply, focus, canHold, beginHold, endHold, overlay(data) { window.__twDanmakuOverlay?.set(video,data); } };
+    function park() {
+        // Leaving the player is local, even just after a trusted click/seek.
+        // Don't replay stale input as a room-wide pause on the next sample.
+        userUntil = 0;
+        events = [];
+        pending = null;
+        endHold(false);
+        video?.pause();
+    }
+    window.__twDesktopPlayer = { sample, apply, focus, canHold, beginHold, endHold, park, overlay(data) { window.__twDanmakuOverlay?.set(video,data); } };
 })();

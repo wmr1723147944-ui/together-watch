@@ -155,6 +155,25 @@ exports.run = async ({createDesktop, server, output, until}) => {
         await control(bw, 'const v=document.querySelector("video");v.playbackRate=1.5;v.play()');
         await until('built-in reverse play and speed', () => aw.executeJavaScript('!document.querySelector("video").paused && document.querySelector("video").playbackRate===1.5'));
         const room = a.state().roomView.webContents;
+        await a.action('back');
+        assert.equal(a.state().browsing,true);
+        assert.equal(aw.isAudioMuted(),true);
+        assert.equal(a.state().video.webContents.isAudioMuted(),true);
+        await until('Back pauses the local player',()=>aw.executeJavaScript('video.paused'));
+        const parkedTime=await aw.executeJavaScript('video.currentTime');
+        await aw.executeJavaScript('video.play().catch(()=>{});true',true);
+        await delay(1700);
+        assert.ok(await aw.executeJavaScript('video.paused && Math.abs(video.currentTime-'+parkedTime+')<.5'),'autoplay cannot resume the hidden player');
+        assert.ok(await bw.executeJavaScript('!video.paused && video.currentTime>'+parkedTime+'+1'),'the other viewer keeps playing');
+        assert.equal(a.state().roomView.webContents,room);
+        await a.action('return-video');
+        assert.equal(aw.isAudioMuted(),false);
+        assert.equal(a.state().video.webContents.isAudioMuted(),true);
+        await until('rejoin at the current room position',async()=>{
+            const t=await bw.executeJavaScript('video.currentTime');
+            return aw.executeJavaScript('!video.paused && Math.abs(video.currentTime-'+t+')<1.5');
+        });
+        console.log('BACK PASS: local video stays paused, peer keeps playing, explicit return resyncs.');
         if(process.env.TW_SMOKE_ROOM_DESIGN_ONLY==='1'){
             await require('./room-design-smoke.cjs').run({client:a,peer:b,server,output,until});
             return;
