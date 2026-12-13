@@ -60,7 +60,7 @@ exports.run=async({createDesktop,server,output,until})=>{
         console.log('EPISODES: built-in player ready; entering fullscreen');
         assert.equal(await player.executeJavaScript('typeof window.desktop'),'undefined');
         assert.equal(await player.executeJavaScript('typeof window.twPlayer.episodes'),'function');
-        await player.executeJavaScript('document.getElementById("player-fullscreen").click()',true);
+        await host.action('fullscreen');
         await until('native fullscreen event',()=>host.state().full);
         console.log('EPISODES: fullscreen ready; opening drawer');
         await player.executeJavaScript('document.dispatchEvent(new MouseEvent("mousemove"))');

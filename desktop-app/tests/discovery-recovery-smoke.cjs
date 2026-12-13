@@ -41,7 +41,7 @@ exports.run=async({createDesktop,server,until})=>{
             try{await until(name+' automatic player without choosing a candidate',()=>!!c.state().builtin,late?30000:19000);}
             catch(err){
                 const frames=c.state().video.webContents.mainFrame.framesInSubtree;
-                console.log('DISCOVERY DIAGNOSTIC',name,await c.win.webContents.executeJavaScript('JSON.stringify([gateText.textContent,modeLabel.textContent,document.querySelector("#status").textContent,mediaChoices.options.length])'),
+                console.log('DISCOVERY DIAGNOSTIC',name,await c.win.webContents.executeJavaScript('JSON.stringify([gateText.textContent,document.querySelector("#status").textContent,mediaChoices.options.length])'),
                     JSON.stringify(await Promise.all(frames.map(f=>f.executeJavaScript('(()=>{const v=document.querySelector("video"),r=v?.getBoundingClientRect();return [location.pathname,document.visibilityState,v?.preload,v?.readyState,v?.duration,v?.error?.code,document.querySelectorAll("iframe").length,innerWidth,innerHeight,r?.width,r?.height,v?.__twEncryptedListener,v?.querySelectorAll("source").length]})()').catch(()=>null)))));
                 throw err;
             }

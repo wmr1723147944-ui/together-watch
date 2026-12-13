@@ -3,14 +3,16 @@
     const video = document.getElementById('video'), notice = document.getElementById('notice');
     const levels = document.getElementById('levels');
     const episodes=document.getElementById('episodes');
-    let hls = null, loadId = 0, watchdog = null, failed = '', position = 0, cropped = false, reusable = false;
+    const menu=document.getElementById('picture-menu'),fit=document.getElementById('fit');
+    const levelRow=document.getElementById('source-level');
+    let hls = null, loadId = 0, watchdog = null, failed = '', position = 0, reusable = false;
     let currentResource='',networkNote='';
     const hasFrame = () => video.readyState >= 2 && video.videoWidth > 0
         && (video.getVideoPlaybackQuality?.().totalVideoFrames || 0) > 0;
     function fail(message, canReuse = false) {
         reusable = canReuse && !networkNote;
         failed = networkNote || message; clearTimeout(watchdog); video.pause(); hls?.stopLoad();
-        notice.textContent = failed + ' 可在「更多」里换片，或点「用原网页播放」。'; notice.hidden = false;
+        notice.textContent = failed + ' 可选集换源，或在「更多」中打开原网页。'; notice.hidden = false;
     }
     function destroy() {
         ++loadId; currentResource='';networkNote='';clearTimeout(watchdog); hls?.destroy(); hls = null;
@@ -24,6 +26,7 @@
         const id = loadId;
         notice.textContent = '正在加载公开媒体…'; notice.hidden = false;
         levels.replaceChildren(new Option('自动', '-1')); levels.disabled = true;
+        levelRow.hidden=true;
         watchdog = setTimeout(() => { if (id === loadId && !hasFrame()) fail('20 秒内没有解码出视频画面：可能是源站、网络或编码不兼容。', true); }, 20000);
         if (item.kind === 'hls' && window.Hls?.isSupported()) {
             // Start conservatively; adapt upwards after measured throughput.
@@ -43,6 +46,7 @@
                 if (id !== loadId) return;
                 hls.levels.forEach((level, i) => levels.add(new Option(level.height ? level.height + 'p' : '线路 ' + (i + 1), String(i))));
                 levels.disabled = hls.levels.length < 2;
+                levelRow.hidden=levels.disabled;
             });
             hls.loadSource(item.url); hls.attachMedia(video);
         } else if (item.kind === 'hls' && !video.canPlayType('application/vnd.apple.mpegurl')) fail('当前设备不支持该 HLS 视频。');
@@ -55,7 +59,8 @@
     video.addEventListener('canplay', () => {
         if (failed) return;
         if(hasFrame())clearTimeout(watchdog);
-        notice.textContent = hasFrame() ? '已就绪，点击视频播放；也可由房间成员同步开始。' : '线路已加载，正在确认视频画面…';
+        notice.hidden=hasFrame();
+        if(!notice.hidden)notice.textContent='线路已加载，正在确认视频画面…';
     });
     video.addEventListener('playing', () => { if (!failed) notice.hidden = true; });
     video.addEventListener('dblclick',event=>{
@@ -69,7 +74,6 @@
             if(video.ended)video.currentTime=0;
             video.play().catch(()=>{notice.textContent='暂时无法继续播放，请使用播放按钮重试。';notice.hidden=false;});
         }else video.pause();
-        showControls();
     },true);
     video.addEventListener('encrypted', () => fail('检测到 DRM 保护，请使用原网页及自己的观看权限。'));
     video.addEventListener('error', () => {
@@ -77,29 +81,48 @@
         fail(video.error?.code === 3 ? '设备无法解码这段视频。' : '媒体加载失败：地址失效、访问权限、跨域或编码不兼容。', video.error?.code === 3);
     });
     levels.onchange = () => { if (hls) hls.currentLevel = Number(levels.value); };
-    document.getElementById('fit').onclick = () => { cropped = !cropped; video.style.objectFit = cropped ? 'cover' : 'contain'; };
+    fit.onclick=()=>window.twPlayer?.fit();
     episodes.onclick=async()=>{if(!episodes.disabled)try{await window.twPlayer.episodes();}catch{notice.textContent='选集未能打开，请退出全屏后重试。';notice.hidden=false;}};
-    document.getElementById('player-fullscreen').onclick=()=>{
-        const request=document.fullscreenElement?document.exitFullscreen():document.documentElement.requestFullscreen();
-        request?.catch(()=>{notice.textContent='请按 F11 进入或退出全屏。';notice.hidden=false;});
-    };
+    document.getElementById('player-fullscreen').onclick=()=>window.twPlayer?.exitFullscreen();
     let controlsTimer,fullscreen=false;
-    function showControls(){document.body.classList.add('show-controls');clearTimeout(controlsTimer);controlsTimer=setTimeout(()=>document.body.classList.remove('show-controls'),2500);}
-    function pointerControls(){document.body.classList.remove('keyboard-controls');showControls();}
+    function hideControls(){clearTimeout(controlsTimer);document.body.classList.remove('show-controls');}
+    function showControls(){
+        if(!fullscreen)return;
+        document.body.classList.add('show-controls');
+        clearTimeout(controlsTimer);controlsTimer=setTimeout(hideControls,1800);
+    }
+    function pointerControls(event){
+        document.body.classList.remove('keyboard-controls');
+        if(event.clientY<=64)showControls();else hideControls();
+    }
+    function dismissPicture(){
+        if(!menu.matches(':popover-open'))return false;
+        menu.hidePopover();
+        return true;
+    }
     document.addEventListener('mousemove',pointerControls);document.addEventListener('pointerdown',pointerControls);
     document.addEventListener('keydown',event=>{
         // Only keyboard navigation pins focused controls. Mouse-click focus
         // must not make a fullscreen button stay visible indefinitely.
-        if(event.key==='Tab')document.body.classList.add('keyboard-controls');
-        showControls();
+        if(event.key==='Tab'){document.body.classList.add('keyboard-controls');showControls();}
     });
     document.addEventListener('focusin',showControls);
-    window.addEventListener('blur',()=>{clearTimeout(controlsTimer);document.body.classList.remove('show-controls','keyboard-controls');});
+    window.addEventListener('blur',()=>{hideControls();document.body.classList.remove('keyboard-controls');dismissPicture();});
     window.__twBuiltin = { load, destroy, state: () => ({ error: failed, ready: hasFrame() && !failed, reusable }),
+        picture(){menu.showPopover();document.getElementById('enhancement').focus();},
+        dismissPicture,
         noPublicAddress(resource) {
             if(resource!==currentResource)return;
             networkNote='已识别本集，但这台电脑没有解析到可用的公网 IPv4 地址，内置播放器不能连接这个片源。';
             if(failed)fail(networkNote);
         },
-        fullscreen(enabled, crop) { if(enabled && !fullscreen)showControls();fullscreen=!!enabled;document.body.classList.toggle('full', enabled); video.style.objectFit = crop ? 'cover' : 'contain'; } };
+        fullscreen(enabled, crop) {
+            const changed=fullscreen!==!!enabled;
+            fullscreen=!!enabled;
+            document.body.classList.toggle('full',fullscreen);
+            if(changed){dismissPicture();if(fullscreen)showControls();else hideControls();}
+            video.style.objectFit = crop ? 'cover' : 'contain';
+            fit.setAttribute('aria-pressed',String(!!crop));
+            fit.textContent=crop?'恢复完整画面':'铺满屏幕（裁边）';
+        } };
 })();

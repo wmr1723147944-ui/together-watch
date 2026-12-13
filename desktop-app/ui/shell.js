@@ -1,6 +1,6 @@
 'use strict';
 const $ = id => document.getElementById(id);
-let room = '', finderMode = 'catalog', gate = false, manualWeb = false, inline = false;
+let room = '', finderMode = 'catalog', gate = false, manualWeb = false, builtin = false, browsing = false;
 const LEGAL_VERSION = '2026-07-28';
 for(const id of ['checkUpdates','checkRoomUpdates'])$(id).onclick=()=>window.desktop.action('check-updates');
 let entryMode = 'join', submitting = false;
@@ -12,7 +12,7 @@ $('room').oninput = () => { $('source').disabled = !!$('room').value.trim(); };
 $('roomLabel').onclick = () => window.desktop.action('copy-room');
 function closeEntry() { $('setup').close(); $('setup').hidden=true; }
 function finder() { room=''; closeEntry(); document.body.classList.toggle('catalog-home',finderMode==='catalog'); $('tools').hidden = true; $('finderTools').hidden = finderMode==='catalog'; $('placeholder').hidden = true; $('home').hidden=false; $('settings').hidden=false; }
-function joined(id) { closeEntry(); document.body.classList.remove('catalog-home'); room = id; $('roomLabel').textContent = `复制房间号 · ${room}`; $('tools').hidden = false; $('finderTools').hidden = true; $('placeholder').hidden = !gate; $('home').hidden = true; $('settings').hidden = true; }
+function joined(id) { closeEntry(); document.body.classList.remove('catalog-home'); room = id; $('roomLabel').title = '复制房间号 · '+room; $('tools').hidden = false; $('finderTools').hidden = true; $('placeholder').hidden = !gate; $('home').hidden = true; $('settings').hidden = true; }
 function showEntry() {
     $('setup').hidden=false;
     if (!$('setup').open) $('setup').showModal();
@@ -23,14 +23,26 @@ $('setup').addEventListener('cancel',event=>{event.preventDefault();if(!submitti
 $('startForm').addEventListener('invalid',event=>{const details=event.target.closest('details');if(details)details.open=true;},true);
 $('home').onclick = () => window.desktop.action('home');
 $('previous').onclick = () => window.desktop.action('back');
-$('more').onclick = () => window.desktop.action({type:'tools',expanded:$('roomMore').hidden});
+const panels=document.querySelectorAll('#roomMore [data-panel]');
+function showPanel(id) {
+    for(const button of panels) {
+        const active=button.dataset.panel===id;
+        $(button.dataset.panel).hidden=!active;
+        button.setAttribute('aria-pressed',String(active));
+    }
+}
+for(const button of panels)button.onclick=()=>showPanel(button.dataset.panel);
+$('more').onclick = () => {
+    if($('roomMore').hidden)showPanel('roomOptions');
+    window.desktop.action({type:'tools',expanded:$('roomMore').hidden});
+};
+$('pictureSettings').onclick=()=>window.desktop.action('picture');
 $('leave').onclick = () => window.desktop.action('leave');
 $('finder-catalog').onclick = () => window.desktop.action('discover');
-$('change-film').onclick = () => window.desktop.action('discover');
 $('gateOriginal').onclick = () => window.desktop.action('original');
 $('gateRetry').onclick = () => window.desktop.action('retry-source');
 $('gateChange').onclick = () => window.desktop.action('discover');
-$('gateChoices').onclick = async () => {await window.desktop.action({type:'tools',expanded:true}); $('mediaChoices').focus();};
+$('gateChoices').onclick = async () => {showPanel('lineOptions');await window.desktop.action({type:'tools',expanded:true}); $('mediaChoices').focus();};
 $('finder-kanju').onclick = () => window.desktop.action('kanju');
 $('finder-pick').onclick = () => window.desktop.action('pick-current');
 for (const action of ['finder-back','finder-reload','finder-browser']) $(action).onclick = () => window.desktop.action(action);
@@ -51,7 +63,7 @@ async function enterRoom() {
     finally { submitting=false; $('start').disabled = false; $('cancelEntry').disabled=false; }
 }
 $('startForm').onsubmit = event => {event.preventDefault();enterRoom();};
-for (const action of ['reload','invite','detect','fullscreen','settings','discover','return-video','cinema','scan-media','original','kanju','pick-current']) $(action).onclick = () => window.desktop.action(action);
+for (const action of ['reload','invite','detect','fullscreen','settings','return-video','cinema','scan-media','original','pick-current']) $(action).onclick = () => window.desktop.action(action);
 $('discover').onclick = () => window.desktop.action('episodes');
 $('mediaChoices').onchange = () => { $('play-media').disabled = !$('mediaChoices').value; };
 $('play-media').onclick = async () => {
@@ -70,8 +82,11 @@ window.desktop.onStatus(data => {
     if (typeof data.gate === 'boolean') { gate=data.gate; $('placeholder').hidden=!room || !gate; }
     if (data.gateText) $('gateText').textContent=data.gateText;
     if (typeof data.manualWeb === 'boolean') manualWeb=data.manualWeb;
-    if (typeof data.inline === 'boolean') inline=data.inline;
-    if(data.playbackPhase)$('modeLabel').textContent=({inline:'兼容播放 · 仅视频',web:'网页播放',builtin:'内置播放',source_failed:'来源未就绪',awaiting_frame:'等待首帧',identifying:'正在识别'})[data.playbackPhase]||'准备播放';
+    if (typeof data.builtin === 'boolean') builtin=data.builtin;
+    if (typeof data.browsing === 'boolean') browsing=data.browsing;
+    $('pictureSettings').hidden=!builtin || browsing;
+    $('cinema').hidden=!manualWeb;
+    $('original').hidden=manualWeb;
     if (typeof data.host === 'boolean') $('gateChange').hidden=!data.host;
     if (data.message) { $('status').textContent = data.message; $('status').title = data.message; }
     if (data.finder) finder();
@@ -79,10 +94,10 @@ window.desktop.onStatus(data => {
     if (data.finderMode) { finderMode=data.finderMode; $('pick-current').hidden = finderMode === 'catalog'; $('finder-pick').hidden = finderMode === 'catalog'; if($('tools').hidden)finder(); }
     if (data.source) $('currentSource').value = data.source;
     if (typeof data.host === 'boolean') { $('discover').disabled = !data.host; $('discover').title = data.host ? '保留房间，选择其他影片或集数' : '由房主换片，你会自动跟随'; }
-    if (typeof data.browsing === 'boolean') { $('return-video').hidden=!data.browsing; $('fullscreen').hidden=data.browsing; }
+    if (typeof data.browsing === 'boolean') { $('return-video').hidden=!browsing; $('fullscreen').hidden=browsing || gate; $('discover').hidden=browsing; }
     if (typeof data.advanced === 'boolean') {
         $('roomMore').hidden=!data.advanced; $('tools').classList.toggle('expanded',data.advanced);
-        $('more').setAttribute('aria-expanded',String(data.advanced)); $('more').textContent=data.advanced?'收起选项':'更多 ···';
+        $('more').setAttribute('aria-expanded',String(data.advanced)); $('more').textContent=data.advanced?'收起':'更多 ···';
     }
     if (typeof data.cinema === 'boolean') $('cinema').textContent=data.cinema?'显示完整网页':'只显示视频区域';
     if (Array.isArray(data.candidates)) {

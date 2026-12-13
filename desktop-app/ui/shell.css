@@ -2,7 +2,7 @@
 * { box-sizing: border-box; }
 body { margin: 0; }
 /* Finder and setup keep their 72px header. In-room grid is 64px, plus
-   200px when expanded; its bottom aligns with policy.panelBounds. */
+   60px when expanded; its bottom aligns with policy.panelBounds. */
 header { height: 72px; display: flex; align-items: center; gap: 24px; padding: 12px 24px; background: #fff; border-bottom: 1px solid #e1e6ee; }
 .brand { display: flex; align-items: center; gap: 12px; font-size: 20px; font-weight: 750; white-space: nowrap; }
 .mark { display: block; width: 42px; height: 42px; flex-shrink: 0; }
@@ -39,26 +39,22 @@ a { color: #0785b3; }
 .primary:hover { background: #0785b3; }
 #error { color: #ba3657; min-height: 18px; font-size: 13px; }
 .hint { font-size: 12px; border-top: 1px solid #e5e9f0; padding-top: 18px; }
-#tools { height: 56px; background: #f7f9fc; border-bottom:1px solid #e1e6ee; }
-#tools.expanded { height:256px; }
-.room-actions { height:56px; margin:0; padding:8px 20px; }
-.watch-label { flex:1; font-size:14px; font-weight:650; }
-.watch-label small { font-size:12px; font-weight:400; margin-left:12px; color:#728095; }
-#roomMore { height:200px; padding:8px 20px; border-top:1px solid #e1e6ee; overflow-y:auto; }
-.extra-row { display:flex; gap:8px; align-items:center; min-height:43px; }
-.extra-row strong, .extra-row label { flex:0 0 80px; font-size:12px; font-weight:500; color:#728095; margin:0; }
-.extra-row button, .extra-row select { font-size:12px; padding:6px 10px; white-space:nowrap; }
-.extra-row select { flex:1; min-width:0; border:1px solid #dce3ed; border-radius:6px; background:white; color:#425269; }
-.room-options { justify-content:space-between; font-size:12px; color:#728095; border-top:1px solid #e1e6ee; }
-.room-options #roomLabel { flex:0 1 auto; overflow:hidden; text-overflow:ellipsis; }
+#roomMore {display:flex;align-items:center;gap:20px;height:60px;padding:0 18px}
+#tools [hidden]{display:none}
+#tools .tool-pages {display:flex;gap:3px;padding:3px;background:#16141c;border-radius:12px}
+#tools .tool-pages button {padding:7px 14px;border:0;background:transparent;color:#c5bfd0;font-size:13px;border-radius:9px}
+#tools .tool-pages button[aria-pressed=true]{background:#40354e;color:#f3e6ff}
+.extra-row {display:flex;gap:8px;align-items:center;flex:1;min-width:0}
+.extra-row button, .extra-row select {font-size:13px;padding:7px 12px;white-space:nowrap}
+.extra-row select {flex:1;min-width:0;border:1px solid #4a4445;border-radius:9px}
+#tools #roomMore #leave{margin-left:auto;color:#ffb2a3}
 .danger { color:#a83d53; }
-#sourceForm, nav { display: flex; gap: 8px; align-items: center; }
+nav { display: flex; gap: 8px; align-items: center; }
 #sourceForm input { margin: 0; padding: 6px 10px; flex: 1; min-width: 0; }
 #sourceForm button, nav button { font-size: 12px; padding: 8px 12px; white-space: nowrap; }
 #discover { background: #e1f4fc; color: #0785b3; border-color: #a6d8eb; }
 nav { margin-top: 6px; }
 nav.room-actions { margin-top:0; }
-#roomLabel { flex: 1; font-size: 12px; color: #728095; }
 #placeholder { width:calc(100% - clamp(300px,29vw,400px)); box-sizing:border-box; padding:clamp(24px,10vh,116px) 16px 20px; text-align:center; color:#536378; }
 #placeholder strong { font-size:20px; color:#263647; }
 #placeholder button { margin:4px; }
@@ -71,7 +67,6 @@ body:has(#tools:not([hidden])) .brand small {display:none}
 body:has(#tools:not([hidden])) #status {color:#bbb4b0;font-size:12px}
 #tools:not([hidden]) {display:contents}
 #tools .room-actions {padding:0 18px 0 8px;gap:6px}
-#tools #modeLabel {display:inline-block;margin:0 6px 0 0;padding:5px 9px;border-radius:6px;background:#332d3c;color:#dbcaed;font-size:11px}
 body:has(#tools:not([hidden]))>header button,#tools button,#placeholder button {border:1px solid #453b50;border-radius:18px;background:#2b2533;color:#eee7f4}
 #tools .room-actions button {height:36px;min-width:48px;padding:0 13px}
 #tools #invite {border-color:#dcc8f6;color:#32213e;background:#dcc8f6;font-weight:700}
@@ -79,9 +74,7 @@ body:has(#tools:not([hidden]))>header button,#tools button,#placeholder button {
 #tools button:focus-visible,#placeholder button:focus-visible {outline-color:#d7c1ff}
 #tools #roomMore {grid-column:1/-1;background:#211d28;border-color:#403a3c}
 #roomMore .extra-row select,#roomMore #currentSource {background:#302c2e;color:#eee7e1;border-color:#4a4445}
-#roomMore :is(strong,label,span,#roomLabel) {color:#c6bcb8}
-#tools #leave {color:#ffb29d} #tools .room-options {border-color:#413b3d}
-body #placeholder {grid-column:1/-1;align-self:start;padding:clamp(36px,15vh,140px) 16px;background:radial-gradient(ellipse at 50% 22%,#3d304c,transparent 69%);color:#c5bccc}
+body #placeholder {grid-column:1/-1;align-self:start;padding:clamp(30px,10vh,112px) 16px;background:radial-gradient(ellipse at 50% 22%,#3d304c,transparent 69%);color:#c5bccc}
 body #placeholder small {display:block;letter-spacing:.18em;color:#cfb7e7;font-size:10px;font-weight:700}
 body #placeholder::before {content:"";display:block;width:66px;height:52px;margin:0 auto 14px;background:linear-gradient(90deg,#bc9dcb 0 41%,transparent 41% 59%,#f4c8b4 59%) center bottom/48px 12px no-repeat,linear-gradient(150deg,#eadbf5,#b397c8) center top/62px 32px no-repeat;border-radius:5px}
 body #placeholder strong {display:block;margin-top:9px;font-size:28px;color:#f6eee9}
@@ -90,7 +83,6 @@ body #placeholder p {font-size:14px;margin:10px auto 22px}
 .media-tools button, .media-tools select { font: inherit; font-size: 12px; padding: 6px 10px; }
 .media-tools select { flex: 1; min-width: 0; background: #fff; color: #425269; border: 1px solid #dce3ed; border-radius: 7px; }
 #play-media { background: #0998cc; color: white; border-color: #0998cc; }
-#modeLabel { color: #0785b3; font-size: 12px; min-width: 50px; }
 [hidden] { display: none !important; }
 body:has(#tools:not([hidden])) header #checkUpdates {display:none}
 .catalog-home { background: #101215; color: #e5eaf0; }

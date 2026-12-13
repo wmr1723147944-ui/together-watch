@@ -45,18 +45,23 @@ exports.run=async({createDesktop,server,until,output})=>{
         assert.equal(data.program.source,'sample');assert.equal(data.program.item,'sintel');
         const room=c.state().current.room, roomView=c.state().roomView;
         assert.equal(c.state().video.getBounds().y,64);
-        assert.deepEqual(await shell.executeJavaScript('Array.from(document.querySelectorAll(".room-actions button")).filter(b=>!b.hidden).map(b=>b.textContent)'),['选集','邀请朋友','全屏','更多 ···']);
+        assert.deepEqual(await shell.executeJavaScript('Array.from(document.querySelectorAll(".room-actions button")).filter(b=>!b.hidden && !["fullscreen","pictureSettings"].includes(b.id)).map(b=>b.textContent)'),['选集 / 换源','邀请朋友','更多 ···']);
         assert.ok(await shell.executeJavaScript('document.getElementById("roomMore").hidden && document.getElementById("settings").hidden'));
         await shell.executeJavaScript('document.getElementById("more").click()');
-        await until('advanced options expand above native video',()=>c.state().video.getBounds().y===264);
+        await until('advanced options expand above native video',()=>c.state().video.getBounds().y===124);
         await until('options rendered',()=>shell.executeJavaScript('!document.getElementById("roomMore").hidden'));
         assert.equal(c.state().current.room,room);assert.equal(c.state().roomView,roomView);
         assert.ok(await shell.executeJavaScript('document.getElementById("more").getAttribute("aria-expanded")==="true"'));
         for(const width of [980,1360]) {
             c.win.setContentSize(width,850);
-            assert.ok(await shell.executeJavaScript('document.documentElement.scrollWidth<=innerWidth && document.getElementById("sourceForm").getBoundingClientRect().bottom<=264'));
+            assert.ok(await shell.executeJavaScript(`[...document.querySelectorAll('[data-panel]')].every(btn=>{
+                btn.click();
+                const row=document.getElementById(btn.dataset.panel);
+                return document.documentElement.scrollWidth<=innerWidth && row.getBoundingClientRect().bottom<=124
+                    && row.getBoundingClientRect().height>0 && document.querySelectorAll('.extra-row:not([hidden])').length===1;
+            })`));
         }
-        fs.writeFileSync(path.join(output,'room-controls-expanded.png'),(await shell.capturePage({x:0,y:0,width:1360,height:264})).toPNG());
+        fs.writeFileSync(path.join(output,'room-controls-expanded.png'),(await shell.capturePage({x:0,y:0,width:1360,height:124})).toPNG());
         await c.action('back');assert.equal(c.state().browsing,false,'back closes options before navigating');
         assert.equal(c.state().video.getBounds().y,64);
         await new Promise(resolve=>setTimeout(resolve,250));
@@ -71,6 +76,10 @@ exports.run=async({createDesktop,server,until,output})=>{
         await c.action('home');
         assert.equal(c.state().roomView,roomView,'recommendations must not recreate or disconnect room');
         assert.equal(c.state().current.room,room);
+        // First use may still have an open source chooser or suggestions.
+        if(await finder.webContents.executeJavaScript('!!document.querySelector("dialog[open]") || !document.getElementById("catalogSuggestions").hidden')){
+            await c.action('back');assert.equal(c.state().browsing,true,'dismiss the top layer first');
+        }
         await c.action('back');assert.equal(c.state().browsing,false);
         try {
             dialog.showMessageBox=async()=>({response:1});

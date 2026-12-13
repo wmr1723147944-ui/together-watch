@@ -14,7 +14,8 @@ function setup() {
         getAttribute() { return this.src; }, canPlayType() { return ''; } };
     const notice = {textContent:'',hidden:false}, levels = {options:[],
         replaceChildren(option) { this.options = [option]; },add(option) { this.options.push(option); } };
-    const elements = {video,notice,levels,fit:{},episodes:{disabled:true},'player-fullscreen':{}};
+    const elements = {video,notice,levels,fit:{setAttribute(){}},episodes:{disabled:true},'player-fullscreen':{},
+        'source-level':{},'picture-menu':{matches:()=>false}};
     class Hls {
         static Events = {ERROR:'error',MANIFEST_PARSED:'manifest'};
         static isSupported() { return true; }
@@ -31,10 +32,12 @@ function setup() {
 
 test('fullscreen pointer controls expire after focus, keyboard navigation remains usable',()=>{
     const t=setup();t.api.fullscreen(true,false);assert.ok(t.classes.has('show-controls'));
-    t.documentListeners.pointerdown();t.documentListeners.focusin();
+    t.documentListeners.pointerdown({clientY:0});t.documentListeners.focusin();
     [...t.timers].forEach(fn=>fn());assert.equal(t.classes.has('show-controls'),false);assert.equal(t.classes.has('keyboard-controls'),false);
     t.documentListeners.keydown({key:'Tab'});assert.ok(t.classes.has('keyboard-controls'));
-    t.documentListeners.mousemove();assert.equal(t.classes.has('keyboard-controls'),false);
+    t.documentListeners.mousemove({clientY:500});assert.equal(t.classes.has('keyboard-controls'),false);
+    assert.equal(t.classes.has('show-controls'),false,'picture and seek bar never show extra controls');
+    t.documentListeners.mousemove({clientY:20});assert.ok(t.classes.has('show-controls'));
     t.windowListeners.blur();assert.equal(t.classes.has('show-controls'),false);
 });
 

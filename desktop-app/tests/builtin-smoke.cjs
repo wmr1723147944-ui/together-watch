@@ -19,6 +19,9 @@ exports.run = async ({createDesktop, server, output, until}) => {
     async function pointerClick(wc,id) {
         const point=await wc.executeJavaScript(`(()=>{const r=document.getElementById(${JSON.stringify(id)}).getBoundingClientRect();return {x:r.x+r.width/2,y:r.y+r.height/2};})()`);
         await wc.debugger.sendCommand('Input.dispatchMouseEvent',{type:'mouseMoved',...point});
+        await delay(100);
+        const hit=await wc.executeJavaScript(`[document.elementFromPoint(${point.x},${point.y})?.id,document.body.className,innerWidth,innerHeight]`);
+        assert.equal(hit[0],id,'pointer hit '+JSON.stringify({id,point,hit}));
         await wc.debugger.sendCommand('Input.dispatchMouseEvent',{type:'mousePressed',button:'left',clickCount:1,...point});
         await wc.debugger.sendCommand('Input.dispatchMouseEvent',{type:'mouseReleased',button:'left',clickCount:1,...point});
     }
@@ -107,11 +110,15 @@ exports.run = async ({createDesktop, server, output, until}) => {
             throw error;
         }
         if(process.env.TW_SMOKE_ENHANCEMENT==='1'){
+            await a.action('picture');
             const snapshot=()=>aw.executeJavaScript('JSON.stringify([video.currentSrc,video.currentTime,video.paused,video.playbackRate,levels.value])');
             const before=await snapshot(), pictures=[];
-            const capture=async()=>{
+            const capture=async label=>{
                 const image=await aw.capturePage(),{width,height}=image.getSize();
-                return image.crop({x:Math.floor(width*.3),y:Math.floor(height*.3),width:Math.floor(width*.4),height:Math.floor(height*.35)}).toBitmap();
+                if(label)fs.writeFileSync(path.join(output,'windows-picture-'+label+'.png'),image.toPNG());
+                // At minimum width the settings popover covers the right side.
+                // Compare only picture pixels, never the menu or its shadow.
+                return image.crop({x:Math.floor(width*.1),y:Math.floor(height*.3),width:Math.floor(width*.4),height:Math.floor(height*.35)}).toBitmap();
             };
             for(const mode of ['off','efficiency','quality','ultra','off']){
                 await aw.executeJavaScript(`enhancement.value='${mode}';enhancement.dispatchEvent(new Event('change'));true`);
@@ -124,25 +131,25 @@ exports.run = async ({createDesktop, server, output, until}) => {
                 assert.equal(await bw.executeJavaScript('enhancement.value'),'off','peer display should be independent');
                 assert.equal(await snapshot(),before,'enhancement must not reload, seek, play or alter the source track');
                 await delay(180);
-                const pixels=await capture();let bright=0;
+                const pixels=await capture(mode);let bright=0;
                 for(let i=0;i<pixels.length;i+=4)if(pixels[i]+pixels[i+1]+pixels[i+2]>60)bright++;
-                assert.ok(bright>pixels.length/100,'enhanced image must not go black');
+                assert.ok(bright>pixels.length/100,mode+' image must not go black');
                 pictures.push(pixels);
                 if(mode==='ultra'){
                     const point=await aw.executeJavaScript('(()=>{const r=document.getElementById("compare").getBoundingClientRect();return {x:r.x+r.width/2,y:r.y+r.height/2}})()');
                     const mouse=(type)=>aw.debugger.sendCommand('Input.dispatchMouseEvent',{type,button:'left',clickCount:1,...point});
                     await mouse('mousePressed');await delay(180);
-                    assert.deepEqual(await capture(),pictures[0],'hold reveals the same paused original frame');
+                    assert.ok((await capture('compare')).equals(pictures[0]),'hold reveals the same paused original frame');
                     await mouse('mouseReleased');await delay(180);
-                    assert.deepEqual(await capture(),pixels,'release restores the same enhanced frame');
+                    assert.ok((await capture('release')).equals(pixels),'release restores the same enhanced frame');
                     assert.equal(await snapshot(),before);
                     assert.equal(await aw.executeJavaScript('twPlayer.getEnhancement()'),'ultra');
                 }
             }
-            assert.notDeepEqual(pictures[1],pictures[0],'efficiency must render a different image');
-            assert.notDeepEqual(pictures[2],pictures[1],'quality must render a different image than efficiency');
-            assert.notDeepEqual(pictures[3],pictures[2],'restoration must visibly change the output');
-            assert.deepEqual(pictures[4],pictures[0],'off should restore the original paused picture');
+            assert.ok(!pictures[1].equals(pictures[0]),'efficiency must render a different image');
+            assert.ok(!pictures[2].equals(pictures[1]),'quality must render a different image than efficiency');
+            assert.ok(!pictures[3].equals(pictures[2]),'restoration must visibly change the output');
+            assert.ok(pictures[4].equals(pictures[0]),'off should restore the original paused picture');
             await aw.executeJavaScript("enhancement.value='efficiency';enhancement.dispatchEvent(new Event('change'));true");
             await until('efficiency restored',()=>aw.executeJavaScript("document.body.classList.contains('enhanced')"));
             await control(aw,'video.play()');
@@ -150,6 +157,7 @@ exports.run = async ({createDesktop, server, output, until}) => {
             await until('enhanced media clock advances',()=>aw.executeJavaScript('video.currentTime>13'));
             assert.equal(await bw.executeJavaScript('enhancement.value'),'off');
             await aw.executeJavaScript("enhancement.value='off';enhancement.dispatchEvent(new Event('change'));true");
+            await aw.executeJavaScript('window.__twBuiltin.dismissPicture()');
             console.log('Enhancement GPU smoke: original / S / VL / Restore+VL; hold and release preserve paused pixels, peer and media clock.');
         }
         await control(bw, 'const v=document.querySelector("video");v.playbackRate=1.5;v.play()');
@@ -182,13 +190,16 @@ exports.run = async ({createDesktop, server, output, until}) => {
         a.win.setContentSize(980,680);
         fs.writeFileSync(path.join(output,'windows-builtin-toolbar-small.png'), (await a.win.webContents.capturePage()).toPNG());
         a.win.setContentSize(1360,850);
-        await aw.executeJavaScript('document.getElementById("player-fullscreen").click();true',true);
+        assert.ok(await aw.executeJavaScript('getComputedStyle(document.querySelector("footer")).display==="none" && video.clientHeight===innerHeight'));
+        await a.win.webContents.executeJavaScript('document.getElementById("pictureSettings").click()');
+        const pictureOpen=()=>aw.executeJavaScript('!!document.querySelector(":popover-open")');
+        await until('windowed picture settings',pictureOpen);
+        assert.equal(await aw.executeJavaScript('document.getElementById("source-level").hidden'),true);
+        await aw.executeJavaScript('window.__twBuiltin.dismissPicture()');
+        await a.win.webContents.executeJavaScript('document.getElementById("fullscreen").click()');
         await until('video control fullscreen',()=>a.state().full && a.win.isFullScreen());
         await delay(500); // Native Windows fullscreen transition is asynchronous.
-        // Some headless/compositor combinations already left DOM fullscreen as
-        // the native window resized. Exit through the actual app control in that case.
-        if(await aw.executeJavaScript('!!document.fullscreenElement'))await aw.executeJavaScript('document.exitFullscreen()');
-        else await a.toggleFullscreen(false);
+        await pointerClick(aw,'player-fullscreen');
         try { await until('video control exit fullscreen',()=>!a.state().full); }
         catch (error) { console.log('FULLSCREEN STATE',a.state().full,a.win.isFullScreen(),await aw.executeJavaScript('!!document.fullscreenElement'));throw error; }
         await a.toggleFullscreen(true);
@@ -202,8 +213,18 @@ exports.run = async ({createDesktop, server, output, until}) => {
         await until('fullscreen double-click resumes peer',()=>bw.executeJavaScript('!video.paused'));
         assert.equal(await aw.executeJavaScript('video.paused'),false);
         assert.equal(a.state().full,true);
+        await aw.debugger.sendCommand('Input.dispatchMouseEvent',{type:'mouseMoved',x:300,y:350});
+        await delay(240);
+        assert.equal(await aw.executeJavaScript('getComputedStyle(document.querySelector("footer")).opacity'),'0','moving in picture never summons toolbar');
+        await pointerClick(aw,'picture');
+        await until('fullscreen picture menu',pictureOpen);
         await pointerClick(aw,'fit');
-        assert.equal(await aw.executeJavaScript('document.activeElement.id'),'fit','real pointer click leaves focus on button');
+        await until('crop active',()=>aw.executeJavaScript('video.style.objectFit==="cover"'));
+        await aw.debugger.sendCommand('Input.dispatchKeyEvent',{type:'keyDown',key:'Escape',code:'Escape',windowsVirtualKeyCode:27});
+        await aw.debugger.sendCommand('Input.dispatchKeyEvent',{type:'keyUp',key:'Escape',code:'Escape',windowsVirtualKeyCode:27});
+        await until('escape closes menu only',async()=>!await pictureOpen());
+        assert.equal(a.state().full,true);
+        await aw.executeJavaScript("document.getElementById('picture').focus()");
         await delay(2800);
         assert.equal(await aw.executeJavaScript('getComputedStyle(document.querySelector("footer")).opacity'),'0','mouse focus must not pin fullscreen controls');
         assert.ok(await aw.executeJavaScript('document.documentElement.scrollHeight<=innerHeight+1 && document.documentElement.scrollWidth<=innerWidth+1'),'no fullscreen scrollbar');

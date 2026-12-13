@@ -1,15 +1,30 @@
-:root{color-scheme:dark;font-family:'Segoe UI','Microsoft YaHei',sans-serif;background:#090c12;color:#dde6f2}
-*{box-sizing:border-box}html,body{width:100%;height:100%;overflow:hidden}body{margin:0}main{height:calc(100vh - 46px);position:relative}video{display:block;width:100%;height:100%;background:#000;object-fit:contain}
-#notice{position:absolute;left:24px;right:24px;top:20px;padding:14px 18px;border-radius:10px;background:#182338ed;font-size:14px;line-height:1.7;pointer-events:none}
-#notice[hidden]{display:none}footer{height:46px;display:flex;align-items:center;gap:16px;padding:0 18px;font-size:12px;color:#94a6bf}#quality{flex:1}
-button,select{background:#182338;color:#dbe6f5;border:1px solid #36465c;border-radius:6px;padding:5px 8px;font:inherit}
-body.full main{height:100vh}body.full footer{position:fixed;bottom:64px;right:12px;height:auto;padding:10px;background:#182338ed;border-radius:10px;opacity:0;pointer-events:none}
-body.full.show-controls footer,body.full.keyboard-controls footer:focus-within{opacity:1;pointer-events:auto}body.full #quality{display:none}
-body:not(.full) footer {background:#211d28;color:#c9bdd2;border-top:1px solid #3a3243}
-footer button,footer select {border-color:#51445d;background:#2e2737;color:#f1e9f6;border-radius:8px}
-footer button:hover,footer select:hover {border-color:#a18bb2}
-footer :focus-visible {outline:2px solid #d7c1ff;outline-offset:2px}
-#notice {background:#2b2533f2;color:#eee6e2;border-left:3px solid #cbb2e8}
+:root{color-scheme:dark;font:14px "Segoe UI","Microsoft YaHei",sans-serif;background:black;color:#f7f3fc}
+*{box-sizing:border-box}
+html,body,main,video{margin:0;width:100%;height:100%;overflow:hidden}
+main{position:relative}
+video{display:block;background:black;object-fit:contain}
+video::-webkit-media-controls-fullscreen-button{display:none}
+#notice{position:absolute;inset:16px 20px auto;padding:12px 16px;border-radius:10px;background:#211d29ed;line-height:1.6;pointer-events:none}
+button,select{border:1px solid #ffffff24;border-radius:9px;background:#ffffff0c;color:inherit;padding:7px 12px;font:inherit;cursor:pointer}
+button:hover,select:hover{background:#ffffff20}
+button:focus-visible,select:focus-visible{outline:2px solid #d7c1ff;outline-offset:2px}
+footer{display:none}
+body.full footer{display:flex;position:fixed;top:14px;right:16px;gap:8px;opacity:0;pointer-events:none}
+footer button{border-radius:18px;background:#14121bcb;box-shadow:0 2px 8px #0002}
+footer button:hover{background:#393243}
+footer #episodes:disabled{display:none}
+body.full.show-controls footer,body.full.keyboard-controls footer:focus-within{opacity:1;pointer-events:auto}
+#picture-menu{position:fixed;inset:10px 12px auto auto;margin:0;width:260px;max-height:calc(100vh - 20px);padding:14px 16px 16px;
+    background:#211e28f7;color:inherit;border:1px solid #ffffff20;border-radius:16px;box-shadow:0 10px 32px #0005}
+.full #picture-menu{top:60px;max-height:calc(100vh - 72px)}
+#picture-menu :is(header,label):not([hidden]){display:flex;align-items:center;justify-content:space-between}
+#picture-menu header{font-size:15px;font-weight:600;margin-bottom:10px}
+#picture-menu header button{border:0;background:transparent;padding:0 6px;font-size:20px;color:#d2c9df}
+#picture-menu label{font-size:13px;min-height:44px}
+#picture-menu select{background:#302936;width:110px;padding:6px}
+#picture-menu>button{margin-top:10px;width:100%;font-size:13px}
+#fit[aria-pressed=true]{background:#dac3fe;color:#282031}
+#enhancement-status{color:#ffc3af;font-size:12px}
 #enhanced{display:none;position:absolute;inset:0;width:100%;height:100%;object-fit:contain;background:black;pointer-events:none}
 body.enhanced #enhanced{display:block}
 body.enhanced video{position:relative;background:transparent;object-position:-100000px -100000px}
@@ -17,10 +32,8 @@ body.enhanced video{position:relative;background:transparent;object-position:-10
 body.enhanced video:fullscreen{object-position:center;background:black}
 body.compare-original #enhanced{visibility:hidden}
 body.compare-original video{object-position:center;background:#000}
-body.compare-original.full footer{opacity:1;pointer-events:auto}
+
 #compare{touch-action:none;user-select:none;white-space:nowrap}
 #compare:disabled{display:none}
 body.compare-original #compare{border-color:#ffae95}
 main:has(video[style*="cover"]) #enhanced{object-fit:cover}
-footer{gap:8px}footer label{white-space:nowrap}#enhancement-status:empty{display:none}
-@media(max-width:780px){#quality{display:none}footer{padding-inline:5px;gap:5px}}

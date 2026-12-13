@@ -25,6 +25,8 @@
             if (visible && video.readyState === 0 && video.preload === 'none' && !video.srcObject && !video.error && (url || sources.length))
                 video.preload = 'metadata';
             const details = { dom: true, main: visible && video.readyState >= 1 && Number.isFinite(video.duration) && video.duration >= 120,
+                featureSize:r.width>=240 && r.height>=130 && !video.ended && !video.error
+                    && video.checkVisibility?.({opacityProperty:true,visibilityProperty:true})!==false,
                 active: r.width > 80 && r.height > 45 && !video.paused && video.readyState >= 1,
                 position: video.currentTime || 0, duration: Number.isFinite(video.duration) ? video.duration : 0 };
             if (url) {

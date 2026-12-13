@@ -36,3 +36,10 @@ test('an unavailable optional binding does not swallow other evidence or the who
     assert.equal(scan({window}).candidates[0].blobReady,true);
     assert.equal(scan({hls:true,window}).candidates[0].url,'https://cdn.example.com/movie.m3u8');
 });
+test('Xingchen feature evidence excludes small, hidden, ended and failed players',()=>{
+    assert.equal(scan().candidates[0].featureSize,true);
+    for(const video of [{getBoundingClientRect:()=>({width:160,height:90})},
+        {checkVisibility:()=>false},{ended:true},{error:{code:3}}]){
+        assert.equal(scan({video}).candidates[0].featureSize,false);
+    }
+});

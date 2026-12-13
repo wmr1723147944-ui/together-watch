@@ -18,6 +18,7 @@ const {PageLoadRecovery}=require('./page-load-recovery.cjs');
 const {episodeConfirmation}=require('./episode-confirmation.cjs');
 const AGENT = fs.readFileSync(path.join(__dirname, 'danmaku-overlay.js'), 'utf8') + '\n' + fs.readFileSync(path.join(__dirname, 'player-agent.js'), 'utf8');
 const MEDIA_SCAN = fs.readFileSync(path.join(__dirname, 'media-scan.js'), 'utf8');
+const MEDIA_BINDINGS = fs.readFileSync(path.join(__dirname, 'media-bindings.js'), 'utf8');
 const EPISODE_GUARD = fs.readFileSync(path.join(__dirname, '../ui/episode-media-guard.js'), 'utf8');
 const INLINE = fs.readFileSync(path.join(__dirname,'inline-video.js'),'utf8');
 const MEDIA_HOLD = fs.readFileSync(path.join(__dirname,'media-handoff.js'),'utf8');
@@ -27,7 +28,7 @@ const SMOKE = !app.isPackaged && process.argv.includes('--smoke-test');
 const PACKAGE_CHECK = process.argv.includes('--verify-package');
 const shells = new Map();
 const metadataControls = new Map();
-const playerEpisodeControls = new Map();
+const playerControls = new Map();
 const playerPreferenceFrames = new Map();
 const enhancementModes = new Set(['off','efficiency','quality','ultra']);
 protocol.registerSchemesAsPrivileged([{ scheme: 'tw-app', privileges: { standard: true, secure: true, supportFetchAPI: true, stream:true } }]);
@@ -77,6 +78,7 @@ async function createDesktop({ server = policy.SERVER, testSource = '', visible 
     let selected = null, playerSession = 0, full = false, crop = false, searchingSince = 0;
     let micApproved = false, switching = false;
     let builtin = null, scanning = null, lastScan = 0, lastOriginalPause = 0, sourcePage = '';
+    let sourceHeld = false;
     let manualWeb = false, requestedPage = '', resolveUntil = 0, autoAttempted = false;
     let inline=null,blobScans=0,lastBlob='',scanWindowStarted=false,fallbackUntil=0;
     const restartScanWindow=()=>{ autoAttempted=false;resolveUntil=Date.now()+FAST_SCAN_MS+LATE_SCAN_MS; };
@@ -176,7 +178,7 @@ async function createDesktop({ server = policy.SERVER, testSource = '', visible 
         }
     });
     // No source-site cookies, login state or general shell bridge in the
-    // independent player. Its preload exposes only a guarded episode-picker action.
+    // independent player. Its preload exposes only guarded playback controls.
     const playerPartition = session.fromPartition(`player-${win.id}-${crypto.randomBytes(6).toString('hex')}`);
     const mediaTransport=new MediaTransport(SMOKE ? testMediaFetch || undefined : undefined,(info,resource)=>{
         if(SMOKE)console.log('media-transport',JSON.stringify(info));
@@ -242,6 +244,8 @@ async function createDesktop({ server = policy.SERVER, testSource = '', visible 
         if (!builtin) return;
         mediaTransport.reset();
         const old = builtin; builtin = null; selected = null; videoGeneration++;
+        if(sourceHeld && !browsing)holdMedia(liveContents(video),false);
+        sourceHeld=false;
         if(!win.isDestroyed())win.contentView.removeChildView(old);
         liveContents(old)?.close();
         liveContents(video)?.setAudioMuted(browsing || !manualWeb);
@@ -284,8 +288,13 @@ async function createDesktop({ server = policy.SERVER, testSource = '', visible 
         scanning = collectMedia().catch(() => false).finally(() => { scanning = null; });
         return scanning;
     }
+    function matchesXingchen(wc) {
+        const actual=policy.programSelection(wc.getURL(),server);
+        return actual?.source==='xingchen' && actual.item===currentProgram?.item && actual.episode===currentProgram.episode;
+    }
     async function collectMedia() {
         const epoch = videoGeneration, wc = video.webContents;
+        const xingchen=currentProgram?.source==='xingchen';
         try {
             if (preferWeb(sourcePage)) catalog.block('该平台需保留原网页登录与播放，不转移会员或受保护视频。');
             else {
@@ -295,17 +304,21 @@ async function createDesktop({ server = policy.SERVER, testSource = '', visible 
                         if(frame.url!=='about:blank' && preferWeb(frame.url))return {data:{protected:true},page:frame.url};
                         const program = currentProgram?.source==='kanju' && frame===wc.mainFrame ? currentProgram : null;
                         const code=program ? CATALOG_SCRIPT+';'+EPISODE_GUARD+';window.__twEpisodeMediaGuard.read('+JSON.stringify(program)+',()=>{const d='+MEDIA_SCAN+';return {...d,protectedVideo:d.protected,longFormPlayers:d.candidates.filter(c=>c.main).length,playerSources:d.candidates.filter(c=>c.main).map(c=>c.url),candidates:d.candidates.map(c=>({...c,visible:c.main,attached:c.current}))};})' : MEDIA_SCAN;
-                        const data = await timeout(frame.executeJavaScript(code));
+                        // The main preload does not run in a nested player. Install the
+                        // same page-only Hls observer there, without any native bridge.
+                        const data = await timeout(frame.executeJavaScript(xingchen && frame!==wc.mainFrame
+                            ? MEDIA_BINDINGS+'\n;'+code : code));
                         return { data, page: frame.url === 'about:blank' ? wc.getURL() : frame.url };
                     } catch { return null; }
                 }));
                 if (epoch !== videoGeneration || wc !== video?.webContents) return false;
                 const mainIds = [];let blob='';
+                const sameEpisode=!xingchen || matchesXingchen(wc);
                 for (const result of results.filter(Boolean)) {
                     if (result.data?.protected || preferWeb(result.page)) { catalog.block(); break; }
                     for (const item of (result.data?.candidates || []).slice(0, 200)) {
                         const entry = catalog.add(item.url, result.page, item.hls && item.main?'application/x-mpegurl':'', item);
-                        if (item.main) mainIds.push(entry?.id || '');
+                        if (item.main && sameEpisode && (!xingchen || (item.current && item.featureSize))) mainIds.push(entry?.id || '');
                         if(item.blobReady)blob=item.url;
                     }
                 }
@@ -330,6 +343,8 @@ async function createDesktop({ server = policy.SERVER, testSource = '', visible 
         const history = await readHistoryContext();
         await focusPlayer(false);
         if (sourceEpoch !== videoGeneration || !video || !current || !catalog.get(id) || browsing || finderEpoch!==finderGeneration || (automatic && manualWeb)) return { ok: false, error: '播放页已切换，请重新选择视频。' };
+        if(automatic && currentProgram?.source==='xingchen' && (!matchesXingchen(video.webContents) || catalog.automaticId!==id))
+            return {ok:false,error:'播放页已变化，正在重新确认本集。'};
         manualWeb = false; autoAttempted = true;
         selected = null; videoGeneration++;
         const epoch = videoGeneration;
@@ -338,11 +353,16 @@ async function createDesktop({ server = policy.SERVER, testSource = '', visible 
         historyProbeAt=0;
         const view = builtin, wc = view.webContents;
         const playerId=wc.id;
-        playerEpisodeControls.set(playerId,event=>event.sender===wc && event.senderFrame===wc.mainFrame
-            && event.senderFrame.url===PLAYER_URL && builtin===view ? showEpisodes() : false);
         playerPreferenceFrames.set(playerId,event=>event.sender===wc && event.senderFrame===wc.mainFrame
             && event.senderFrame.url===PLAYER_URL && builtin===view);
-        wc.on('destroyed',()=>{playerEpisodeControls.delete(playerId);playerPreferenceFrames.delete(playerId);});
+        playerControls.set(playerId,(event,action)=>{
+            if(!playerPreferenceFrames.get(playerId)?.(event) || browsing)return false;
+            if(action==='episodes')return showEpisodes();
+            if(action==='exit')return toggleFullscreen(false);
+            if(action==='fit'){crop=!crop;return focusPlayer(full);}
+            return false;
+        });
+        wc.on('destroyed',()=>{playerControls.delete(playerId);playerPreferenceFrames.delete(playerId);});
         wc.on('will-navigate', event => event.preventDefault());
         wc.on('will-redirect', event => event.preventDefault());
         wc.setWindowOpenHandler(() => ({ action: 'deny' }));
@@ -352,13 +372,18 @@ async function createDesktop({ server = policy.SERVER, testSource = '', visible 
         wc.on('render-process-gone', () => { if (builtin === view) { closeBuiltin(); full=false; win.setFullScreen(false); layout(); status('内置播放器已退出，可换来源或手动打开原网页。'); } });
         watchParkedMedia(wc);
         win.contentView.addChildView(view);
-        video.webContents.setAudioMuted(true); pauseOriginal().catch(() => {}); layout();
+        video.webContents.setAudioMuted(true);
+        sourceHeld=currentProgram?.source==='xingchen';
+        if(sourceHeld)holdMedia(video.webContents,true);
+        else pauseOriginal().catch(() => {});
+        layout();
         try {
             await wc.loadURL(PLAYER_URL);
             if (epoch !== videoGeneration || builtin !== view) return { ok: false, error: '播放页已切换。' };
             const localUrl=mediaTransport.start(item,{'User-Agent':video.webContents.getUserAgent(),...mediaHeaders.get(item.url)});
             await wc.executeJavaScript(`window.__twBuiltin.load(${JSON.stringify({ url: localUrl, kind: item.kind, position: item.position, episodes:!!currentProgram && (!managed || !!managed.owner) })})`);
-            reportMedia('内置播放已打开，加载后点击播放。原网页已暂停，房间保持连接。');
+            toolsExpanded=false;layout();
+            reportMedia('正在接入房间进度…');
             return { ok: true };
         } catch {
             if (builtin === view) { closeBuiltin(); layout(); }
@@ -382,6 +407,7 @@ async function createDesktop({ server = policy.SERVER, testSource = '', visible 
     }
     function watchParkedMedia(wc) {
         wc.on('media-started-playing',()=>{
+            if(sourceHeld && wc===liveContents(video)){holdMedia(wc,true);return;}
             if (browsing && (wc===liveContents(video) || wc===liveContents(builtin))) holdMedia(wc,true);
         });
     }
@@ -397,7 +423,7 @@ async function createDesktop({ server = policy.SERVER, testSource = '', visible 
     function restorePlayback() {
         if (!browsing) return;
         browsing=false;
-        holdMedia(liveContents(video),false);
+        holdMedia(liveContents(video),sourceHeld);
         holdMedia(liveContents(builtin),false);
         liveContents(video)?.setAudioMuted((!manualWeb && !inline) || !!builtin);
         liveContents(builtin)?.setAudioMuted(false);
@@ -461,7 +487,14 @@ async function createDesktop({ server = policy.SERVER, testSource = '', visible 
         if (input.type !== 'keyDown') return;
         if (episodeView && ['Escape','BrowserBack'].includes(input.key)) {_event.preventDefault();closeEpisodePicker();}
         else if (input.key === 'F11') { _event.preventDefault(); toggleFullscreen(); }
-        else if (input.key === 'Escape' && full) { _event.preventDefault(); toggleFullscreen(false); }
+        else if (input.key === 'Escape' && full) {
+            _event.preventDefault();
+            const view=builtin;
+            if(!view)toggleFullscreen(false);
+            else view.webContents.executeJavaScript('window.__twBuiltin?.dismissPicture()').catch(()=>false).then(closed=>{
+                if(!closed && full && builtin===view)toggleFullscreen(false);
+            });
+        }
         else if (input.key === 'Escape' && toolsExpanded) { _event.preventDefault(); toolsExpanded=false; layout(); }
         else if (input.key.toLowerCase() === 'z' && full && input.control) { _event.preventDefault(); crop = !crop; focusPlayer(full); }
         else if (input.key === 'BrowserBack' || (input.key === 'ArrowLeft' && input.alt)) { _event.preventDefault(); goBack().catch(() => {}); }
@@ -566,6 +599,14 @@ async function createDesktop({ server = policy.SERVER, testSource = '', visible 
         });
         if (!isRoom) {
             watchParkedMedia(wc);
+            wc.on('frame-created',(_event,{frame})=>{
+                // A short-lived advert may navigate away before this callback.
+                frame?.on('dom-ready',()=>{
+                    if(wc!==liveContents(video) || currentProgram?.source!=='xingchen' || frame.isDestroyed()
+                        || !matchesXingchen(wc) || !sourceAllowed(frame.url) || preferWeb(frame.url))return;
+                    frame.executeJavaScript(MEDIA_BINDINGS+'\n;window.__twMediaBindings?.read(null);').catch(()=>{});
+                });
+            });
             wc.on('did-start-navigation', (_e, url, _inPlace, main) => {
                 if(main && inline)leaveInline();
                 if (main && !builtin) { if (sourceAllowed(url)) sourcePage = url; videoGeneration++; selected = null; resetMedia(); layout(); }
@@ -1198,13 +1239,20 @@ async function createDesktop({ server = policy.SERVER, testSource = '', visible 
         }
         if (value === 'discover' && (draft || browsing)) return showDiscovery();
         if (!current) return;
+        if(value==='picture' && builtin && !browsing){
+            closeEpisodePicker();
+            if(toolsExpanded){toolsExpanded=false;layout();}
+            const wc=liveContents(builtin);
+            if(wc){wc.focus();await wc.executeJavaScript('window.__twBuiltin?.picture()').catch(()=>{});}
+            return;
+        }
         if (value?.type === 'play-media') return openBuiltin(value.id);
         if (value === 'scan-media') {
             const resumeAuto=!builtin && !inline && !manualWeb && !browsing && !selectionFailed && !pendingEpisode && !catalog.protected && !preferWeb(requestedPage);
             if(resumeAuto)restartScanWindow();
             const ok = await scanMedia();
             if(resumeAuto){if(!builtin && !inline && !manualWeb && !browsing)status(catalog.reason || '正在重新查找本集，确认正片后会自动打开内置播放器。');return;}
-            reportMedia(!ok ? '正在识别，请稍后再试。' : catalog.reason || (catalog.items.size ? '请选择候选，再点“用内置播放器”。短片段可能是广告，请核对时长。' : '没有识别到可转移的视频。先在网页开始播放；失效源、blob、DASH 或受保护内容可能不支持。'));
+            reportMedia(!ok ? '正在识别，请稍后再试。' : catalog.reason || (catalog.items.size ? '核对时长，选好线路后点「内置播放」。' : '未找到可用线路，请换源或手动打开原网页。'));
         }
         else if (value === 'original') {
             const epoch=generation, page=requestedPage, finderEpoch=finderGeneration;
@@ -1289,7 +1337,7 @@ app.whenReady().then(async () => {
         }
         return enhancement;
     });
-    ipcMain.handle('desktop:player-episodes',event=>playerEpisodeControls.get(event.sender.id)?.(event) ?? false);
+    ipcMain.handle('desktop:player-control',(event,action)=>playerControls.get(event.sender.id)?.(event,action) ?? false);
     ipcMain.handle('desktop:metadata',(event,data)=>{
         const control=metadataControls.get(event.sender.id);
         return control?.trusted(event)?control.request(data):{status:'unavailable'};

@@ -92,11 +92,10 @@ class MediaLayoutTests(unittest.TestCase):
         root = Path(__file__).resolve().parents[1]
         css = (root / "desktop-app/ui/shell.css").read_text(encoding="utf-8")
         self.assertIn("header { height: 72px", css)
-        self.assertIn("#tools { height: 56px", css)
-        self.assertIn("#tools.expanded { height:256px", css)
+        self.assertRegex(css, r"#roomMore \{[^}]+height:60px")
         self.assertIn("#finderTools { height:128px", css)
         policy = (root / "desktop-app/src/policy.cjs").read_text(encoding="utf-8")
-        self.assertIn("const top = full ? 0 : expanded ? 264 : 64", policy)
+        self.assertIn("const top = full ? 0 : expanded ? 124 : 64", policy)
         self.assertIn("grid-template-columns:minmax(0,1fr) auto", css)
         room = self.client.get("/mobile-room/layout-test").text
         for identifier in ["chatInput", "sendBtn", "mobileVideoVolume", "joinCallBtn", "muteCallBtn", "leaveCallBtn"]:
