@@ -48,7 +48,7 @@ final class CatalogMetadataController {
     private final LinkedHashMap<String,Job> jobs=new LinkedHashMap<>();
     private String documentToken="";
     private int generation;
-    private boolean closed;
+    private boolean closed,paused;
     private Supplier<WebView> playingPage=()->null;
     private String playingDirectory="";
     private EpisodeDirectoryCache directoryCache;
@@ -67,6 +67,18 @@ final class CatalogMetadataController {
     private String guard() {return "location.origin==="+JSONObject.quote(origin)+" && ['/', '/discover'].includes(location.pathname)";}
     void navigation() {generation++;documentToken="";cancelAll(false);}
     void flush() {try{disk.execute(()->CookieManager.getInstance().flush());}catch(java.util.concurrent.RejectedExecutionException ignored){}}
+    void pause() {
+        if(closed || paused)return;
+        paused=true;
+        handler.removeCallbacks(ticker);
+        cancelAll(true);
+        flush();
+    }
+    void resume() {
+        if(closed || !paused)return;
+        paused=false;
+        handler.post(ticker);
+    }
     void close() {
         if(closed)return;closed=true;generation++;handler.removeCallbacksAndMessages(null);cancelAll(false);flush();
         for(Page page:pages.values()){detach(page.view);page.view.destroy();}pages.clear();
@@ -89,9 +101,12 @@ final class CatalogMetadataController {
     }
     private void cancelAll(boolean reply) {for(Job job:new ArrayList<>(jobs.values()))finish(job,status("cancelled"),reply);}
     private static JSONObject status(String value) {JSONObject o=new JSONObject();try{o.put("status",value);}catch(Exception ignored){}return o;}
-    private void next() {if(!closed)handler.postDelayed(ticker,250);}
+    private void next() {
+        handler.removeCallbacks(ticker);
+        if(!closed && !paused)handler.postDelayed(ticker,250);
+    }
     private void tick() {
-        if(closed)return;
+        if(closed || paused)return;
         if(!enabled.getAsBoolean() || !trusted()){cancelAll(true);next();return;}
         final int epoch=generation;
         if(documentToken.isEmpty()) {
@@ -336,7 +351,7 @@ final class CatalogMetadataController {
                 if(state.equals("verification_required") && !job.interactive) {
                     long now=SystemClock.elapsedRealtime();
                     if(job.verificationSince==0)job.verificationSince=now;
-                    if(now-job.verificationSince>=1500){finish(job,result,true);return;}
+                    if(now-job.verificationSince>=4500){finish(job,result,true);return;}
                 } else job.verificationSince=0;
                 if(state.equals("unavailable") && page.view.getProgress()==100
                     && SystemClock.elapsedRealtime()-job.startedAt>=12000)retry(job);

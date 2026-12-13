@@ -9,6 +9,7 @@ const clientUpdates = require('./client-updates.cjs');
 const {liveContents,requestBelongsToView}=require('./view-lifecycle.cjs');
 const siteDirectory = require('./site-directory.cjs');
 const {createMetadataBrowser}=require('./metadata-browser.cjs');
+const {verificationMode}=require('./verification-mode.cjs');
 const {readPlayingMetadata}=require('./playing-metadata.cjs');
 const {script:CATALOG_SCRIPT,api:catalogAdapters}=require('./catalog-adapters.cjs');
 const { MediaCatalog, preferWeb, mediaKind } = require('./media-catalog.cjs');
@@ -33,10 +34,6 @@ protocol.registerSchemesAsPrivileged([{ scheme: 'tw-app', privileges: { standard
 app.enableSandbox();
 if (SMOKE || PACKAGE_CHECK) app.setPath('userData', path.join(app.getPath('temp'), `tw-desktop-check-${process.pid}`));
 else if (!app.requestSingleInstanceLock()) app.exit(0);
-app.on('second-instance', () => {
-    const win = BrowserWindow.getAllWindows()[0];
-    if (win) { if (win.isMinimized()) win.restore(); win.show(); win.focus(); }
-});
 
 const securePreferences = extra => ({ sandbox: true, contextIsolation: true, nodeIntegration: false,
     webSecurity: true, allowRunningInsecureContent: false, webviewTag: false, ...extra });
@@ -167,8 +164,17 @@ async function createDesktop({ server = policy.SERVER, testSource = '', visible 
     const videoPartition = session.fromPartition(SMOKE ? `video-test-${win.id}` : 'persist:tw-video');
     const metadataBrowser=createMetadataBrowser(win,videoPartition,{hidden:SMOKE});
     const episodeMetadataBrowser=createMetadataBrowser(win,videoPartition,{hidden:SMOKE});
-    win.on('close',()=>metadataBrowser.destroy());
-    win.on('close',()=>episodeMetadataBrowser.destroy());
+    const verification=verificationMode(win,server,{
+        smoke:SMOKE || PACKAGE_CHECK,
+        park() {
+            closeViews();
+            metadataBrowser.flush();
+        },
+        reopen() {
+            status({finder:true,message:'已回到找片页。'});
+            showDiscovery().catch(()=>status('找片页打开失败，请点推荐首页重试。'));
+        }
+    });
     // No source-site cookies, login state or general shell bridge in the
     // independent player. Its preload exposes only a guarded episode-picker action.
     const playerPartition = session.fromPartition(`player-${win.id}-${crypto.randomBytes(6).toString('hex')}`);
@@ -673,6 +679,7 @@ async function createDesktop({ server = policy.SERVER, testSource = '', visible 
             timeout(frame.executeJavaScript('document.querySelectorAll("video,audio").forEach(media=>media.pause())')).catch(() => {})));
     }
     async function showDiscovery(mode = 'catalog') {
+        if(verification.parked)return;
         closeEpisodePicker();
         toolsExpanded=false;
         const epoch = ++finderGeneration;
@@ -702,6 +709,7 @@ async function createDesktop({ server = policy.SERVER, testSource = '', visible 
             finderViews.set(mode, discoveryView);
             const wc = discoveryView.webContents;
             if(mode==='catalog') {
+                wc.on('dom-ready',()=>verification.render(wc));
                 let metadataNavigation=0;
                 const control={
                     trusted:event=>browsing && discoveryView?.webContents===wc && !wc.isDestroyed() && !!event.senderFrame && event.sender===wc && event.senderFrame===wc.mainFrame && policy.isDiscoveryUrl(event.senderFrame.url,server),
@@ -741,6 +749,11 @@ async function createDesktop({ server = policy.SERVER, testSource = '', visible 
                 finally { asking = false; }
             };
             const navigate = (event, url) => {
+                if(mode==='catalog' && url===server+'/client/keep-verification') {
+                    event.preventDefault();
+                    if(browsing && discoveryView===view)verification.confirm(wc);
+                    return;
+                }
                 if(mode==='catalog' && url===server+'/downloads' && policy.isDiscoveryUrl(wc.getURL(),server)) {
                     event.preventDefault();checkUpdates(true);return;
                 }
@@ -806,6 +819,7 @@ async function createDesktop({ server = policy.SERVER, testSource = '', visible 
         } finally { selecting = false; }
     }
     async function start(data) {
+        if(verification.parked)return {ok:false,error:'请先打开一起看。'};
         if (switching) return { ok: false, error: '正在打开，请稍候' };
         switching = true;
         try { return await startImpl(data); }
@@ -1150,6 +1164,7 @@ async function createDesktop({ server = policy.SERVER, testSource = '', visible 
         if (!current) status({finder:true});
     }
     async function action(value) {
+        if(verification.parked)return;
         if(value==='check-updates')return checkUpdates(true);
         if (value?.type === 'tools' && current && typeof value.expanded === 'boolean') { toolsExpanded=value.expanded; layout(); return; }
         if (value && typeof value === 'object' && value.type === 'source') return chooseSource(value.source, policy.playSelection(value.source,server));
@@ -1230,7 +1245,23 @@ async function createDesktop({ server = policy.SERVER, testSource = '', visible 
     win.webContents.on('before-input-event', keyHandler);
     win.on('resize', layout);
     win.on('leave-full-screen', () => { full = false; focusPlayer(cinema); layout(); });
-    win.on('close', closeViews);
+    let closing=false;
+    win.on('close',event=>{
+        if(closing){event.preventDefault();return;}
+        if(verification.onClose(event))return;
+        closing=true;
+        closeViews();
+        metadataBrowser.destroy();
+        episodeMetadataBrowser.destroy();
+        if(!SMOKE && !PACKAGE_CHECK){
+            event.preventDefault();
+            win.hide();
+            // Let Chromium finish writing site-authorized persistent cookies.
+            timeout(metadataBrowser.flush(),1500).catch(()=>{}).finally(()=>{
+                if(!win.isDestroyed())win.destroy();
+            });
+        }
+    });
     win.on('closed', () => shells.delete(shellId));
     const suspend = () => { if (activeVideo()) activeVideo().webContents.setAudioMuted(true); if (roomTrusted(roomView?.webContents)) roomView.webContents.executeJavaScript('window.TogetherWatchMobile.suspend()').catch(() => {}); };
     const resume = () => { if(browsing)return; liveContents(video)?.setAudioMuted((!manualWeb && !inline) || !!builtin); liveContents(builtin)?.setAudioMuted(false); };
@@ -1244,7 +1275,7 @@ async function createDesktop({ server = policy.SERVER, testSource = '', visible 
     }
     if (!PACKAGE_CHECK) { await showDiscovery(); status({finder:true}); }
     return { win, start, action, close: () => win.close(), state: () => ({ video, builtin, inline:!!inline, mediaSession: playerPartition, roomView, discoveryView, episodeView, browsing, cinema, selected, full, current }), toggleFullscreen,
-        ...(SMOKE ? {checkUpdates,notifyUpdate} : {}) };
+        ...(SMOKE ? {checkUpdates,notifyUpdate,verification} : {}) };
 }
 
 app.whenReady().then(async () => {

@@ -6,8 +6,8 @@ function createMetadataBrowser(parent,session,{hidden=false}={}) {
     // Bounded, one browsing context per source. Cookies alone do not preserve
     // sessionStorage or an in-progress challenge when a window is destroyed.
     const pages=new Map();
-    function flush() {
-        try { session.flushStorageData(); session.cookies.flushStore().catch(()=>{}); } catch {}
+    async function flush() {
+        try { session.flushStorageData(); await session.cookies.flushStore(); } catch {}
     }
     function dispose(source) {
         const page=pages.get(source);
@@ -119,7 +119,7 @@ function createMetadataBrowser(parent,session,{hidden=false}={}) {
                             // Observe this document only; never submit or reload it.
                             if(raw?.status==='verification_required' && !interactive) {
                                 verificationSince ||= Date.now();
-                                if(Date.now()-verificationSince>=1500)finish(raw);
+                                if(Date.now()-verificationSince>=4500)finish(raw);
                                 return;
                             }
                             verificationSince=0;
@@ -158,6 +158,6 @@ function createMetadataBrowser(parent,session,{hidden=false}={}) {
             timer=setTimeout(poll,400);
         });
     }
-    return {run,cancel,cancelAll,destroy,active};
+    return {run,cancel,cancelAll,destroy,flush,active};
 }
 module.exports={createMetadataBrowser};

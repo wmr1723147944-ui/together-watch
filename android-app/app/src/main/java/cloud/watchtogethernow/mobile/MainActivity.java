@@ -82,6 +82,10 @@ public final class MainActivity extends ComponentActivity {
 
     private final Handler mainHandler = new Handler(Looper.getMainLooper());
     private final ExecutorService networkExecutor = Executors.newSingleThreadExecutor();
+    // A slow room request or its cancellation must not discard a queued flush.
+    private final ExecutorService cookieWrites = Executors.newSingleThreadExecutor();
+    private static final String KEEP_VERIFICATION = "keep_verification";
+    private String verificationChoice = "";
 
     private SharedPreferences preferences;
     private ScrollView setupPanel;
@@ -308,14 +312,15 @@ public final class MainActivity extends ComponentActivity {
         catalogScript = readAsset("catalog-adapters.js");
         catalogueBackScript = readAsset("catalog-back.js");
         pageLayoutScript = readAsset("android-page-layout.js");
+        verificationChoice = readAsset("verification-choice.js");
         catalogMetadata = new CatalogMetadataController(this,catalogWebView,videoContainer,catalogScript,
             readAsset("catalog-metadata-bridge.js"),SERVER_ORIGIN,
             () -> foreground && finding && !originalFinderActive,
-            view -> configureWebView(view,false),networkExecutor);
+            view -> configureWebView(view,false),cookieWrites);
         catalogMetadata.useDirectories(episodeDirectories,false);
         episodeMediaGuardScript=readAsset("episode-media-guard.js");
         episodePicker=new EpisodePickerController(this,SERVER_ORIGIN,catalogScript,readAsset("catalog-metadata-bridge.js"),readAsset("next-episode.js"),
-            ()->foreground,view->configureWebView(view,false),this::chooseSelection,this::reportError,networkExecutor,()->videoWebView,episodeDirectories);
+            ()->foreground,view->configureWebView(view,false),this::chooseSelection,this::reportError,cookieWrites,()->videoWebView,episodeDirectories);
         arrangePanels();
     }
 
@@ -1407,6 +1412,29 @@ public final class MainActivity extends ComponentActivity {
         if(!videoUrlInput.getText().toString().isEmpty())setEntryAdvanced(true);
     }
 
+    private boolean keepVerification() {
+        return preferences.getBoolean(KEEP_VERIFICATION,false);
+    }
+
+    private void renderVerificationChoice() {
+        if(destroyed || verificationChoice.isEmpty() || !CatalogMetadataPolicy.catalogue(catalogWebView.getUrl(),SERVER_ORIGIN))return;
+        catalogWebView.evaluateJavascript(verificationChoice+"("+js(SERVER_ORIGIN)+","+keepVerification()+")",null);
+    }
+
+    private void confirmVerificationChoice() {
+        boolean enabled=keepVerification();
+        AlertDialog.Builder dialog=new AlertDialog.Builder(this)
+            .setTitle(enabled?"保留验证已开启":"开启保留验证？")
+            .setMessage("开启后，在推荐首页按返回会回到桌面，退出房间并停止视频和语音。片源验证页会留在后台，方便下次找片。\n\n仅建议在个人设备上开启。系统清理后台或网站要求重新验证时，仍需手动验证。")
+            .setNegativeButton("取消",null)
+            .setPositiveButton(enabled?"关闭保留":"开启保留",(d,w)->{
+                preferences.edit().putBoolean(KEEP_VERIFICATION,!enabled).apply();
+                renderVerificationChoice();
+            });
+        if(enabled)dialog.setNeutralButton("彻底退出",(d,w)->finishAndRemoveTask());
+        dialog.show();
+    }
+
     private final class FinderPageClient extends WebViewClient {
         private final boolean catalogue;
         FinderPageClient(boolean catalogue) {this.catalogue=catalogue;}
@@ -1417,6 +1445,11 @@ public final class MainActivity extends ComponentActivity {
                 // Only explicit actions from our first-party catalogue may
                 // select a room source. Source sites receive no native bridge.
                 if(!finding || !request.hasGesture() || !UrlPolicy.isTrustedServerUrl(view.getUrl(),SERVER_HOST))return true;
+                if(url.equals(SERVER_ORIGIN+"/client/keep-verification")) {
+                    if(foreground && !originalFinderActive && view==catalogWebView && CatalogMetadataPolicy.catalogue(view.getUrl(),SERVER_ORIGIN))
+                        confirmVerificationChoice();
+                    return true;
+                }
                 if(url.equals(SERVER_ORIGIN+"/downloads")){clientUpdates.check(true);return true;}
                 if(url.equals(SERVER_ORIGIN+"/#roomEntry")) {
                     showSetup();roomInput.setText("");videoUrlInput.setText("");return true;
@@ -1432,7 +1465,7 @@ public final class MainActivity extends ComponentActivity {
             return UrlPolicy.normalizeHttpsUrl(url).isEmpty();
         }
         @Override public void onPageFinished(WebView view,String url) {
-            if(catalogue)return;
+            if(catalogue){renderVerificationChoice();return;}
             if(!foreground || !finding || !originalFinderActive)parkMediaPage(view);
             else if(!pageLayoutScript.isEmpty())view.evaluateJavascript(pageLayoutScript,null);
         }
@@ -2240,12 +2273,20 @@ public final class MainActivity extends ComponentActivity {
                 if(destroyed || epoch!=flowGeneration || !foreground || nativeFullscreen || fullscreenView!=null
                     || !finding || originalFinderActive || "\"handled\"".equals(handled))return;
                 // The recommendation home is the end of navigation, even if a room was retained.
-                if("\"home\"".equals(handled))finish();
+                if("\"home\"".equals(handled))leaveHome();
                 else reportError("页面还未准备好，请稍后再按返回。");
             });
             return;
         }
         showPreviousFinder();
+    }
+
+    private void leaveHome() {
+        if(!keepVerification()){finish();return;}
+        // Keep only the existing task and its query tabs. No background
+        // service, wake lock, automatic verification or simulated activity.
+        if(sessionActive){showSetup();showFinder();}
+        if(!moveTaskToBack(true))finish();
     }
 
     @Override
@@ -2259,7 +2300,7 @@ public final class MainActivity extends ComponentActivity {
         playerDoubleTap.reset();
         if(roomPage!=null)roomPage.pause();
         updateFullscreenBack();
-        if(catalogMetadata!=null)catalogMetadata.flush();
+        if(catalogMetadata!=null)catalogMetadata.pause();
         cancelPendingMicrophone();
         closeRoutingPopup();
         ++bridgeGeneration;
@@ -2284,6 +2325,7 @@ public final class MainActivity extends ComponentActivity {
     protected void onResume() {
         super.onResume();
         foreground = true;
+        if(catalogMetadata!=null)catalogMetadata.resume();
         if(roomPage!=null)roomPage.resume();
         updateFullscreenBack();
         if(finding && originalFinderActive)resumeMediaPage(originalFinderWebView,true);
@@ -2315,6 +2357,7 @@ public final class MainActivity extends ComponentActivity {
         if (catalogWebView != null) catalogWebView.destroy();
         if (originalFinderWebView != null) originalFinderWebView.destroy();
         if (roomWebView != null) roomWebView.destroy();
+        cookieWrites.shutdown();
         networkExecutor.shutdownNow();
         super.onDestroy();
     }
