@@ -285,6 +285,47 @@ test('launch paths are relative, source-scoped and cannot inject arbitrary desti
     assert.equal(safeLaunchPath('huarw', '123', '456-1', '/discover/play/huarw/123/456-1'), null);
 });
 
+test('line tabs isolate pagination and filtering, keep late current episodes and reset on a new source',async()=>{
+    const nodes=new Map();
+    const make=()=>({children:[],listeners:{},attributes:{},value:'',append(n){this.children.push(n);},
+        replaceChildren(){this.children=[];},setAttribute(k,v){this.attributes[k]=v;},
+        addEventListener(k,fn){this.listeners[k]=fn;},showModal(){this.open=true;}});
+    for(const id of ['discoveryDetail','discoveryDetailTitle','discoveryDetailStatus','discoveryDetailDescription',
+        'discoveryDetailOriginal','discoveryDetailClose','discoveryEpisodes','discoveryLines','discoveryEpisodeFilter',
+        'discoveryEpisodeMore']) nodes.set(id,make());
+    const page='https://www.pkavi.com/mv/123.html';
+    const directory=(line,count)=>Array.from({length:count},(_,i)=>({
+        id:line+'-'+(i+1),title:'第'+(i+1)+'集',launch_path:'/discover/play/pkavi/123/'+line+'-'+(i+1)
+    }));
+    let episodes=[...directory(13,325),...directory(5,211),...directory(1,19)];
+    const details=createDetails({getElementById:id=>nodes.get(id),createElement:make},async()=>({ok:true,
+        json:async()=>({source_id:'pkavi',page_url:page,item_id:'123',status:'ok',episodes})}));
+    const list=nodes.get('discoveryEpisodes'),lines=nodes.get('discoveryLines'),
+        more=nodes.get('discoveryEpisodeMore'),filter=nodes.get('discoveryEpisodeFilter');
+    await details.open('pkavi',{title:'长篇测试',page_url:page,current_episode:'5-210'});
+    assert.equal(lines.children[1].attributes['aria-pressed'],'true');
+    assert.equal(list.children[209].attributes['aria-current'],'true');
+    assert.equal(list.children[209].href,'/discover/play/pkavi/123/5-210');
+    lines.children[0].listeners.click();
+    assert.equal(list.children[209].attributes['data-suggested'],'true');
+    assert.equal(list.children.length,300);
+    assert.equal(more.hidden,false);
+    more.listeners.click();
+    assert.equal(list.children.length,325);
+    filter.value='322';filter.listeners.input();
+    assert.equal(list.children.length,1);
+    assert.equal(list.children[0].href,'/discover/play/pkavi/123/13-322');
+    lines.children[2].listeners.click();
+    assert.equal(filter.value,'');
+    assert.ok(filter.hidden && more.hidden);
+    assert.equal(list.children.length,19);
+    episodes=directory(1,1);
+    await details.open('pkavi',{title:'单线路测试',page_url:page});
+    assert.ok(lines.hidden);
+    assert.equal(lines.children.length,0);
+    assert.equal(list.children.length,1);
+});
+
 test('long anime episode lists render in batches and filter all fetched lines', async () => {
     const nodes = new Map();
     const make = () => ({ textContent:'', value:'', children:[], listeners:{}, open:false,

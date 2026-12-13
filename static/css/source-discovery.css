@@ -107,6 +107,19 @@
 #discoveryDetailStatus { font-size: 13px; color: var(--d-muted); }
 #discoveryEpisodeFilter { width: 100%; min-height: 44px; padding: 10px 12px; border: 1px solid var(--d-border); border-radius: 8px; color: var(--d-text); background: var(--d-soft); font: inherit; }
 .discovery-episodes { display: grid; grid-template-columns: repeat(auto-fill, minmax(105px, 1fr)); gap: 10px; margin: 22px 0; }
+#discoveryLines:not([hidden]) {
+    display:flex; flex-wrap:wrap; gap:8px; margin:12px 0 16px; padding:2px;
+    max-height:146px; overflow-y:auto; overscroll-behavior:contain;
+}
+#discoveryLines button {
+    min-height:40px; padding:8px 13px; border-radius:20px; border:1px solid currentColor;
+    border-color:color-mix(in srgb,currentColor 20%,transparent); background:transparent;
+    color:inherit; font:inherit; font-size:13px; cursor:pointer; overflow-wrap:anywhere;
+}
+#discoveryLines button:hover { border-color:#e99377 }
+#discoveryLines button[aria-pressed=true] { color:#391f16; background:#ffb397; border-color:#ffb397; font-weight:650 }
+#discoveryEpisodes [data-episode-badge] { flex-direction:column; padding:5px; line-height:1.45 }
+#discoveryEpisodes [data-episode-badge]::after { content:attr(data-episode-badge); font-size:11px; white-space:nowrap }
 .discovery-episode { display: flex; min-height: 46px; justify-content: center; align-items: center; border: 1px solid var(--d-border); border-radius: 7px; padding: 10px; color: var(--d-accent); background: var(--d-soft); text-decoration: none; text-align: center; }
 .discovery-episode:only-child { grid-column: 1 / -1; }
 .discovery-episode:hover { background: var(--d-tint); border-color: var(--d-accent); }

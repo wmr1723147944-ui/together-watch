@@ -99,10 +99,17 @@ exports.run=async({server,output,until})=>{
         await js(`window.detail=__twMetadataQueue.drain();`);
         assert.equal(await js('detail.cancelled.length'),1);
         assert.equal(await js('detail.requests[0].kind'),'detail');
-        await js(`__twMetadataQueue.complete(detail.token,detail.requests[0].id,{status:'ok',title:'测试影片 第二季',episodes:[{id:'1-1',title:'第1集'},{id:'1-2',title:'第2集'}]});`);
+        await js(`__twMetadataQueue.complete(detail.token,detail.requests[0].id,{status:'ok',title:'测试影片 第二季',
+            episodes:[{id:'13-1',title:'第01集'},{id:'1-1',title:'第1集'},{id:'1-2',title:'第2集'},{id:'5-1',title:'第1集'}]});`);
         await until('Android corresponding episode suggestion',()=>js(`!!document.querySelector('#discoveryEpisodes [data-suggested]')`));
         assert.equal(await js(`document.querySelector('#discoveryEpisodes [data-suggested]').getAttribute('href')`),'/discover/play/pkavi/12/1-2');
         assert.equal(await js(`document.querySelectorAll('#discoveryEpisodes [aria-current]').length`),0);
+        assert.equal(await js('discoveryLines.querySelector("[aria-pressed=true]").value'),'线路 1');
+        assert.equal(await js('discoveryEpisodes.children.length'),2);
+        await js('discoveryLines.firstChild.click()');
+        assert.equal(await js('discoveryEpisodes.children.length'),1);
+        assert.equal(await js('discoveryEpisodes.firstChild.pathname'),'/discover/play/pkavi/12/13-1');
+        await js('discoveryLines.children[1].click()');
         for(const width of [390,320,480]) {
             win.setSize(width,844);
             await until('picker fits width '+width,()=>js(`innerWidth===${width} && document.documentElement.scrollWidth<=innerWidth+1`));
@@ -115,6 +122,25 @@ exports.run=async({server,output,until})=>{
         assert.equal(await js('TogetherWatchCatalogNavigation.pickerClosed()'),true);
         assert.equal(await check(),'closed');
         assert.equal(await js(`document.querySelectorAll('#catalogSourceChoices button').length`),2);
+        await win.loadURL(server+'/discover?picker=1');
+        await js(fs.readFileSync(path.resolve(__dirname,'../../android-app/app/src/main/assets/catalog-metadata-bridge.js'),'utf8'));
+        assert.equal(await check({source:'pkavi',item:'12',episode:'5-2'}),'loading');
+        await js(`const batch = __twMetadataQueue.drain();
+            __twMetadataQueue.complete(batch.token,batch.requests[0].id,{status:'ok',title:'多线路测试',
+                episodes:[13,1,5].flatMap(line=>Array.from({length:19},(_,i)=>({
+                    id:line+'-'+(i+1),title:'第'+String(i+1).padStart(2,'0')+'集'
+                })))})`);
+        await until('current line highlighted',()=>js('!!discoveryLines.querySelector("[aria-pressed=true]")'));
+        assert.equal(await js('discoveryLines.querySelector("[aria-pressed=true]").value'),'线路 5');
+        assert.equal(await js('discoveryEpisodes.children.length'),19);
+        assert.equal(await js('discoveryEpisodes.querySelector("[aria-current]").pathname'),'/discover/play/pkavi/12/5-2');
+        await delay(200);
+        fs.writeFileSync(path.join(output,'episode-lines.png'),(await wc.capturePage()).toPNG());
+        for (const [i,line] of [13,1,5].entries()) {
+            await js('discoveryLines.children['+i+'].click()');
+            assert.deepEqual(await js('[...discoveryEpisodes.children].map(a=>a.pathname)'),
+                Array.from({length:19},(_,n)=>'/discover/play/pkavi/12/'+line+'-'+(n+1)));
+        }
         for(const [source,item,episode] of [['kanju','av_demo','ep-e2'],['pkavi','123','1-2'],['xingchen','9129','2-4'],
             ['233dm','a'.repeat(24),'1-2'],['cupfox','123','ep2'],['yhdmoe','123','EP2']]) {
             await win.loadURL(server+'/discover?picker=1');

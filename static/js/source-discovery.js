@@ -355,7 +355,52 @@
         const original = doc.getElementById('discoveryDetailOriginal');
         const filter = doc.getElementById('discoveryEpisodeFilter');
         const more = doc.getElementById('discoveryEpisodeMore');
-        let episodes = [], visible = 100;
+        const lines = doc.getElementById('discoveryLines');
+        const episodeKey=value=>String(value||'').normalize('NFKC').toLowerCase().replace(/\s+/g,'').replace(/^第?0*(\d+)(?:集|话)?$/,'$1');
+        let episodes = [], visible = 100, partialRetry = null;
+        function showLine(groups, line) {
+            episodes = groups.get(line);
+            const focus = episodes.findIndex(e => e.current || e.suggested);
+            visible = Math.max(100, Math.ceil((focus+1)/100)*100);
+            if (filter) { filter.hidden = episodes.length <= 100; filter.value = ''; }
+            for (const button of lines.children) {
+                button.setAttribute('aria-pressed', String(button.value === line));
+            }
+            renderEpisodes();
+        }
+        function splitLines() {
+            const groups = new Map();
+            for (const episode of episodes) {
+                if (!groups.has(episode.line)) groups.set(episode.line, []);
+                groups.get(episode.line).push(episode);
+            }
+            if (!lines || groups.size < 2) {
+                if (filter) filter.hidden = episodes.length <= 100;
+                renderEpisodes();
+                return 1;
+            }
+            const current = episodes.find(e=>e.current);
+            const preferred = current || episodes.find(e=>e.suggested) || episodes[0];
+            for (const episode of episodes) {
+                episode.label = episode.title;
+                if (current && episode.line !== current.line)
+                    episode.suggested = episodeKey(episode.title) === episodeKey(current.title);
+            }
+            // Switching tabs previews the directory only. A handoff still
+            // requires clicking one of the validated original episode links.
+            for (const [line, rows] of groups) {
+                const button = doc.createElement('button');
+                button.type = 'button'; button.value = line;
+                button.textContent = (line || '默认线路') + ' · ' + rows.length + '集' + (current?.line === line ? ' · 在看' : '');
+                button.addEventListener('click', () => showLine(groups, line));
+                lines.append(button);
+            }
+            lines.hidden = false;
+            showLine(groups, preferred.line);
+            const selected = lines.querySelector?.('[aria-pressed=true]');
+            if (selected) lines.scrollTop += selected.getBoundingClientRect().top - lines.getBoundingClientRect().top - 2;
+            return groups.size;
+        }
         function renderEpisodes() {
             const query = normalizeQuery(filter?.value || '').toLowerCase();
             const matching = episodes.filter(e => e.label.toLowerCase().includes(query));
@@ -365,10 +410,17 @@
                 link.textContent = episode.label; link.href = episode.path;
                 link.referrerPolicy = 'no-referrer'; link.target = '_self'; list.append(link);
                 if (episode.current) {
-                    link.setAttribute('aria-current','true'); link.textContent += ' · 正在看';
+                    link.setAttribute('aria-current','true');
                     link.addEventListener('click', event=>event.preventDefault());
                 } else if (episode.suggested) {
-                    link.setAttribute('data-suggested','true'); link.textContent += ' · 对应集数';
+                    link.setAttribute('data-suggested','true');
+                }
+                if (episode.current || episode.suggested) {
+                    const badge = episode.current ? '正在看' : '对应集数';
+                    if (lines && !lines.hidden) {
+                        link.setAttribute('data-episode-badge', badge);
+                        link.setAttribute('aria-label', episode.title + '，' + badge);
+                    } else link.textContent += ' · ' + badge;
                 }
                 link.addEventListener('click', () => {
                     const meta = {...episode.meta};
@@ -382,6 +434,7 @@
                 });
             }
             if (more) { more.hidden = matching.length <= visible; more.textContent = `再显示 100 个（共 ${matching.length} 个）`; }
+            partialRetry?.();
         }
         filter?.addEventListener('input', () => { visible = 100; renderEpisodes(); });
         more?.addEventListener('click', () => { visible += 100; renderEpisodes(); });
@@ -396,7 +449,8 @@
             cancel(); const current = generation;
             opener = trigger; title.textContent = row.title.slice(0, 160);
             description.textContent = ''; list.replaceChildren();
-            episodes = []; visible = 100;
+            episodes = []; visible = 100; partialRetry = null;
+            if (lines) { lines.hidden = true; lines.replaceChildren(); }
             if (filter) { filter.value = ''; filter.hidden = true; }
             if (more) more.hidden = true;
             original.href = url; status.textContent = '正在读取集数…';
@@ -448,18 +502,22 @@
                     if (!episode || typeof episode.title !== 'string') continue;
                     const path = safeLaunchPath(source, item, episode.id, episode.launch_path);
                     if (!path) continue;
-                    const line = typeof episode.line === 'string' ? episode.line.slice(0, 30) : '';
-                    const label = (line ? line + ' · ' : '') + episode.title.slice(0, 60);
+                    // Some native directory caches only retain id + title.
+                    const line = ['233dm','pkavi','xingchen'].includes(source)
+                        ? '线路 ' + episode.id.split('-')[0]
+                        : typeof episode.line === 'string' ? episode.line.slice(0, 30).trim() : '';
+                    const name = episode.title.slice(0, 60);
+                    const label = (line ? line + ' · ' : '') + name;
                     // Suggest a matching label, never equate site-specific IDs
                     // or silently start a differently cut edition at an old time.
-                    const episodeKey=value=>String(value||'').normalize('NFKC').toLowerCase().replace(/\s+/g,'').replace(/^第?0*(\d+)(?:集|话)?$/,'$1');
-                    episodes.push({ path, label, current:episode.id===row.current_episode,
+                    episodes.push({ path, label, title:name, line, current:episode.id===row.current_episode,
                         suggested:!!row.suggested_episode && episodeKey(episode.title)===episodeKey(row.suggested_episode),program:{source,item,episode:episode.id},
                         meta:{title:detailTitle,label,poster:artwork[0]||'',poster_candidates:artwork,year:row.year||previous?.year,fromPicker:!!row.current_episode||!!row.in_room} });
                 }
                 const found = episodes.length;
                 list.setAttribute?.('data-selection-scope',data.selection_scope||'');
-                renderEpisodes(); if (filter) filter.hidden = found <= 100;
+                if (found && data.selection_scope==='partial') partialRetry = retryActions;
+                const lineCount = splitLines();
                 const versions=source==='xingchen'?'Windows 0.6.35 / 安卓 0.3.52':
                     `Windows ${source==='huarw'?'0.6.4':source==='kanju'?'0.6.0':hasAdapter(source)?'0.5.0':'0.4.0'} / 安卓 ${['kanju','pkavi','233dm'].includes(source)?'0.3.11':'0.3.0'}`;
                 status.textContent = found ? `${found} 个选集 · ${versions} 可选好再建房，朋友粘贴邀请自动跟随。`
@@ -474,7 +532,8 @@
                 if (found && row.current_episode) status.textContent='选择另一集后，会在当前房间换集，朋友自动跟随。'+(data.selection_scope==='loaded_page'?' 仅显示原站已加载的集数。':'');
                 if (found && row.in_room && !row.current_episode) status.textContent='确认下方集数后换源，朋友自动跟随。不同来源剪辑可能不同，将从所选集开头播放。';
                 if(found && data.selection_scope==='partial')status.textContent='暂时读到 '+found+' 集，原站目录还未读全。可重试读取其余集数。';
-                if(found && data.selection_scope==='partial')retryActions();
+                if (lineCount > 1) status.textContent = `共 ${lineCount} 条线路，选好线路后再点集数。`
+                    + (data.selection_scope==='partial' || data.selection_scope==='loaded_page' || data.truncated ? ' 目录未读全。' : '');
                 if (!found) retryActions(data.status!=='client_required');
                 hooks.onLoaded?.({source,page:url,title:detailTitle,currentTitle:data.episodes.find(e=>e?.id===row.current_episode)?.title||''});
             } catch (_) {

@@ -47,11 +47,31 @@ async function run(){
             const row=batch.requests[0];assert.equal(row.payload.source,source);
             if(source==='xingchen')assert.equal(row.payload.page_url,'https://www.xingchenys.com/movie/9129/');
             // Native cached/playing-page directory reply: no server required.
-            await js('__twMetadataQueue.complete('+JSON.stringify(batch.token)+','+JSON.stringify(row.id)+','+JSON.stringify({status:'ok',title:'目录回归',selection_scope:'complete',episodes:[{id:episode,title:'第1集'},{id:source==='kanju'?'ep-two':'1-2',title:'第2集'}]})+')');
+            const episodes=[{id:episode,title:'第1集'},{id:source==='kanju'?'ep-two':'1-2',title:'第2集'}];
+            if(source!=='kanju'){
+                episodes.unshift({id:'13-1',title:'第01集'},{id:'13-2',title:'第02集'},{id:'13-3',title:'第03集'});
+                episodes.push({id:'5-1',title:'第1集'});
+            }
+            await js('__twMetadataQueue.complete('+JSON.stringify(batch.token)+','+JSON.stringify(row.id)+','+JSON.stringify({status:'ok',title:'目录回归',selection_scope:'complete',episodes})+')');
         }
         await until(()=>js('document.querySelectorAll("#discoveryEpisodes a").length===2'));
         assert.equal(await probe(),'ready');
         assert.equal(await js('document.querySelector("#discoveryEpisodes a").getAttribute("aria-current")'),'true');
+        if(offline && source!=='kanju'){
+            assert.equal(await js('discoveryLines.querySelector("[aria-pressed=true]").value'),'线路 1');
+            assert.equal(await js('discoveryLines.children.length'),3);
+            assert.equal(await js('discoveryEpisodes.textContent.includes("线路")'),false);
+            await js('discoveryLines.firstChild.click()');
+            assert.equal(await js('discoveryEpisodes.querySelectorAll("a").length'),3);
+            assert.equal(await js('discoveryEpisodes.querySelector("[aria-current]")===null'),true);
+            assert.equal(await js('discoveryEpisodes.querySelector("[data-suggested]").pathname'),
+                '/discover/play/'+source+'/'+item+'/13-1');
+            await js('discoveryLines.lastChild.click()');
+            assert.equal(await js('discoveryEpisodes.querySelectorAll("a").length'),1);
+            await js('discoveryLines.children[1].click()');
+            assert.equal(await js(read('next-episode.js').trim()+'(document,'+JSON.stringify(origin)+','+
+                JSON.stringify({...current,episode:'1-2'})+',true)'),'end','must not continue to line 13');
+        }else assert.equal(await js('discoveryLines.hidden'),true);
         const next=await js(read('next-episode.js').trim()+'(document,'+JSON.stringify(origin)+','+JSON.stringify(current)+',true)');
         assert.ok(next.endsWith(source==='kanju'?'/ep-two':source==='cupfox'?'/ep2':source==='yhdmoe'?'/EP2':'/1-2'));
         const prior=p=>js(read('next-episode.js').trim()+'(document,'+JSON.stringify(origin)+','+JSON.stringify(p)+',true,-1)');

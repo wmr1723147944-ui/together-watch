@@ -53,7 +53,8 @@
             <h2 id="discoveryDetailTitle"></h2>
             <p id="discoveryDetailDescription"></p>
             <p id="discoveryDetailStatus" role="status" aria-live="polite"></p>
-            <input id="discoveryEpisodeFilter" type="search" placeholder="筛选集数或线路，例如 1180、线路 2" aria-label="筛选全部已读取的集数或线路" maxlength="80" hidden>
+            <div id="discoveryLines" role="group" aria-label="播放线路" hidden></div>
+            <input id="discoveryEpisodeFilter" type="search" placeholder="筛选集数，例如 1180" aria-label="筛选当前线路的集数" maxlength="80" hidden>
             <div id="discoveryEpisodes" class="discovery-episodes"></div>
             <button id="discoveryEpisodeMore" type="button" hidden>显示更多集数</button>
             <p class="discovery-note">233 动漫、七味网的本机验证后续查需 Windows 0.5.0 / 安卓 0.3.11。验证状态留在自己的设备，过期后仍需本人完成验证。旧客户端与浏览器可用下方原站入口；清晰度和观看权限由原站决定。</p>
