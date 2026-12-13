@@ -12,7 +12,7 @@ const {createMetadataBrowser}=require('./metadata-browser.cjs');
 const {verificationMode}=require('./verification-mode.cjs');
 const {readPlayingMetadata}=require('./playing-metadata.cjs');
 const {script:CATALOG_SCRIPT,api:catalogAdapters}=require('./catalog-adapters.cjs');
-const { MediaCatalog, preferWeb, mediaKind } = require('./media-catalog.cjs');
+const { MediaCatalog, preferWeb, mediaKind, xingchenFeatureIds } = require('./media-catalog.cjs');
 const {MediaTransport,anonymousHeaders}=require('./media-transport.cjs');
 const {PageLoadRecovery}=require('./page-load-recovery.cjs');
 const {episodeConfirmation}=require('./episode-confirmation.cjs');
@@ -100,10 +100,12 @@ async function createDesktop({ server = policy.SERVER, testSource = '', visible 
         restartScanWindow();
         liveContents(video)?.setAudioMuted(true);
     }
-    const gateText = () => pageLoad.message || (selectionFailed ? '还没确认是哪一集。可重试本集、换来源，或打开原网页核对。'
+    const gateText = () => pageLoad.current?.verification ? '星辰影视需要你在原网页完成验证。验证后点「接回内置播放」，不用重新进房。'
+        : pageLoad.message || (selectionFailed ? '还没确认是哪一集。可重试本集、换来源，或打开原网页核对。'
         : catalog.reason || (preferWeb(requestedPage) ? '这个平台需要在原网页播放。'
         : pendingEpisode ? '正在加载并确认所选集数…'
         : autoAttempted || Date.now() >= resolveUntil ? '未找到可直接播放的正片。可以重新查找、换来源，或手动打开原网页。'
+        : currentProgram?.source==='xingchen' && slowScan() ? '还没确认正片。可以手动打开原网页，开始播放后点「接回内置播放」。'
         : slowScan() ? '片源响应较慢，还在查找本集的视频，不用重复点击。'
         : '正在为这一集准备内置播放…'));
     let draft = null, managed = null, finderMode = 'catalog', selecting = false;
@@ -288,8 +290,14 @@ async function createDesktop({ server = policy.SERVER, testSource = '', visible 
         scanning = collectMedia().catch(() => false).finally(() => { scanning = null; });
         return scanning;
     }
-    function matchesXingchen(wc) {
-        const actual=policy.programSelection(wc.getURL(),server);
+    function matchesXingchen(wc, checkingPrompt=false) {
+        const url=wc.getURL();
+        if(!sourceAllowed(url))return false;
+        const page=new URL(url);
+        // A challenge can add a temporary query. Ignore it only to display
+        // the prompt; playback still requires an exact canonical episode.
+        if(checkingPrompt){page.search='';page.hash='';}
+        const actual=catalogAdapters.fromPage(page.href);
         return actual?.source==='xingchen' && actual.item===currentProgram?.item && actual.episode===currentProgram.episode;
     }
     async function collectMedia() {
@@ -312,16 +320,20 @@ async function createDesktop({ server = policy.SERVER, testSource = '', visible 
                     } catch { return null; }
                 }));
                 if (epoch !== videoGeneration || wc !== video?.webContents) return false;
-                const mainIds = [];let blob='';
+                const mainIds = [], players = [];let blob='';
                 const sameEpisode=!xingchen || matchesXingchen(wc);
                 for (const result of results.filter(Boolean)) {
                     if (result.data?.protected || preferWeb(result.page)) { catalog.block(); break; }
                     for (const item of (result.data?.candidates || []).slice(0, 200)) {
                         const entry = catalog.add(item.url, result.page, item.hls && item.main?'application/x-mpegurl':'', item);
-                        if (item.main && sameEpisode && (!xingchen || (item.current && item.featureSize))) mainIds.push(entry?.id || '');
+                        if (item.main && sameEpisode) {
+                            if (xingchen) players.push({...item, id:entry?.id || ''});
+                            else mainIds.push(entry?.id || '');
+                        }
                         if(item.blobReady)blob=item.url;
                     }
                 }
+                if (xingchen) mainIds.push(...xingchenFeatureIds(players));
                 catalog.observeMain(mainIds);
                 if(mainIds.length===1 && blob && !catalog.protected){blobScans=blob===lastBlob?Math.min(2,blobScans+1):1;lastBlob=blob;}
                 else{blobScans=0;lastBlob='';}
@@ -456,7 +468,9 @@ async function createDesktop({ server = policy.SERVER, testSource = '', visible 
 
     function layout() {
         if (win.isDestroyed()) return;
-        status({advanced:toolsExpanded,browsing,cinema,gate:!!current && !builtin && !inline && (!manualWeb || pageLoad.blocked) && !browsing,gateText:gateText(),manualWeb,inline:!!inline});
+        const blocked=pageLoad.blocked && !pageLoad.current?.verification;
+        status({advanced:toolsExpanded,browsing,cinema,gate:!!current && !builtin && !inline && (!manualWeb || blocked) && !browsing,gateText:gateText(),manualWeb,inline:!!inline,
+            canResumeBuiltin:manualWeb && !blocked && !browsing && currentProgram?.source==='xingchen'});
         const [width, height] = win.getContentSize();
         if (!video || !roomView) {
             const top = finderMode === 'catalog' ? 72 : 200;
@@ -467,7 +481,7 @@ async function createDesktop({ server = policy.SERVER, testSource = '', visible 
         video.setBounds(bounds.video); roomView.setBounds(bounds.room);
         if (builtin) { builtin.setBounds(bounds.video); builtin.setVisible(!browsing || full); }
         layoutFinder(bounds.video, browsing && !full);
-        video.setVisible(((manualWeb && !pageLoad.blocked) || !!inline) && !builtin && (!browsing || full));
+        video.setVisible(((manualWeb && !blocked) || !!inline) && !builtin && (!browsing || full));
         roomView.setVisible(!full);
         if(episodeView) {
             const area=bounds.video, drawer=Math.min(area.width,420);
@@ -599,6 +613,17 @@ async function createDesktop({ server = policy.SERVER, testSource = '', visible 
         });
         if (!isRoom) {
             watchParkedMedia(wc);
+            wc.on('dom-ready',async()=>{
+                const ticket=pageLoad.current, epoch=videoGeneration;
+                if(!ticket || wc!==liveContents(video) || currentProgram?.source!=='xingchen' || !matchesXingchen(wc,true))return;
+                const challenge=await timeout(wc.executeJavaScriptInIsolatedWorld(991,[{code:`
+                    /just a moment|security check|请稍候|安全验证|安全检查/i.test(document.title) ||
+                    !!document.querySelector('form#challenge-form, #challenge-running')
+                `}])).catch(()=>false);
+                if(ticket!==pageLoad.current || epoch!==videoGeneration || wc!==liveContents(video))return;
+                ticket.verification=challenge;
+                layout();
+            });
             wc.on('frame-created',(_event,{frame})=>{
                 // A short-lived advert may navigate away before this callback.
                 frame?.on('dom-ready',()=>{
@@ -612,6 +637,7 @@ async function createDesktop({ server = policy.SERVER, testSource = '', visible 
                 if (main && !builtin) { if (sourceAllowed(url)) sourcePage = url; videoGeneration++; selected = null; resetMedia(); layout(); }
             });
             wc.on('did-navigate', (_e, url, httpStatus) => {
+                if(wc===liveContents(video) && pageLoad.current)pageLoad.current.verification=false;
                 if(wc===liveContents(video)){pageLoad.loaded(url,httpStatus);layout();}
                 if (pendingEpisode && url !== pendingEpisode.page) {
                     const actual=policy.programSelection(url,server);
@@ -957,11 +983,11 @@ async function createDesktop({ server = policy.SERVER, testSource = '', visible 
                 if(!stillCurrent())return;
                 if(empty && documentLoad===pageLoad.current)pageLoad.fail(documentLoad.final,-2);
             }
-            if(!builtin && !inline && pageLoad.blocked){
+            if(!builtin && !inline && (pageLoad.blocked || pageLoad.current?.verification)){
                 if(!browsing){
-                    const retry=pageLoad.due();
+                    const retry=!pageLoad.current?.verification && pageLoad.due();
                     if(retry)loadVideoDocument(retry,true);
-                    layout();status(pageLoad.message);
+                    layout();status(gateText());
                     await timeout(inactiveSample('source_failed'));
                 }
                 return;
@@ -1239,6 +1265,17 @@ async function createDesktop({ server = policy.SERVER, testSource = '', visible 
         }
         if (value === 'discover' && (draft || browsing)) return showDiscovery();
         if (!current) return;
+        if(value==='resume-builtin'){
+            const wc=liveContents(video);
+            if(!wc || !manualWeb || browsing || builtin || currentProgram?.source!=='xingchen')return;
+            if(pageLoad.current?.verification || pageLoad.blocked)return status('请先完成星辰影视的网页验证。');
+            if(!matchesXingchen(wc))return status('网页已切换，请回到房间所选的这一集。');
+            manualWeb=false;toolsExpanded=false;selected=null;
+            catalog.observeMain([]);lastScan=0;
+            wc.setAudioMuted(true);
+            restartScanWindow();layout();status('正在接回本集，请稍候。');
+            return;
+        }
         if (value?.type === 'play-media') return openBuiltin(value.id);
         if (value === 'scan-media') {
             const resumeAuto=!builtin && !inline && !manualWeb && !browsing && !selectionFailed && !pendingEpisode && !catalog.protected && !preferWeb(requestedPage);
@@ -1253,7 +1290,7 @@ async function createDesktop({ server = policy.SERVER, testSource = '', visible 
             restorePlayback();
             leaveInline();manualWeb=true; closeBuiltin(); video.webContents.setAudioMuted(false); cinema=false;
             const loaded=video.webContents.getURL();
-            if (sourceAllowed(page) && (pageLoad.blocked || !sourceAllowed(loaded) || new URL(loaded).origin!==new URL(page).origin)) {
+            if (sourceAllowed(page) && ((pageLoad.blocked && !pageLoad.current?.verification) || !sourceAllowed(loaded) || new URL(loaded).origin!==new URL(page).origin)) {
                 // Explicit original mode may load web-only/direct pages too.
                 const ticket=pageLoad.begin(page),wc=video.webContents;
                 wc.loadURL(page).catch(error=>{if(ticket===pageLoad.current&&wc===liveContents(video)){pageLoad.fail(page,Number(error.errno)||-2);layout();}});

@@ -41,7 +41,14 @@
             refresh();
             if (!video || video.mediaKeys || video.__twEncrypted) return [];
             const rows = [], seen = new Set();
-            let known = [video.hls, window.hls, window.dp?.plugins?.hls, ...instances];
+            const known = [...instances];
+            // Late iframe injection can miss attachMedia. Read only the
+            // player handles that can prove they own this exact video.
+            for (const read of [()=>video.hls, ()=>window.hls, ()=>window.dp?.plugins?.hls,
+                ()=>window.player?.hls, ()=>window.player?.plugins?.hls, ()=>window.art?.hls,
+                ()=>window.dplayer?.plugins?.hls]) {
+                try { known.push(read()); } catch (_) { }
+            }
             try { for (const art of (window.Artplayer?.instances || []).slice(0,16))
                 if (!art.isDestroy && art.template?.$video === video) known.push(art.hls, art.plugins?.hls); } catch (_) { }
             for (const hls of known) {
@@ -58,6 +65,11 @@
             return rows;
         }
     };
+    // A delayed classic script may initialise a private Hls instance
+    // synchronously in its load handler, between two catalogue scans.
+    window.addEventListener?.('load', event => {
+        if (event.target?.tagName === 'SCRIPT') try { hook(window.Hls); } catch (_) { }
+    }, true);
     refresh();
     try { new PerformanceObserver(list => { for (const e of list.getEntries()) module(e.name); })
         .observe({type:'resource', buffered:true}); } catch (_) { }

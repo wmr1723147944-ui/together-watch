@@ -25,6 +25,7 @@
             if (visible && video.readyState === 0 && video.preload === 'none' && !video.srcObject && !video.error && (url || sources.length))
                 video.preload = 'metadata';
             const details = { dom: true, main: visible && video.readyState >= 1 && Number.isFinite(video.duration) && video.duration >= 120,
+                area:r.width*r.height, decoded:video.readyState>=2 && video.videoWidth>0,
                 featureSize:r.width>=240 && r.height>=130 && !video.ended && !video.error
                     && video.checkVisibility?.({opacityProperty:true,visibilityProperty:true})!==false,
                 active: r.width > 80 && r.height > 45 && !video.paused && video.readyState >= 1,
@@ -33,7 +34,7 @@
                 let bound='';
                 if(url.startsWith('blob:') && details.main){
                     try{for(const hls of [video.hls,window.hls,window.dp?.plugins?.hls]){
-                        if(hls?.media===video && typeof hls.url==='string' && /^https:\/\//i.test(hls.url)){bound=hls.url;break;}
+                        if(hls?.media===video && hls.mediaSource?.readyState!=='closed' && typeof hls.url==='string' && /^https:\/\//i.test(hls.url)){bound=hls.url;break;}
                     }}catch{}
                     try {
                         const bindings=window.__twMediaBindings?.read(video) || [];

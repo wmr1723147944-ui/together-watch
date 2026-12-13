@@ -39,6 +39,7 @@ $('more').onclick = () => {
 $('leave').onclick = () => window.desktop.action('leave');
 $('finder-catalog').onclick = () => window.desktop.action('discover');
 $('gateOriginal').onclick = () => window.desktop.action('original');
+$('resume-builtin').onclick = () => window.desktop.action('resume-builtin');
 $('gateRetry').onclick = () => window.desktop.action('retry-source');
 $('gateChange').onclick = () => window.desktop.action('discover');
 $('gateChoices').onclick = async () => {showPanel('lineOptions');await window.desktop.action({type:'tools',expanded:true}); $('mediaChoices').focus();};
@@ -81,6 +82,7 @@ window.desktop.onStatus(data => {
     if (typeof data.gate === 'boolean') { gate=data.gate; $('placeholder').hidden=!room || !gate; }
     if (data.gateText) $('gateText').textContent=data.gateText;
     if (typeof data.manualWeb === 'boolean') manualWeb=data.manualWeb;
+    if (typeof data.canResumeBuiltin === 'boolean') $('resume-builtin').hidden=!data.canResumeBuiltin;
     if (typeof data.builtin === 'boolean') builtin=data.builtin;
     if (typeof data.browsing === 'boolean') browsing=data.browsing;
     $('discover').hidden=builtin || browsing;

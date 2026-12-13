@@ -17,6 +17,19 @@ function mediaKind(value, mime = '') {
     if (/\.webm$/.test(path) || type === 'video/webm') return 'webm';
     return '';
 }
+// An episode page can keep a full-size second player paused for preloading.
+// Don't break a tie on document order, network timing, or a guessed URL.
+function xingchenFeatureIds(players) {
+    const visible = players.filter(p => p.main && p.current && p.featureSize);
+    const ids = [...new Set(visible.map(p => p.id))];
+    if (ids.length <= 1) return ids;
+    const playing = visible.filter(p => p.active);
+    if (playing.length !== 1) return [];
+    const feature = playing[0];
+    if (!feature.id || !feature.decoded || feature.position <= 0 ||
+        visible.some(p => p.area > feature.area || (p.id !== feature.id && p.position > 0))) return [];
+    return [feature.id];
+}
 class MediaCatalog {
     constructor() { this.reset(); }
     reset() { this.items = new Map(); this.protected = false; this.reason = ''; this.previousMain = ''; this.automaticId = ''; }
@@ -65,4 +78,4 @@ class MediaCatalog {
             label: `${active ? '正在播放 · ' : ''}${label}${duration ? ' · ' + Math.round(duration) + '秒' : ''}`}));
     }
 }
-module.exports = { MediaCatalog, mediaKind, preferWeb };
+module.exports = { MediaCatalog, mediaKind, preferWeb, xingchenFeatureIds };

@@ -43,3 +43,15 @@ test('Artplayer integration must own the exact video, not only a similarly named
     window.Artplayer={instances:[{template:{$video:video},hls:{media:video,url:'https://cdn.example/a.m3u8'}}]};
     assert.equal(read().length,1);window.Artplayer.instances[0].isDestroy=true;assert.equal(read().length,0);
 });
+test('late embedded player discovery rejects other videos and closed or ambiguous engines',()=>{
+    const {window,video,read}=setup();
+    const instance={media:video,url:'https://cdn.example/current.m3u8'};
+    window.player={plugins:{hls:instance}};
+    window.dplayer={plugins:{hls:{media:{},url:'https://cdn.example/promo.m3u8'}}};
+    assert.equal(read()[0].url,instance.url);
+    instance.mediaSource={readyState:'closed'};
+    assert.equal(read().length,0);
+    instance.mediaSource.readyState='open';
+    window.art={hls:{media:video,url:'https://cdn.example/other.m3u8'}};
+    assert.equal(read().length,2,'do not silently choose between conflicting bindings');
+});

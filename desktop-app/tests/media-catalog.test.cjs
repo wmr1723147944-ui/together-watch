@@ -1,7 +1,18 @@
 'use strict';
 const test = require('node:test');
 const assert = require('node:assert/strict');
-const { MediaCatalog, mediaKind, preferWeb } = require('../src/media-catalog.cjs');
+const { MediaCatalog, mediaKind, preferWeb, xingchenFeatureIds } = require('../src/media-catalog.cjs');
+test('Xingchen picks a decoded feature alongside an idle preload, never an ambiguous player',()=>{
+    const live={id:'feature',main:true,current:true,featureSize:true,area:400000,active:true,decoded:true,position:5};
+    const idle={...live,id:'next',active:false,position:0};
+    assert.deepEqual(xingchenFeatureIds([idle,live]),['feature']);
+    assert.deepEqual(xingchenFeatureIds([live,idle,{...live,featureSize:false,id:'ad'}]),['feature']);
+    for(const change of [{decoded:false},{active:false},{position:0},{id:''},{area:90000}]){
+        assert.deepEqual(xingchenFeatureIds([idle,{...live,...change}]),[]);
+    }
+    assert.deepEqual(xingchenFeatureIds([live,{...idle,active:true}]),[]);
+    assert.deepEqual(xingchenFeatureIds([live,{...idle,position:20}]),[]);
+});
 const page = 'https://video.example.com/episode/1';
 test('candidate types require a public HTTPS address and a complete media resource', () => {
     assert.equal(mediaKind('https://cdn.example.com/a.MP4?t=secret'), 'mp4');
