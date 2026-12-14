@@ -17,9 +17,9 @@ function setup(clock=Date) {
     const elements = {video,notice,levels,fit:{setAttribute(){}},episodes:{disabled:true},'player-fullscreen':{setAttribute(){}},
         'source-level':{},'picture-menu':{matches:()=>false}};
     class Hls {
-        static Events = {ERROR:'error',MANIFEST_PARSED:'manifest'};
+        static Events = {ERROR:'error',MANIFEST_PARSED:'manifest',FRAG_BUFFERED:'buffered'};
         static isSupported() { return true; }
-        constructor(options) { this.options=options; this.events={}; this.levels=[]; streams.push(this); }
+        constructor(options) { this.options=options;this.config=options; this.events={}; this.levels=[]; streams.push(this); }
         on(name, fn) { this.events[name]=fn; }
         loadSource(url) { this.url=url; } attachMedia() {} stopLoad() { this.stopped=true; } destroy() { this.destroyed=true; }
     }
@@ -121,6 +121,33 @@ test('HLS uses anonymous requests and only lists actual available levels', () =>
     stream.levels=[{height:720},{height:1080}];stream.events.manifest();
     assert.deepEqual(t.levels.options.map(o=>o.text),['自动','720p','1080p']);
     t.levels.value='1';t.levels.onchange();assert.equal(stream.currentLevel,1);
+});
+test('adaptive buffering preserves a manual variant across a reordered retry, never across films',()=>{
+    let now=1000;
+    const t=setup({now:()=>now});
+    t.api.load({url:'https://example.com/a.m3u8',kind:'hls'});
+    const stream=t.streams[0];
+    stream.levels=[{height:720,bitrate:800000},{height:1080,bitrate:2000000}];
+    stream.events.manifest();
+    t.levels.value='1';t.levels.onchange();
+    t.video.playbackRate=1;
+    for (const [rate,target] of [[8000000,20],[3500000,32],[2200000,48]]) {
+        stream.bandwidthEstimate=rate;
+        stream.events.buffered();
+        assert.equal(stream.config.maxBufferLength,target);
+        assert.equal(stream.config.maxMaxBufferLength,target);
+    }
+    t.video.buffered={length:1,start:()=>0,end:()=>3.5};
+    t.api.state();
+    assert.match(t.notice.textContent,/已缓冲 3.5 秒/);
+    t.video.paused=false;t.listeners.playing();
+    now+=16000;t.api.state();[...t.timers].at(-1)();
+    const retry=t.streams[1];
+    retry.levels=stream.levels.slice().reverse();retry.events.manifest();
+    assert.equal(retry.currentLevel,0);
+    t.api.load({url:'https://example.com/b.m3u8',kind:'hls'});
+    const other=t.streams[2];other.levels=stream.levels;other.events.manifest();
+    assert.equal(other.currentLevel,undefined);
 });
 test('fatal 403 and DRM failures stay visible even if a late canplay event arrives', () => {
     const t=setup();t.api.load({url:'https://example.com/a.m3u8',kind:'hls'});

@@ -5,7 +5,12 @@
     const play = $('play'), speed = $('speed'), mute = $('mute'), volume = $('volume');
     const {showControls, togglePlayback, feedback} = window.__twBuiltin;
     const steps = [$('previous'), $('next')];
-    for (const button of steps) button.onclick = async () => {
+    const autoNext = $('auto-next');
+    try { autoNext.checked = localStorage.getItem('tw_auto_next') !== 'off'; } catch {}
+    autoNext.onchange = () => {
+        try { localStorage.setItem('tw_auto_next',autoNext.checked?'on':'off'); } catch {}
+    };
+    async function step(button) {
         if (button.hidden || button.disabled) return;
         for (const step of steps) step.disabled = true;
         feedback('正在查找' + button.title + ' · Esc 取消', 0);
@@ -16,7 +21,11 @@
             else if (result !== true) feedback('暂时无法确认' + button.title + '，请手动选集', 2500);
         } catch { feedback('换集未完成，请稍后重试', 2000); }
         finally { for (const step of steps) step.disabled = false; }
-    };
+    }
+    for (const button of steps) button.onclick = () => step(button);
+    video.addEventListener('ended', () => {
+        if (!window.__twMediaHold && autoNext.checked && video.ended && !$('auto-next-row').hidden) step(steps[1]);
+    });
     const clamp = (x, min, max) => Math.max(min, Math.min(max, x));
     const playableLength = () => Number.isFinite(video.duration) && video.duration > 0;
     function clock(time) {
@@ -28,6 +37,72 @@
     }
 
     // Preview locally during a drag. Only a committed seek should move the room.
+    // This muted decoder never enters the document (or the room's player agent).
+    const thumb=$('thumb'), cache=new Map();
+    let pendingPreview, activePreview, bucket=-1, stopTimer;
+    function cancelDecoder() {
+        clearTimeout(pendingPreview);
+        clearTimeout(stopTimer);
+        const old=activePreview;
+        activePreview=null;
+        if (!old) return;
+        old.hls?.destroy();
+        old.decoder.removeAttribute('src');
+        old.decoder.load();
+    }
+    function closePreview() {
+        cancelDecoder();
+        bucket=-1;
+        thumb.hidden=preview.hidden=true;
+    }
+    window.__twPreview={close:closePreview,reset(){closePreview();cache.clear();}};
+    function drawPreview(second, target) {
+        const source=window.__twBuiltin.previewSource();
+        if (!source || video.readyState<3 || video.seeking || preview.hidden) return;
+        const decoder=document.createElement('video');
+        const job=activePreview={decoder};
+        decoder.muted=true;
+        decoder.preload='metadata';
+        const abort=()=>{if(activePreview===job)cancelDecoder();};
+        stopTimer=setTimeout(abort,6500);
+        decoder.addEventListener('error',abort);
+        decoder.addEventListener('loadedmetadata',()=>{
+            if(activePreview===job && Math.abs(decoder.currentTime-target)>.04)decoder.currentTime=target;
+        });
+        function capture() {
+            if(activePreview!==job || decoder.seeking || decoder.readyState<2 || !decoder.videoWidth
+                || Math.abs(decoder.currentTime-target)>.5) return;
+            try {
+                const frame=document.createElement('canvas');
+                frame.width=thumb.width;frame.height=thumb.height;
+                const scale=Math.min(frame.width/decoder.videoWidth,frame.height/decoder.videoHeight);
+                const w=decoder.videoWidth*scale,h=decoder.videoHeight*scale;
+                frame.getContext('2d').drawImage(decoder,(frame.width-w)/2,(frame.height-h)/2,w,h);
+                if (cache.size>=32)cache.delete(cache.keys().next().value);
+                cache.set(second,frame);
+                paintThumb(frame);
+            } finally { abort(); }
+        }
+        for (const event of ['loadeddata','seeked','canplay'])decoder.addEventListener(event,capture);
+        if(source.kind==='hls' && window.Hls?.isSupported()){
+            const stream=job.hls=new Hls({enableWorker:false,emeEnabled:false,autoStartLoad:false,
+                startLevel:0,maxBufferLength:1,maxMaxBufferLength:1,backBufferLength:0});
+            stream.on(Hls.Events.ERROR,(_,data)=>{if(data.fatal)abort();});
+            stream.on(Hls.Events.MANIFEST_PARSED,()=>{
+                if(activePreview!==job)return;
+                stream.autoLevelCapping=0;
+                stream.startLoad(target);
+            });
+            stream.attachMedia(decoder);
+            stream.loadSource(source.url);
+        } else decoder.src=source.url;
+    }
+    function paintThumb(frame) {
+        const ctx=thumb.getContext('2d');
+        ctx.clearRect(0,0,thumb.width,thumb.height);
+        ctx.drawImage(frame,0,0);
+        thumb.hidden=false;
+    }
     function commitSeek(time) {
         if (!window.__twDesktopPlayer?.seekTo(time)) video.currentTime = time;
     }
@@ -57,7 +132,7 @@
     function resetTimeline() {
         renderResolution();
         scrubbing = false;
-        preview.hidden = true;
+        closePreview();
         seek.disabled = !playableLength();
         seek.max = seek.disabled ? 1 : video.duration;
         $('duration').textContent = clock(video.duration);
@@ -69,14 +144,26 @@
     resetTimeline();
 
     seek.addEventListener('pointermove', event => {
-        if (seek.disabled) return;
+        if (seek.disabled || !playableLength()) return;
         const box = seek.getBoundingClientRect();
         const x = clamp(event.clientX - box.left, 0, box.width);
-        preview.textContent = clock(x / box.width * video.duration);
-        preview.style.left = clamp(x, 36, box.width - 36) + 'px';
+        if (!box.width) return;
+        const target=x/box.width*video.duration;
+        $('preview-time').textContent=clock(target);
+        const margin=Math.min(box.width/2,100);
+        preview.style.left = clamp(x,margin,box.width-margin)+'px';
         preview.hidden = false;
+        const second=Math.floor(target);
+        if (bucket===second)return;
+        bucket=second;
+        cancelDecoder();
+        thumb.hidden=true;
+        if(cache.has(second))paintThumb(cache.get(second));
+        else pendingPreview=setTimeout(()=>drawPreview(second,Math.max(0,Math.min(target,video.duration-.1))),220);
     });
-    seek.addEventListener('pointerleave', () => { preview.hidden = true; });
+    seek.addEventListener('pointerleave',closePreview);
+    video.addEventListener('waiting',closePreview);
+    window.addEventListener('pagehide',closePreview);
     seek.addEventListener('input', () => { scrubbing = true; renderTime(); });
     seek.addEventListener('change', () => {
         scrubbing = false;

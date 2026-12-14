@@ -8,6 +8,7 @@ button:disabled { opacity: .5; }
 input { min-width: 0; border: 1px solid #555070; background: #29243f; color: white; border-radius: 9px; padding: 10px; font-size: 16px; }
 form input { flex: 1; }
 #mobilePlayerStatus { margin: 0; color: #ada8c5; font-size: 12px; }
+#peerPlayers { font-size: 12px; line-height: 1.7; color: #d9ceef; white-space: pre-line; overflow: auto; max-height: 5.1em; flex-shrink: 0; overflow-wrap: anywhere; font-variant-numeric: tabular-nums; }
 #videoVolumeControl { display: flex; align-items: center; gap: 8px; font-size: 12px; }
 #videoVolumeControl input { flex: 1; padding: 0; }
 #chatContainer { flex: 1; min-height: 50px; overflow-y: auto; overflow-wrap: anywhere; }

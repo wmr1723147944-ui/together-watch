@@ -594,6 +594,29 @@ class TogetherWatchTests(unittest.TestCase):
             paired.disconnect()
             other.disconnect()
 
+    def test_peer_reports_are_scoped_informational_and_rate_limited(self):
+        a,b,c,d = [application.socketio.test_client(application.app) for _ in range(4)]
+        room = "peer-report-test"
+        for client in (a,b,c,d):
+            self.addCleanup(client.disconnect)
+            client.emit("join", {"room": "other" if client is c else room, "username": "朋友",
+                                 "role": "companion" if client is d else "member"})
+        for client in (a,b,c,d):
+            client.get_received()
+        payload = dict(room=room, phase="ready", time=30.5, playing=True, speed=1, username="冒名", url="private")
+        a.emit("player_report", {**payload, "time": -2})
+        d.emit("player_report", payload)
+        c.emit("player_report", payload)
+        a.emit("player_report", payload)
+        a.emit("player_report", {**payload, "phase":"buffering"})
+        reports = [ev["args"][0] for ev in b.get_received() if ev["name"] == "peer_player"]
+        self.assertEqual(len(reports), 1)
+        self.assertEqual(reports[0]["username"], "朋友")
+        self.assertEqual(reports[0]["time"], 30.5)
+        self.assertNotIn("url", reports[0])
+        self.assertFalse(any(ev["name"]=="peer_player" for ev in c.get_received()))
+        self.assertIsNone(application.current_room_state(room))
+
     def test_desktop_controls_keep_phone_browser_in_direct_playback_mode(self):
         phone, desktop = [application.socketio.test_client(application.app) for _ in range(2)]
         self.addCleanup(phone.disconnect)

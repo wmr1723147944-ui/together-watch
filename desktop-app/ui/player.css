@@ -45,7 +45,13 @@ footer input:is(:hover,:active,:focus-visible){--track:6px}
 footer input:is(:hover,:active,:focus-visible)::-webkit-slider-thumb{transform:scale(1)}
 #seek:disabled{cursor:default}
 #preview{position:absolute;bottom:24px;transform:translateX(-50%);padding:4px 8px;background:#110f16db;
-    border-radius:6px;font-size:13px;font-variant-numeric:tabular-nums;pointer-events:none}
+    border-radius:8px;font-size:13px;font-variant-numeric:tabular-nums;pointer-events:none;text-align:center}
+#thumb:not([hidden]){display:block;width:clamp(108px,17vw,180px);height:auto;margin:4px 0 5px;border-radius:5px}
+#auto-next{accent-color:#d9c6ff;width:18px;height:18px;cursor:pointer}
+#notice.loading{inset:50% auto auto 50%;transform:translate(-50%,-50%);text-align:center;font-size:14px;font-variant-numeric:tabular-nums;max-width:90%;width:max-content}
+#notice.loading::before{content:"";display:inline-block;width:13px;height:13px;vertical-align:-3px;margin-right:10px;
+    border:2px solid #ffffff45;border-top-color:#d9baff;border-radius:50%;animation:spin .8s linear infinite}
+@keyframes spin{to{transform:rotate(1turn)}}
 #volume{--accent:white;width:clamp(54px,6vw,96px);margin:0 6px}
 @media(max-width:760px){
     .toolbar{gap:2px;font-size:12px}

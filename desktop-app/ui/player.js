@@ -17,6 +17,41 @@
         if(text && ms)feedbackTimer=setTimeout(()=>{hint.hidden=true;},ms);
     }
     let lastTime=0, lastProgress=0, healthySince=0;
+    let quality=null, waitingSince=0, loading=false;
+    function showLoading(message) {
+        loading=true;
+        notice.classList?.add('loading');
+        notice.textContent=message;
+        notice.hidden=false;
+    }
+    function hideLoading() {
+        waitingSince=0;
+        if (loading) notice.hidden=true;
+        loading=false;
+        notice.classList?.remove('loading');
+    }
+    function updateLoading(now) {
+        if (!source || failed || retryTimer || window.__twMediaHold) return;
+        if (video.ended) { hideLoading(); return; }
+        if (hasFrame() && (video.readyState>=3 || video.paused)) { hideLoading(); return; }
+        if (!waitingSince) waitingSince=now;
+        if (started && now-waitingSince<400) return;
+        let ahead=0;
+        for(let i=0;i<(video.buffered?.length||0);i++) {
+            if(video.buffered.start(i)<=video.currentTime+.05 && video.buffered.end(i)>video.currentTime)
+                ahead=video.buffered.end(i)-video.currentTime;
+        }
+        const phase=started?'缓冲中':video.readyState?'等待视频画面':'正在加载视频';
+        showLoading(phase+' · '+Math.floor((now-waitingSince)/1000)+' 秒　已缓冲 '+ahead.toFixed(1)+' 秒');
+    }
+    function adaptBuffer(stream) {
+        const bitrate=stream.levels[stream.currentLevel]?.bitrate;
+        const ratio=stream.bandwidthEstimate/(bitrate * video.playbackRate);
+        if (!Number.isFinite(ratio) || ratio<=0) return;
+        const seconds=ratio<1.35?48:ratio<2.5?32:20;
+        stream.config.maxBufferLength=seconds;
+        stream.config.maxMaxBufferLength=seconds;
+    }
     // Reload only this local resource once. The room supplies a fresh clock
     // after loadedmetadata; never play a hidden tab or choose another URL.
     function reconnect(stalled=false) {
@@ -24,13 +59,12 @@
         if (!source || failed || !started || retryUsed || networkNote || video.ended || window.__twMediaHold) return false;
         const id=loadId, observed=video.currentTime;
         retryUsed=true;
-        notice.textContent='连接中断，正在从当前进度重试…';
-        notice.hidden=false;
+        showLoading('连接中断，正在从当前进度重试…');
         retryTimer=setTimeout(()=>{
             retryTimer=null;
             if (id!==loadId || failed || !source || window.__twMediaHold) return;
             if (stalled && (video.paused || video.currentTime!==observed)) {
-                retryUsed=false; notice.hidden=true; return;
+                retryUsed=false; hideLoading(); return;
             }
             load({...source, position:video.currentTime || lastTime},true);
         },1000);
@@ -38,6 +72,7 @@
     }
     function state() {
         const now=Date.now();
+        updateLoading(now);
         if (!started || video.paused || video.ended || failed || window.__twMediaHold) {
             lastProgress=healthySince=0;
         } else if (!lastProgress || video.currentTime!==lastTime) {
@@ -52,12 +87,15 @@
     const hasFrame = () => video.readyState >= 2 && video.videoWidth > 0
         && (video.getVideoPlaybackQuality?.().totalVideoFrames || 0) > 0;
     function fail(message, canReuse = false) {
+        hideLoading();
         clearTimeout(retryTimer); retryTimer=null;
         reusable = canReuse && !networkNote;
         failed = networkNote || message; clearTimeout(watchdog); video.pause(); hls?.stopLoad();
         notice.textContent = failed + ' 可选集换源，或在「更多」中打开原网页。'; notice.hidden = false;
     }
     function destroy() {
+        hideLoading();
+        window.__twPreview?.reset();
         clearTimeout(retryTimer); retryTimer=null; source=null; started=false;
         lastProgress=healthySince=lastTime=0;
         ++loadId; currentResource='';networkNote='';clearTimeout(watchdog); hls?.destroy(); hls = null;
@@ -66,6 +104,9 @@
     function load(item, retry=false) {
         destroy(); failed = ''; reusable = false; position = item.position || 0;
         source=item; retryUsed=retry;
+        if (!retry) quality=null;
+        const autoRow=document.getElementById('auto-next-row');
+        if(autoRow) autoRow.hidden=!item.canStep || !window.twPlayer?.next;
         currentResource=item.url;
         episodes.disabled=!item.episodes || !window.twPlayer;
         for(const action of ['previous','next']) {
@@ -74,14 +115,18 @@
         }
         episodes.title=item.episodes?'在房间中选集或更换来源':'由房主选集或换源；单视频链接不提供剧集目录';
         const id = loadId;
-        notice.textContent = '正在加载公开媒体…'; notice.hidden = false;
+        waitingSince=Date.now();
+        showLoading('正在加载公开媒体…');
         levels.replaceChildren(new Option('自动', '-1')); levels.disabled = true;
         levelRow.hidden=true;
         watchdog = setTimeout(() => { if (id === loadId && !hasFrame()) fail('20 秒内没有解码出视频画面：可能是源站、网络或编码不兼容。', true); }, 20000);
         if (item.kind === 'hls' && window.Hls?.isSupported()) {
             // Start conservatively; adapt upwards after measured throughput.
-            hls = new Hls({ enableWorker: true, emeEnabled: false, maxBufferLength: 30, startLevel: 0,
+            hls = new Hls({ enableWorker: true, emeEnabled: false, maxBufferLength: 30, maxMaxBufferLength:30, startLevel: 0,
                 xhrSetup(xhr) { xhr.withCredentials = false; } });
+            if (Hls.Events.FRAG_BUFFERED) hls.on(Hls.Events.FRAG_BUFFERED,()=>{
+                if(id===loadId && !failed)adaptBuffer(hls);
+            });
             hls.on(Hls.Events.ERROR, (_event, data) => {
                 if (id !== loadId || failed || !data.fatal) return;
                 const code = Number(data.response?.code) || 0;
@@ -98,6 +143,13 @@
                 hls.levels.forEach((level, i) => levels.add(new Option(level.height ? level.height + 'p' : '线路 ' + (i + 1), String(i))));
                 levels.disabled = hls.levels.length < 2;
                 levelRow.hidden=levels.disabled;
+                if (quality && !levels.disabled) {
+                    const index=hls.levels.findIndex(l=>l.height===quality.height && l.bitrate===quality.bitrate);
+                    if (index>=0) {
+                        levels.value=String(index);
+                        hls.currentLevel=index;
+                    }
+                }
             });
             hls.loadSource(item.url); hls.attachMedia(video);
         } else if (item.kind === 'hls' && !video.canPlayType('application/vnd.apple.mpegurl')) fail('当前设备不支持该 HLS 视频。');
@@ -109,7 +161,7 @@
     });
     video.addEventListener('canplay', () => {
         if (failed) return;
-        if(hasFrame())clearTimeout(watchdog);
+        if(hasFrame()){clearTimeout(watchdog);hideLoading();}
         notice.hidden=hasFrame();
         if(!notice.hidden)notice.textContent='线路已加载，正在确认视频画面…';
     });
@@ -117,7 +169,7 @@
         if (failed) return;
         started=true;
         lastTime=video.currentTime;lastProgress=Date.now();
-        if (!retryTimer) notice.hidden=true;
+        if (!retryTimer) {hideLoading();notice.hidden=true;}
     });
     function togglePlayback(){
         if(failed || !currentResource)return;
@@ -138,13 +190,18 @@
         if (video.error?.code===2 && reconnect()) return;
         fail(video.error?.code === 3 ? '设备无法解码这段视频。' : '媒体加载失败：地址失效、访问权限、跨域或编码不兼容。', video.error?.code === 3);
     });
-    levels.onchange = () => { if (hls) hls.currentLevel = Number(levels.value); };
+    levels.onchange = () => {
+        if (!hls) return;
+        const index=Number(levels.value), level=hls.levels[index];
+        quality=level ? {height:level.height,bitrate:level.bitrate} : null;
+        hls.currentLevel=index;
+    };
     fit.onclick=()=>window.twPlayer?.fit();
     episodes.onclick=async()=>{if(!episodes.disabled)try{await window.twPlayer.episodes();}catch{notice.textContent='选集未能打开，请退出全屏后重试。';notice.hidden=false;}};
     const fullButton=document.getElementById('player-fullscreen');
     fullButton.onclick=()=>window.twPlayer?.toggleFullscreen();
     let controlsTimer,fullscreen=false;
-    function hideControls(){clearTimeout(controlsTimer);document.body.classList.remove('show-controls');}
+    function hideControls(){clearTimeout(controlsTimer);document.body.classList.remove('show-controls');window.__twPreview?.close();}
     function showControls(){
         document.body.classList.add('show-controls');
         clearTimeout(controlsTimer);controlsTimer=setTimeout(hideControls,2200);
@@ -169,6 +226,7 @@
     document.addEventListener('focusin',showControls);
     window.addEventListener('blur',()=>{hideControls();document.body.classList.remove('keyboard-controls');dismissPicture();});
     window.__twBuiltin = { load, destroy, state,
+        previewSource:()=>!failed && !retryTimer && source && !window.__twMediaHold ? {url:source.url,kind:source.kind}:null,
         dismissPicture, togglePlayback, showControls, feedback,
         holding:active=>feedback(active?'⏩  2× 快进 · 松开同步进度':'',0),
         noPublicAddress(resource) {

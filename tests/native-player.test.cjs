@@ -493,6 +493,43 @@ test('mobile native and human sockets pair as one member; reconnect discards sta
     assert.equal(h.bridge.drain().commands.some(c => c.type === 'state'), false);
 });
 
+test('reconnect preserves offline pause once, never across player sessions', () => {
+    const h=mobileHarness(), v={active:true,session:1,time:50,duration:600,ready:true,speed:1,playing:true};
+    h.sockets[0].connect();
+    h.bridge.receive(v);
+    const s=h.sockets[1];s.connect();h.bridge.receive(v);h.bridge.drain();
+    s.disconnect();
+    const paused={...v,playing:false,events:[{type:'pause',time:50,speed:1}]};
+    h.bridge.receive(paused);
+    s.connect();
+    h.bridge.receive({...paused,events:[]});
+    s.emitted.filter(e=>e.name==='request_room_state' && e.ack).at(-1).ack({ok:true,state:{revision:2,time:56,playing:true,speed:1}});
+    assert.equal(h.bridge.drain().commands.some(c=>c.type==='state' && c.playing),false);
+    h.bridge.receive({...paused,events:[]});
+    assert.deepEqual(s.emitted.filter(e=>e.name==='video_event').map(e=>e.data.type),['pause']);
+    s.disconnect();h.bridge.receive(paused);
+    h.bridge.receive({...v,session:2});h.sockets[2].connect();h.bridge.receive({...v,session:2});
+    assert.equal(h.sockets[2].emitted.some(e=>e.name==='video_event'),false);
+});
+
+test('friends show buffering and relative time, never a previous episode',()=>{
+    const h=mobileHarness(),s=h.sockets[0];s.connect();
+    const box=h.element('peerPlayers');
+    s.handlers.peer_player({id:'other',username:'小白',program_revision:0,phase:'buffering'});
+    assert.match(box.textContent,/小白.*缓冲中/);
+    const sample={active:true,session:1,time:40,duration:600,ready:true,speed:1,playing:false};
+    h.bridge.receive(sample);h.sockets[1].connect();h.bridge.receive(sample);
+    h.sockets[1].handlers.room_state({revision:1,playing:false,time:40,speed:1});
+    h.bridge.receive(sample);
+    s.handlers.peer_player({id:'other',username:'小白',program_revision:0,phase:'ready',time:37,speed:1,playing:false});
+    assert.match(box.textContent,/小白.*慢约 3.0 秒/);
+    s.handlers.room_program({revision:2,program:{source:'kanju',item:'test',episode:'2'}});
+    h.bridge.applyProgram(2);
+    assert.equal(box.hidden,true);
+    s.handlers.peer_player({id:'old',username:'早先',program_revision:1,phase:'ready'});
+    assert.equal(box.hidden,true);
+});
+
 test('mobile emits one payload and only includes a real acknowledgement callback', () => {
     const h = mobileHarness(); h.sockets[0].connect();
     const sample = { active: true, session: 1, time: 10, duration: 600, ready: true, speed: 1, playing: false, appliedCommand: Number.MAX_SAFE_INTEGER };

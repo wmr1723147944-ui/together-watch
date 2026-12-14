@@ -18,6 +18,7 @@ final class ComparePlayerView extends PlayerView {
     private final FrameLayout aperture;
     private final AspectRatioFrameLayout content;
     private final Button button;
+    private final android.widget.TextView progress;
     private int axis; // 0=ordinary surface, 1=side by side, 2=stacked
     private float pictureAspect,lastReportedAspect;
     private boolean holding,controls;
@@ -64,6 +65,20 @@ final class ComparePlayerView extends PlayerView {
             hold(e.getAction()==android.view.KeyEvent.ACTION_DOWN);return true;
         });
         button.setOnFocusChangeListener((v,focused)->{if(!focused)hold(false);});
+        progress=new android.widget.TextView(context);
+        progress.setTextColor(0xffffffff);
+        progress.setTextSize(14);
+        progress.setGravity(Gravity.CENTER);
+        progress.setPadding(dp*2,dp,dp*2,dp);
+        android.graphics.drawable.GradientDrawable bg=new android.graphics.drawable.GradientDrawable();
+        bg.setColor(0xc41c1726);bg.setCornerRadius(dp*2);
+        progress.setBackground(bg);
+        progress.setVisibility(GONE);
+        addView(progress,new FrameLayout.LayoutParams(-2,-2,Gravity.CENTER));
+    }
+    void loading(String message) {
+        progress.setVisibility(message.isEmpty()?GONE:VISIBLE);
+        if(!message.contentEquals(progress.getText()))progress.setText(message);
     }
     void installControls(View overlay) {
         // The comparison button must keep receiving hold/release above the tap target.

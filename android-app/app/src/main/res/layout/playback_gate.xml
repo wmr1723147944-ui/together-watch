@@ -13,6 +13,7 @@
         <TextView android:id="@+id/gateMessage" android:layout_width="wrap_content" android:layout_height="wrap_content"
             android:gravity="center" android:padding="8dp" android:textColor="#D2C6D9" android:textSize="13sp"/>
         <Button android:id="@+id/gateRetry" style="@style/RoomGateAction" android:visibility="gone" android:text="重新识别本集"/>
+        <Button android:id="@+id/gateExitFull" style="@style/RoomGateAction" android:visibility="gone" android:text="@string/room_exit_fullscreen"/>
         <LinearLayout android:layout_width="match_parent" android:layout_height="wrap_content" android:gravity="center" android:orientation="horizontal">
             <Button android:id="@+id/gateChoices" style="@style/RoomGateAction" android:visibility="gone" android:text="选线路"/>
             <Button android:id="@+id/gateChange" style="@style/RoomGateAction" android:text="换个来源"/>

@@ -18,7 +18,11 @@ exports.run=async({createDesktop,server,output,until})=>{
         return new Response(r.body,{status:r.status,headers:r.headers});
     };
     async function client(name,room='') {
-        const c=await createDesktop({server,visible:false});clients.push(c);
+        const testMediaFetch=async(url,headers,signal)=>{
+            const response=await net.fetch(server+'/test-media.mp4',{signal,headers:headers.Range?{Range:headers.Range}:{}});
+            return {url,status:response.status,headers:Object.fromEntries(response.headers),body:response.body};
+        };
+        const c=await createDesktop({server,visible:false,testMediaFetch});clients.push(c);
         // Intercept only this test's independent source partition. No remote
         // catalogue or media is queried by the fixture.
         await c.start({nickname:name,consent:true});
@@ -91,11 +95,25 @@ exports.run=async({createDesktop,server,output,until})=>{
         await until('Esc cancels quick lookup',()=>player.executeJavaScript('document.getElementById("feedback").textContent.includes("取消换集")'));
         assert.equal(host.state().full,true);
         assert.equal((await readProgram(room)).revision,1);
-        await player.executeJavaScript('document.getElementById("next").click(); document.getElementById("next").click()');
+        if(process.env.TW_SMOKE_AUTO_NEXT==='1') {
+            const finish=enabled=>player.executeJavaScript(`(()=>{
+                const toggle=document.getElementById("auto-next");
+                if(toggle.checked!==${enabled})toggle.click();
+                window.__twDesktopPlayer.seekTo(video.duration-.3);
+                return video.play();
+            })()`,true);
+            await until('host can play',()=>player.executeJavaScript('!!window.__twDesktopPlayer && video.readyState>=3'));
+            await finish(false);
+            await until('disabled autoplay stays at end',()=>player.executeJavaScript('video.ended'));
+            assert.equal(host.state().episodeView,null);
+            assert.equal((await readProgram(room)).revision,1);
+            await finish(true);
+        } else await player.executeJavaScript('document.getElementById("next").click(); document.getElementById("next").click()');
         await until('host second episode',async()=>(await readProgram(room)).program.episode==='ep2');
         await until('guest second episode',()=>guest.state().video.webContents.executeJavaScript('document.querySelector(".play-btn.on")?.getAttribute("ep_slug")==="ep2"'));
         assert.equal(host.state().current.room,room);assert.equal(host.state().roomView,roomView);assert.equal(guest.state().current.room,room);
         assert.equal((await readProgram(room)).revision,2);
+        assert.equal(host.state().full,true,'changing the current episode preserves fullscreen');
         console.log('EPISODES: guest follows; narrow layout and back');
         await host.action('episodes');
         finder=host.state().episodeView.webContents;

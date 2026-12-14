@@ -105,14 +105,15 @@ async function createDesktop({ server = policy.SERVER, testSource = '', visible 
         restartScanWindow();
         liveContents(video)?.setAudioMuted(true);
     }
+    const scanTime = () => Math.max(0,Math.floor((Date.now()+FAST_SCAN_MS+LATE_SCAN_MS-resolveUntil)/1000));
     const gateText = () => pageLoad.current?.verification ? '请在原网页完成验证，再点「接回内置播放」，不用重新进房。'
         : pageLoad.message || (selectionFailed ? '还没确认是哪一集。可重试本集、换来源，或打开原网页核对。'
         : catalog.reason || (preferWeb(requestedPage) ? '这个平台需要在原网页播放。'
-        : pendingEpisode ? '正在加载并确认所选集数…'
+        : pendingEpisode ? '正在加载并确认所选集数 · '+scanTime()+' 秒'
         : autoAttempted || Date.now() >= resolveUntil ? '未找到可直接播放的正片。可以重新查找、换来源，或手动打开原网页。'
         : supportsHandoff() && slowScan() ? '还没确认正片。可以手动打开原网页，开始播放后点「接回内置播放」。'
-        : slowScan() ? '片源响应较慢，还在查找本集的视频，不用重复点击。'
-        : '正在为这一集准备内置播放…'));
+        : slowScan() ? '正在继续查找本集的视频 · '+scanTime()+' 秒'
+        : '正在为这一集准备内置播放 · '+scanTime()+' 秒'));
     let draft = null, managed = null, finderMode = 'catalog', selecting = false;
     let toolsExpanded = false;
     let currentProgram = null, openingEpisodes = false, builtinHistory = null, historyProbeAt=0;
@@ -703,9 +704,10 @@ async function createDesktop({ server = policy.SERVER, testSource = '', visible 
         closeEpisodePicker();
         if(!managed)currentProgram=policy.programSelection(url,server);
         toolsExpanded=false;
+        const keepFull = full && !!builtin && !!selection && !browsing;
         preparePlayback(url); closeBuiltin(); sourcePage = url; resetMedia();
         const navigation = ++videoGeneration;
-        await toggleFullscreen(false);
+        if(!keepFull)await toggleFullscreen(false);
         if (navigation !== videoGeneration || !video) return { ok: false, error: '播放页已切换' };
         selected = null; searchingSince = Date.now();
         // A Back pressed while fullscreen was closing takes precedence.
@@ -1127,8 +1129,8 @@ async function createDesktop({ server = policy.SERVER, testSource = '', visible 
                     const playback = await timeout(wc.executeJavaScript('window.__twBuiltin?.state()'));
                     if(!playback?.ready){
                         sample.ready=false;
-                        // A committed seek itself can empty the buffer before this poll.
-                        sample.events=sample.events.filter(e=>e.type==='seek');
+                        // Only explicit UI events leave the built-in agent. A seek can
+                        // empty the buffer just before a pause or speed change.
                     }
                     if (playback?.error) {
                         if(playback.reusable && !browsing){

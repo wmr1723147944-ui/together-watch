@@ -262,6 +262,7 @@ public final class MainActivity extends ComponentActivity {
         playbackGate.findViewById(R.id.gateChange).setOnClickListener(v->showFinder());
         playbackGate.findViewById(R.id.gateChoices).setOnClickListener(v->choosePlayback());
         playbackGate.findViewById(R.id.gateRetry).setOnClickListener(v->retryCurrentProgram());
+        playbackGate.findViewById(R.id.gateExitFull).setOnClickListener(v->showVideoTab());
         videoContainer.addView(catalogWebView, new FrameLayout.LayoutParams(-1, -1));
         nativePlayerView = new ComparePlayerView(this);
         nativePlayerView.setVisibility(View.GONE);
@@ -280,10 +281,13 @@ public final class MainActivity extends ComponentActivity {
                 return;
             }
             String message=failure.message();
-            preparationFailure=message;preparation.stop();exitNativeFullscreen();
+            preparationFailure=message;preparation.stop();
             nativePlayerView.setVisibility(View.GONE);updateRoomControls();setStatus(message);
         });
         nativePlayer.setFirstFrameListener(this::completeNativeHandoff);
+        nativePlayer.setEndedListener(()->{
+            if(!destroyed && !episodePicker.isOpen())stepRoomEpisode(EpisodePickerController.Step.NEXT);
+        });
         playerControls=new PlayerControls(nativePlayerView,nativePlayer,new PlayerControls.Actions(){
             @Override public void fullscreen(boolean fullscreen) {
                 FullscreenRequest.apply(fullscreen,nativeFullscreen,MainActivity.this::enterNativeFullscreen,MainActivity.this::exitNativeFullscreen);
@@ -813,7 +817,7 @@ public final class MainActivity extends ComponentActivity {
     }
     private void retryCurrentProgram() {
         if(!sessionActive || finding || requestedPageUrl.isEmpty())return;
-        if(nativePlayer.isActive())recoveryPosition=nativePlayer.sample().optDouble("time",0);
+        if(nativePlayer.isActive())recoveryPosition=nativePlayer.gesturePosition();
         playbackRefresh.reset();
         openProgramPage(requestedPageUrl,true);
     }
@@ -843,7 +847,12 @@ public final class MainActivity extends ComponentActivity {
         videoWebView.getSettings().setMediaPlaybackRequiresUserGesture(true);
         if(returningFromFinder)restartBridge();
         browserToolbar.setVisibility(View.VISIBLE);statusText.setVisibility(View.VISIBLE);
-        nativePlayerView.setVisibility(View.GONE);videoWebView.setVisibility(View.VISIBLE);showVideoTab();
+        nativePlayerView.setVisibility(View.GONE);videoWebView.setVisibility(View.VISIBLE);
+        if(nativeFullscreen) {
+            // Keep the resolver laid out behind the opaque fullscreen gate.
+            mainContent.setVisibility(View.VISIBLE);
+            updateRoomControls();
+        } else showVideoTab();
         if(MediaSourcePolicy.preferWeb(page)) videoWebView.loadUrl("about:blank");
         else if(MediaSourcePolicy.isMedia(page))openNative(page,0);else videoWebView.loadUrl(page);
     }
@@ -1311,7 +1320,10 @@ public final class MainActivity extends ComponentActivity {
         if(recoveryPosition>=0){position=recoveryPosition;recoveryPosition=-1;}
         nativePlayer.open(url, playbackHeaders.snapshot(url,referer,videoWebView.getSettings().getUserAgentString()), position,
             details!=null && "application/x-mpegURL".equals(details.optString("mime")));
-        showVideoTab();
+        if(nativeFullscreen) {
+            mainContent.setVisibility(View.GONE);
+            updateRoomControls();
+        } else showVideoTab();
     }
 
     private void completeNativeHandoff() {
@@ -1373,7 +1385,7 @@ public final class MainActivity extends ComponentActivity {
         playbackGate.findViewById(R.id.gateRetry).setVisibility(expired && !webOnly?View.VISIBLE:View.GONE);
         String note=webOnly?"这个来源需要在原网页播放。":!preparationFailure.isEmpty()?preparationFailure:
             webReady?"本集已在网页播放器就绪，临时地址无法直接用于内置播放。可在当前房间继续，无需重新加载。":
-            !resolverPageReady?(expired?"播放页加载超时，可以重新识别或换源。":"正在加载本集的播放页…"):
+            !resolverPageReady?(expired?"播放页加载超时，可以重新识别或换源。":"正在加载本集的播放页 · "+videoWebView.getProgress()+"%"):
             awaitingEpisode?(expired?"未能确认所选集数，未切换到其他视频。":"正在核对所选集数…"):
             expired?(mediaCandidates.isEmpty()?(scanDiagnostic.isEmpty()?"没有识别到可内置播放的视频。":scanDiagnostic):"找到了视频线路，但无法确定哪条是正片。可点「选线路」。"):
             "正在识别本集的视频（还剩 "+preparation.secondsLeft(android.os.SystemClock.elapsedRealtime())+" 秒）…";
@@ -2150,6 +2162,9 @@ public final class MainActivity extends ComponentActivity {
         updateFullscreenBack();
         ((ViewGroup) nativePlayerView.getParent()).removeView(nativePlayerView);
         fullscreenContainer.addView(nativePlayerView, new FrameLayout.LayoutParams(-1, -1));
+        videoContainer.removeView(playbackGate);
+        fullscreenContainer.addView(playbackGate,new FrameLayout.LayoutParams(-1,-1));
+        playbackGate.findViewById(R.id.gateExitFull).setVisibility(View.VISIBLE);
         mainContent.setVisibility(View.GONE);
         fullscreenContainer.setVisibility(View.VISIBLE);
         playerControls.setFullscreenButtonState(true);
@@ -2163,6 +2178,9 @@ public final class MainActivity extends ComponentActivity {
         nativeFullscreen = false;
         updateFullscreenBack();
         fullscreenContainer.removeView(nativePlayerView);
+        fullscreenContainer.removeView(playbackGate);
+        videoContainer.addView(playbackGate,new FrameLayout.LayoutParams(-1,-1));
+        playbackGate.findViewById(R.id.gateExitFull).setVisibility(View.GONE);
         removeFullscreenControls();
         videoContainer.addView(nativePlayerView, new FrameLayout.LayoutParams(-1, -1));
         playerControls.setFullscreenButtonState(false);

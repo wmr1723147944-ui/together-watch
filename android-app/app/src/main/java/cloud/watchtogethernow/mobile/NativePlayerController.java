@@ -47,6 +47,34 @@ final class NativePlayerController {
     private int enhancement;
     private boolean directOutput;
     private Runnable firstFrameListener = () -> {};
+    private Runnable endedListener = () -> {};
+    private AdaptiveLoadControl loadControl;
+    private final Runnable progressTick = this::updateProgress;
+    private long loadingSince;
+    void setEndedListener(Runnable listener) { endedListener=listener; }
+    boolean autoNext(){return displayPrefs.getBoolean("autoNext",true);}
+    void setAutoNext(boolean enabled){displayPrefs.edit().putBoolean("autoNext",enabled).apply();}
+
+    private void updateProgress() {
+        handler.removeCallbacks(progressTick);
+        if(player==null || suspended)return;
+        long now=android.os.SystemClock.elapsedRealtime(), position=player.getCurrentPosition();
+        var format=player.getVideoFormat();
+        if(format!=null)loadControl.videoBitrate=format.bitrate;
+        recovery.progress(now,position,player.isPlaying() && firstFrame);
+        boolean loading=player.getPlaybackState()!=Player.STATE_ENDED &&
+            (!firstFrame || player.getPlaybackState()==Player.STATE_BUFFERING || retryTask!=null);
+        if(loading) {
+            if(loadingSince==0)loadingSince=now;
+            long ms=Math.max(0,player.getBufferedPosition()-position);
+            String phase=retryTask!=null?"连接中断，正在重试":firstFrame?"缓冲中":"正在加载视频";
+            view.loading(phase+"  ·  "+(now-loadingSince)/1000+" 秒\n已缓冲 "+ms/1000+"."+ms%1000/100+" 秒");
+        } else {
+            loadingSince=0;
+            view.loading("");
+        }
+        handler.postDelayed(progressTick,loading?400:1000);
+    }
 
     void setFirstFrameListener(Runnable listener) { firstFrameListener = listener; }
 
@@ -119,7 +147,10 @@ final class NativePlayerController {
             if (!UrlPolicy.isHttpsWebUrl(spec.uri.toString())) throw new java.io.IOException("Unsupported media destination");
             return spec.withRequestHeaders(headers.forUrl(spec.uri.toString()));
         });
+        var meter=androidx.media3.exoplayer.upstream.DefaultBandwidthMeter.getSingletonInstance(context);
+        loadControl=new AdaptiveLoadControl(meter);
         player = new ExoPlayer.Builder(context, new DefaultRenderersFactory(context).setEnableDecoderFallback(true))
+            .setBandwidthMeter(meter).setLoadControl(loadControl)
             .setMediaSourceFactory(new DefaultMediaSourceFactory(data)).build();
         ExoPlayer current = player;
         // Media3 needs the effects pipeline registered before prepare, even if initially off.
@@ -129,15 +160,15 @@ final class NativePlayerController {
             @Override public void onRenderedFirstFrame() {
                 if (current != player || firstFrame) return;
                 firstFrame = true;
-                cancelRecoveryTasks(); recovery.ready();
+                if(current.getPlaybackState()==Player.STATE_READY) { cancelRecoveryTasks(); recovery.ready(); }
                 firstFrameListener.run();
-                listener.onStatus("内置播放已就绪 · 下方可聊天和通话");
+                updateProgress();
+                if(current.getPlaybackState()==Player.STATE_READY)listener.onStatus("内置播放已就绪 · 下方可聊天和通话");
             }
             @Override public void onPlaybackStateChanged(int state) {
                 if (current != player) return;
                 if (state == Player.STATE_READY) {
-                    cancelRecoveryTasks();
-                    recovery.ready();
+                    if(firstFrame) { cancelRecoveryTasks(); recovery.ready(); }
                     error = ""; deferredFailure = null;
                     if (pendingState != null) apply(pendingState);
                     if (!firstFrame) watchLoading(current);
@@ -147,7 +178,14 @@ final class NativePlayerController {
                     listener.onStatus("视频缓冲中…");
                 } else if (state == Player.STATE_ENDED) {
                     cancelRecoveryTasks(); recovery.ready();
+                    if(firstFrame && !suspended && current.getPlayWhenReady() && autoNext()) {
+                        handler.post(()->{
+                            if(player==current && !suspended && current.getPlaybackState()==Player.STATE_ENDED
+                                && current.getPlayWhenReady() && autoNext())endedListener.run();
+                        });
+                    }
                 }
+                updateProgress();
             }
             @Override public void onPlayerError(PlaybackException exception) {
                 if (current != player) return;
@@ -193,6 +231,7 @@ final class NativePlayerController {
         player.setMediaItem(item.build());
         if (Double.isFinite(initialPosition) && initialPosition > 0) player.seekTo((long) (initialPosition * 1000));
         player.prepare();
+        updateProgress();
         // The confirmed room state decides whether to play, including on join.
         listener.onStatus("正在加载内置播放器…");
     }
@@ -240,6 +279,9 @@ final class NativePlayerController {
     void overlay(JSONObject packet) { danmaku.update(packet); }
     void pauseLocally() {
         suspended = true;
+        handler.removeCallbacks(progressTick);
+        recovery.progress(0,0,false);
+        loadingSince=0;
         cancelRecoveryTasks(); recovery.ready();
         endHold(false);
         pendingState = null;
@@ -251,7 +293,9 @@ final class NativePlayerController {
         if (player == null) return;
         if (deferredFailure != null) recover(player, deferredFailure);
         else if (player.getPlayerError() != null) recover(player, describe(player.getPlayerError()));
-        else if (player.getPlaybackState() == Player.STATE_BUFFERING) watchLoading(player);
+        else if (player.getPlaybackState() == Player.STATE_BUFFERING ||
+            (!firstFrame && player.getPlaybackState()==Player.STATE_READY)) watchLoading(player);
+        updateProgress();
     }
     private void event(String type) {
         if (player == null) return;
@@ -370,6 +414,7 @@ final class NativePlayerController {
                 expected.prepare();
             };
             handler.postDelayed(retryTask,delay);
+            updateProgress();
         } else {
             double position=Math.max(0,expected.getCurrentPosition()/1000.0);
             release();
@@ -377,6 +422,8 @@ final class NativePlayerController {
         }
     }
     void release() {
+        handler.removeCallbacks(progressTick);
+        view.loading(""); loadingSince=0;
         ++effectRevision;view.setPair(0,0,0);
         firstFrame = false;
         cancelRecoveryTasks(); recovery.reset(); deferredFailure=null;
@@ -387,6 +434,7 @@ final class NativePlayerController {
         playerChanged.accept(null);
         view.setPlayer(null);
         if (player != null) { ExoPlayer previous = player; player = null; previous.release(); }
+        loadControl=null;
     }
     private static void put(JSONObject object, String key, Object value) {
         try { object.put(key, value); } catch (JSONException ignored) { }

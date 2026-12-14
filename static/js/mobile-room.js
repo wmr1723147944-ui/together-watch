@@ -37,10 +37,45 @@ document.addEventListener('DOMContentLoaded', () => {
     let receivedAt = 0;
     let roomProgram = null;
     let appliedProgramRevision = 0;
+    const peers = new Map(), peerBox = document.getElementById('peerPlayers');
+    let lastReport = 0, lastPhase = '', localReport = null, offline = [];
+    const positionAt = (p, now) => p.time + (p.playing ? (now - p.at) * p.speed / 1000 : 0);
+    function renderPeers(now) {
+        if (!peerBox) return;
+        const rows = [];
+        for (const [id, peer] of peers) {
+            if (now - peer.at > 10000) { peers.delete(id); continue; }
+            let note = {loading:'正在加载',buffering:'缓冲中',ready:'已就绪',failed:'加载失败',
+                away:'已离开播放页',mismatch:'片长不一致'}[peer.phase];
+            if (peer.phase === 'ready' && localReport?.phase === 'ready' && now-localReport.at < 5000) {
+                const diff = positionAt(peer, now) - positionAt(localReport, now);
+                if (Math.abs(diff) >= .8) note += ' · 比你' + (diff > 0 ? '快' : '慢') + '约 ' + Math.abs(diff).toFixed(1) + ' 秒';
+                else if (peer.playing === localReport.playing) note += peer.playing ? ' · 已同步' : ' · 已暂停';
+                if (peer.playing !== localReport.playing) note += peer.playing ? ' · 播放中' : ' · 已暂停';
+            }
+            rows.push(peer.username + '  ·  ' + note);
+        }
+        const text = rows.join('\n');
+        if (peerBox.textContent !== text) peerBox.textContent = text;
+        peerBox.hidden = !rows.length;
+    }
+    function report(data, phase) {
+        const now = Date.now();
+        // Compare against the latest local frame, not the last report we sent.
+        localReport = {phase, at:now, time:data?.time, speed:data?.speed, playing:data?.playing};
+        if (socket.connected && now-lastReport >= (phase === lastPhase ? 2500 : 1000)) {
+            const payload = {room, phase, program_revision: roomProgram?.revision || appliedProgramRevision};
+            if (phase === 'ready') Object.assign(payload, {time:data.time, speed:data.speed, playing:data.playing});
+            socket.emit('player_report',payload);
+            lastPhase = phase; lastReport = now;
+        }
+        renderPeers(now);
+    }
     function acceptProgram(value) {
         if (!value || !Number.isSafeInteger(value.revision) || value.revision < 1 || !value.program) return;
         if (roomProgram && value.revision <= roomProgram.revision) return;
         roomProgram = value;
+        peers.clear(); localReport = null; lastReport = 0; renderPeers(Date.now());
         experience.program(value);
         stopNative();
         playerStatus.textContent = '房间已选片，正在打开房主的播放页…';
@@ -82,6 +117,7 @@ document.addEventListener('DOMContentLoaded', () => {
         call.handleSocketReconnect();
     });
     socket.on('disconnect', () => {
+        peers.clear(); localReport = null; lastReport = 0; renderPeers(Date.now());
         status.textContent = '房间正在重连…';
         delete status.dataset.connected;
         clearMembers();
@@ -91,6 +127,9 @@ document.addEventListener('DOMContentLoaded', () => {
     socket.on('connect_error', () => { status.textContent = '连接失败，正在重试…'; delete status.dataset.connected; clearMembers(); });
     socket.on('presence', data => {
         clearMembers();
+        const ids = new Set((Array.isArray(data?.members) ? data.members : []).map(m => m.id));
+        for (const id of peers.keys()) if (!ids.has(id)) peers.delete(id);
+        renderPeers(Date.now());
         if (!Number.isSafeInteger(data?.count) || data.count < 0) return;
         count.textContent = `${data.count} 人在线`;
         for (const member of (Array.isArray(data.members) ? data.members : []).slice(0, Math.min(3, data.count))) {
@@ -105,6 +144,11 @@ document.addEventListener('DOMContentLoaded', () => {
     socket.on('status', data => addMessage(data.msg));
     socket.on('app_error', data => addMessage(data.message));
     socket.on('room_program', acceptProgram);
+    socket.on('peer_player', data => {
+        if (!data || data.id === socket.id || data.program_revision !== (roomProgram?.revision || appliedProgramRevision)) return;
+        peers.set(data.id, {...data, at:Date.now()});
+        renderPeers(Date.now());
+    });
     function sendChat() {
         const message = input.value.trim();
         if (!message || !socket.connected) return;
@@ -141,6 +185,7 @@ document.addEventListener('DOMContentLoaded', () => {
         return true;
     }});
     function stopNative() {
+        offline = [];
         companion?.removeAllListeners();
         companion?.disconnect();
         companion = null;
@@ -188,11 +233,13 @@ document.addEventListener('DOMContentLoaded', () => {
         receive(data) {
             receivedAt = Date.now();
             if (roomProgram && roomProgram.revision !== appliedProgramRevision) {
+                report(data, data?.playback_phase === 'source_failed' ? 'failed' : 'loading');
                 if(!data?.active && data?.program_revision===roomProgram.revision)playerStatus.textContent=phaseText(data.playback_phase);
                 return;
             }
             if(data?.program_revision && data.program_revision!==appliedProgramRevision)return;
             if (!data?.active) {
+                report(data, data?.playback_phase === 'source_failed' ? 'failed' : 'loading');
                 experience.receive(data,false);
                 if (companion) stopNative();
                 playerStatus.textContent = phaseText(data?.playback_phase);
@@ -200,6 +247,7 @@ document.addEventListener('DOMContentLoaded', () => {
             }
             const actual=data.history_context?.program;
             if(actual && roomProgram && ['source','item','episode'].some(k=>actual[k]!==roomProgram.program[k])) {
+                report(data, 'mismatch');
                 // Preserve local history for the actual episode, but never
                 // publish its timing under the previous room episode.
                 experience.receive(data,true);
@@ -208,8 +256,19 @@ document.addEventListener('DOMContentLoaded', () => {
                 return;
             }
             if (nativeSession !== data.session) startNative(data.session);
+            const events = Array.isArray(data.events) ? data.events : [];
             if (!companion?.connected) {
-                playerStatus.textContent = data.error || (!data.ready?phaseText('awaiting_frame'):'播放器已打开，正在连接房间同步…');
+                // Polling drains native actions. Keep only the latest intent of
+                // each kind, scoped to this session, never a stale snapshot.
+                for (const e of events.slice(-16)) {
+                    if (!['play','pause','seek','speed'].includes(e?.type)) continue;
+                    const kind = ['play','pause'].includes(e.type) ? 'transport' : e.type;
+                    offline = offline.filter(item => item.kind !== kind);
+                    offline.push({kind, event:e, at:receivedAt});
+                }
+                report(data, data.error ? 'failed' : 'loading');
+                offline = offline.filter(item => receivedAt-item.at < 30000);
+                playerStatus.textContent = data.error || (offline.length ? '正在重连，操作待同步…' : !data.ready?phaseText('awaiting_frame'):'播放器已打开，正在连接房间同步…');
                 return;
             }
             if (Date.now() - lastProbe > 10000) {
@@ -217,7 +276,12 @@ document.addEventListener('DOMContentLoaded', () => {
                 companion.emit('sync_ping', { room, client_time: Date.now() });
                 companion.emit('request_room_state', { room });
             }
-            sync.receive(data, data.events || []);
+            const pending = offline.filter(item => receivedAt-item.at < 30000)
+                .map(({event}) => ({...event,time:data.time,speed:data.speed}));
+            offline = [];
+            sync.receive(data, pending.concat(events));
+            report(data, sync.durationMismatch ? 'mismatch' : data.playback_phase === 'source_failed' ? 'failed'
+                : !data.ready || data.seeking ? 'buffering' : !sync.initialized ? 'loading' : 'ready');
             experience.receive(data,sync.initialized && !sync.awaitingCommand);
             const mode=data.playback_phase==='web'?'网页播放':data.playback_phase==='inline'?'房间播放':data.playback_phase==='builtin'?'内置播放':'播放';
             playerStatus.textContent = data.error || (!data.ready ? phaseText('awaiting_frame')
@@ -227,6 +291,7 @@ document.addEventListener('DOMContentLoaded', () => {
             }
         },
         suspend() {
+            report(null, 'away');
             experience.save?.();
             window.TogetherWatchAccount?.flush({keepalive:true});
             stopNative();
@@ -236,6 +301,7 @@ document.addEventListener('DOMContentLoaded', () => {
         drain() { const result = { version: 1, commands, overlay:experience.overlay(nativeSession) }; commands = []; return result; },
     };
     const watchdog = setInterval(() => {
+        renderPeers(Date.now());
         if (companion && Date.now() - receivedAt > 12000) {
             stopNative();
             playerStatus.textContent = '播放器连接已暂停，返回 APP 后恢复';

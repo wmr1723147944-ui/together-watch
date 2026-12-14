@@ -2318,6 +2318,7 @@ room_members = defaultdict(dict)
 sid_membership = {}
 sid_roles = {}
 sid_client_keys = {}
+player_report_at = {}
 room_activity = {}
 socket_message_times = defaultdict(deque)
 call_members = defaultdict(dict)
@@ -2600,6 +2601,7 @@ def remove_member(sid, announce=True):
             return
         room_id, username = membership
         role = sid_roles.pop(sid, "member")
+        player_report_at.pop(sid, None)
         client_key = sid_client_keys.pop(sid, "")
         room_members[room_id].pop(sid, None)
         room_activity[room_id] = time.time()
@@ -2778,6 +2780,34 @@ def on_leave(_data=None):
 def on_disconnect(_reason=None):
     remove_member(request.sid)
     socket_message_times.pop(request.sid, None)
+
+
+@socketio.on("player_report")
+def player_report(data):
+    """Informational only: never change room playback or put a peer on hold."""
+    with room_lock:
+        identity = socket_identity(data)
+        if not identity or sid_roles.get(request.sid) != "member":
+            return
+        room_id, username = identity
+        phase = data.get("phase")
+        if phase not in ("loading", "buffering", "ready", "failed", "away", "mismatch"):
+            return
+        if not program_matches(data, room_id):
+            return
+        now = time.monotonic()
+        if now - player_report_at.get(request.sid, -10) < 0.8:
+            return
+        report = dict(id=request.sid, username=username, phase=phase,
+                      program_revision=room_programs.get(room_id, {}).get("revision", 0))
+        if phase == "ready":
+            position, speed = data.get("time"), data.get("speed")
+            if (type(position) not in (int, float) or not 0 <= position <= 604800
+                    or type(speed) not in (int, float) or not 0.25 <= speed <= 4):
+                return
+            report.update(time=position, speed=speed, playing=data.get("playing") is True)
+        player_report_at[request.sid] = now
+    emit("peer_player", report, to=room_id, include_self=False)
 
 
 @socketio.on("request_room_state")

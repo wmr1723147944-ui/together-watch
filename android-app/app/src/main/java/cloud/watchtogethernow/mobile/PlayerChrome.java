@@ -5,10 +5,11 @@ import java.util.Locale;
 /** Widths in dp. Drop secondary actions before shrinking the main touch targets. */
 final class PlayerChrome {
     static final int ENHANCEMENT_DP=84, COMPOSER_DP=116;
-    final boolean previous, next, speed, enhancement, composer;
+    final boolean previous, next, speed, enhancement, composer, autoNext;
     final int buttonWidth;
 
     PlayerChrome(int width, boolean fullscreen, boolean canStep, boolean canPick) {
+        autoNext=canStep;
         int room=Math.max(0,width-16);
         int count=2+(canPick?1:0)+(fullscreen?0:1); // play, danmaku, picker, expand
         speed=room>=(count+1)*48;

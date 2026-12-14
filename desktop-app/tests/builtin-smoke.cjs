@@ -136,6 +136,9 @@ exports.run = async ({createDesktop, server, output, until}) => {
         })()`);
         const beforeSeek=await aw.executeJavaScript('video.currentTime');
         await aw.debugger.sendCommand('Input.dispatchMouseEvent',{type:'mouseMoved',...seekPoint});
+        await until('hover decodes an independent preview frame',()=>aw.executeJavaScript('!document.getElementById("thumb").hidden'));
+        assert.equal(await aw.executeJavaScript('video.currentTime'),beforeSeek,'hover must not move the main player');
+        await until('friend playback indicator',()=>a.state().roomView.webContents.executeJavaScript('document.getElementById("peerPlayers").textContent.includes("已就绪")'));
         await aw.debugger.sendCommand('Input.dispatchMouseEvent',{type:'mousePressed',button:'left',clickCount:1,...seekPoint});
         assert.equal(await aw.executeJavaScript('document.getElementById("elapsed").textContent'), '00:12');
         assert.equal(await aw.executeJavaScript('video.currentTime'),beforeSeek,'only preview during drag');

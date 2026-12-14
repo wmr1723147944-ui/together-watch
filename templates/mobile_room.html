@@ -5,7 +5,7 @@
     <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
     <title>一起看 · 房间</title>
     <link rel="stylesheet" href="{{ url_for('static', filename='css/account.css', v=catalog_ui_version) }}">
-    <link rel="stylesheet" href="{{ url_for('static', filename='css/mobile-room.css') }}">
+    <link rel="stylesheet" href="{{ url_for('static', filename='css/mobile-room.css', v='20261215') }}">
     <link rel="stylesheet" href="{{ url_for('static', filename='css/client-room-theme.css', v=catalog_ui_version) }}">
 </head>
 <body>
@@ -16,6 +16,7 @@
         <div class="lounge-presence" aria-label="房间成员"><span id="memberSeats" aria-hidden="true"></span><span id="onlineCount"></span><strong id="mobileStatus" role="status">连接房间中…</strong></div>
     </header>
     <p id="mobilePlayerStatus" role="status">等待 APP 播放器</p>
+    <div id="peerPlayers" aria-label="朋友的播放状态" hidden></div>
     <section class="conversation-head" aria-label="聊天与语音"><h2>房间聊天</h2><button id="joinCallBtn">加入语音</button></section>
     <section id="callDock" class="hidden">
         <span id="callStatus"></span> <span id="callCount"></span> <span id="callNetwork"></span>
@@ -54,6 +55,6 @@
     <script src="{{ url_for('static', filename='js/account.js', v=catalog_ui_version) }}" defer></script>
     <script src="{{ url_for('static', filename='js/danmaku-core.js', v='20261027-history') }}" defer></script>
     <script src="{{ url_for('static', filename='js/room-experience.js', v=catalog_ui_version) }}" defer></script>
-    <script src="{{ url_for('static', filename='js/mobile-room.js', v=catalog_ui_version ~ '-stability') }}" defer></script>
+    <script src="{{ url_for('static', filename='js/mobile-room.js', v=catalog_ui_version ~ '-peer-progress-1') }}" defer></script>
 </body>
 </html>

@@ -95,6 +95,22 @@ public class PlayerControlsLayoutTest {
         ShadowLooper.idleMainLooper();
     }
 
+    @Test public void fullscreenBufferHintSurvivesControlTimeout() {
+        controls.setFullscreenButtonState(true);
+        video.loading("缓冲中  ·  3 秒\n已缓冲 1.5 秒");
+        controls.hide();
+        layout(2362,1080);
+        View hint=find(video,"缓冲中  ·  3 秒\n已缓冲 1.5 秒");
+        assertNotNull(hint);
+        assertTrue(hint.isShown());
+        assertTrue(hint.getWidth()>0 && hint.getHeight()>0);
+        video.loading("");
+        assertFalse(hint.isShown());
+        controls.show();
+        layout(2362,1080);
+        bounds("退出全屏");
+    }
+
     @Test public void portraitFirstFrameAndTapAfterHiding() {
         layout(1080,1038);
         for(String label:new String[]{"全屏","暂停","上一集","下一集","弹","倍速","选集"})bounds(label);

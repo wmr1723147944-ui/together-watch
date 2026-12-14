@@ -69,6 +69,14 @@ async function run(){
     await player.executeJavaScript('window.__twBuiltin.load('+JSON.stringify({url:local,kind:'hls'})+')');
     await until('independent player decodes real HLS',()=>player.executeJavaScript('document.querySelector("video").readyState>=2&&document.querySelector("video").getVideoPlaybackQuality().totalVideoFrames>0'));
     assert.equal((await player.executeJavaScript('window.__twBuiltin.state()')).error,'');
+    await until('enough HLS data for preview',()=>player.executeJavaScript('video.readyState>=3'));
+    const at=await player.executeJavaScript(`(()=>{
+        const slider=document.getElementById("seek"),box=slider.getBoundingClientRect();
+        slider.dispatchEvent(new PointerEvent("pointermove",{clientX:box.left+box.width*.65}));
+        return video.currentTime;
+    })()`);
+    await until('HLS hover frame in a separate segment',()=>player.executeJavaScript('!document.getElementById("thumb").hidden'));
+    assert.equal(await player.executeJavaScript('video.currentTime'),at);
     console.log('PASS independent player: rewritten HLS playlist + segments -> decoded first frame through scoped local transport.');
     console.log('PASS private ESM HLS: decoded metadata; current-episode binding; ignored prewarm; safe hold/restore; episode 5 -> 6; no page Node/IPC.');
 }

@@ -5,8 +5,24 @@ final class PlaybackRecovery {
     static final long LOAD_TIMEOUT_MS = 30000;
     private int retries;
     private long deadline;
+    private long healthySince = -1, lastPosition = -1;
 
-    void loading(long now) { if (deadline == 0) deadline = now + LOAD_TIMEOUT_MS; }
+    void loading(long now) {
+        healthySince = lastPosition = -1;
+        if (deadline == 0) deadline = now + LOAD_TIMEOUT_MS;
+    }
+    void progress(long now, long position, boolean playing) {
+        if (!playing || position <= lastPosition || position-lastPosition > 5000) healthySince = -1;
+        if (playing && healthySince < 0) healthySince = now;
+        if (healthySince >= 0 && now-healthySince >= 30000) retries = 0;
+        lastPosition = position;
+    }
+    // Reserve more headroom on a tight link. Media3 still enforces its byte cap.
+    static int targetSeconds(long bandwidth, int bitrate, float speed) {
+        if (bandwidth <= 0 || bitrate <= 0) return 30;
+        double ratio = bandwidth / (bitrate * (double)Math.max(.25f, speed));
+        return ratio < 1.35 ? 48 : ratio < 2.5 ? 32 : 20;
+    }
     void ready() { deadline = 0; } // READY is not evidence that a whole stream is healthy.
     boolean expired(long now) { return deadline > 0 && now >= deadline; }
     long remaining(long now) { return Math.max(0, deadline - now); }
@@ -15,7 +31,7 @@ final class PlaybackRecovery {
         if (!failure.transientFailure() || retries >= 2) return -1;
         return ++retries == 1 ? 1000 : 2500;
     }
-    void reset() { retries = 0; deadline = 0; }
+    void reset() { retries = 0; deadline = 0; healthySince = lastPosition = -1; }
 
     static final class Failure {
         // Media3 PlaybackException codes; the policy itself is JVM-testable.

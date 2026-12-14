@@ -4,6 +4,23 @@ import org.junit.Test;
 import static org.junit.Assert.*;
 
 public class PlaybackRecoveryTest {
+    @Test public void onlySustainedPlaybackEarnsNewRetries() {
+        PlaybackRecovery p=new PlaybackRecovery();
+        PlaybackRecovery.Failure f=new PlaybackRecovery.Failure(2002,0);
+        p.retryDelay(f);p.retryDelay(f);
+        p.progress(0,0,true);
+        p.progress(30000,0,true);
+        assertEquals(-1,p.retryDelay(f));
+        p.progress(31000,0,false);
+        for(int i=0;i<=30;i++)p.progress(32000+i*1000,5000+i*1000,true);
+        assertEquals(1000,p.retryDelay(f));
+    }
+    @Test public void bufferBudgetRespondsToThroughputAndSpeed() {
+        assertEquals(30,PlaybackRecovery.targetSeconds(0,-1,1));
+        assertEquals(20,PlaybackRecovery.targetSeconds(3200000,1000000,1));
+        assertEquals(32,PlaybackRecovery.targetSeconds(3200000,1000000,2));
+        assertEquals(48,PlaybackRecovery.targetSeconds(1200000,1000000,1));
+    }
     @Test public void startupAndLaterBufferingHaveTheSameBoundedDeadline() {
         PlaybackRecovery p=new PlaybackRecovery();
         p.loading(1000);p.loading(29000);

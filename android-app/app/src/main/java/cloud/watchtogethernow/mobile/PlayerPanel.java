@@ -56,6 +56,10 @@ final class PlayerPanel {
     void settings(PlayerChrome layout) {
         start("播放设置");
         note(engine.streamInfo());
+        if(layout.autoNext)option("自动连播  ·  "+(engine.autoNext()?"已开启":"已关闭"),engine.autoNext(),()->{
+            engine.setAutoNext(!engine.autoNext());
+            settings(layout);
+        });
         option("片源清晰度",false,this::quality);
         if(!layout.enhancement)option("本机画质增强  ·  "+AnimeEnhancement.LABELS[engine.enhancement()].split(" · ")[0],false,this::enhancement);
         if(fullscreen)option("画面比例  ·  "+(crop()?"铺满裁边":"完整显示"),false,this::fit);
