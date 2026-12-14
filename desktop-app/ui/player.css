@@ -4,6 +4,10 @@ html,body,main,video{margin:0;width:100%;height:100%;overflow:hidden}
 main{position:relative}
 video{display:block;background:black;object-fit:contain}
 #notice{position:absolute;inset:16px 20px auto;padding:12px 16px;border-radius:10px;background:#211d29ed;line-height:1.6;pointer-events:none}
+#feedback{position:absolute;top:10%;left:50%;transform:translateX(-50%);max-width:90%;width:max-content;
+    border-radius:20px;padding:8px 16px;background:#16131ddd;color:white;pointer-events:none;font-variant-numeric:tabular-nums}
+#notice:not([hidden])+#feedback,.toolbar button[hidden]{display:none}
+.toolbar button:disabled{opacity:.45;cursor:default}
 button,select{border:1px solid #ffffff24;border-radius:9px;background:#ffffff0c;color:inherit;padding:7px 12px;font:inherit;cursor:pointer}
 button:hover,select:hover{background:#ffffff20}
 button:focus-visible,select:focus-visible{outline:2px solid #d7c1ff;outline-offset:2px}
@@ -43,7 +47,7 @@ footer input:is(:hover,:active,:focus-visible)::-webkit-slider-thumb{transform:s
 #preview{position:absolute;bottom:24px;transform:translateX(-50%);padding:4px 8px;background:#110f16db;
     border-radius:6px;font-size:13px;font-variant-numeric:tabular-nums;pointer-events:none}
 #volume{--accent:white;width:clamp(54px,6vw,96px);margin:0 6px}
-@media(max-width:600px){
+@media(max-width:760px){
     .toolbar{gap:2px;font-size:12px}
     .clock{font-size:12px}
     .volume{position:relative}
@@ -55,6 +59,8 @@ footer input:is(:hover,:active,:focus-visible)::-webkit-slider-thumb{transform:s
 #picture-menu :is(header,label):not([hidden]){display:flex;align-items:center;justify-content:space-between}
 #picture-menu header{font-size:15px;font-weight:600;margin-bottom:10px}
 #picture-menu header button{border:0;background:transparent;padding:0 6px;font-size:20px;color:#d2c9df}
+.stream-info{display:flex;justify-content:space-between;color:#d8cee7;font:12px/1.6 "Segoe UI","Microsoft YaHei",sans-serif;
+    padding-bottom:9px;border-bottom:1px solid #ffffff18;font-variant-numeric:tabular-nums}
 #picture-menu label{font-size:13px;min-height:44px}
 #picture-menu select{background:#302936;width:110px;padding:6px}
 #picture-menu>button{margin-top:10px;width:100%;font-size:13px}

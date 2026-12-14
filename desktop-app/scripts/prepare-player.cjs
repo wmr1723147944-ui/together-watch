@@ -14,4 +14,5 @@ const bindings=fs.readFileSync(path.resolve(__dirname,'../src/media-bindings.js'
 fs.writeFileSync(path.resolve(__dirname,'../src/media-preload.cjs'),
     "'use strict';\n// Generated from media-bindings.js. No IPC or native API is exposed.\nrequire('electron').contextBridge.executeInMainWorld({func:()=>{\n"+bindings+"\n}});\n");
 fs.copyFileSync(path.resolve(__dirname,'../../android-app/app/src/main/assets/episode-media-guard.js'),path.resolve(__dirname,'../ui/episode-media-guard.js'));
+fs.copyFileSync(path.resolve(__dirname,'../../android-app/app/src/main/assets/next-episode.js'),path.resolve(__dirname,'../ui/next-episode.js'));
 console.log('Prepared device-local media binding and episode guard');

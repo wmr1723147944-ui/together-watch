@@ -101,6 +101,18 @@ exports.run = async ({createDesktop, server, output, until}) => {
         await control(aw,'document.querySelector("video").play()');
         await until('playing before double-click',()=>aw.executeJavaScript('!video.paused'));
         await until('peer playing before double-click',()=>bw.executeJavaScript('!video.paused'));
+        await until('playing before mouse hold',()=>aw.executeJavaScript('!!window.__twDesktopPlayer?.canHold(205,165)'));
+        assert.ok(await aw.executeJavaScript("document.getElementById('resolution').textContent.includes(video.videoWidth+' × '+video.videoHeight)"));
+        assert.ok(await aw.executeJavaScript("document.getElementById('buffered').textContent.includes('秒')"));
+        assert.equal(await aw.executeJavaScript("document.getElementById('next').hidden"),true);
+        const holdMouse=type=>aw.debugger.sendCommand('Input.dispatchMouseEvent',{type,button:'left',clickCount:1,x:205,y:165});
+        await holdMouse('mousePressed');
+        await until('mouse hold reaches 2x',()=>aw.executeJavaScript('video.playbackRate===2 && !document.getElementById("feedback").hidden'));
+        await delay(1150);
+        assert.equal(await bw.executeJavaScript('video.playbackRate'),1);
+        await holdMouse('mouseReleased');
+        await until('release restores 1x',()=>aw.executeJavaScript('video.playbackRate===1 && !video.paused'));
+        await until('release catches up peer',async()=>Math.abs(await aw.executeJavaScript('video.currentTime')-await bw.executeJavaScript('video.currentTime'))<.8);
         await aw.executeJavaScript("window.tapEvents=[];for(const type of ['play','pause'])video.addEventListener(type,()=>tapEvents.push(type));true");
         await doubleClickVideo(aw,true);
         assert.ok(await aw.executeJavaScript('video.paused'),'two nearby single clicks must pause even without a native dblclick');

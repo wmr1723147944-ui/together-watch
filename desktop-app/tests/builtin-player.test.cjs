@@ -31,6 +31,33 @@ function setup(clock=Date) {
     return {api:window.__twBuiltin,video,notice,levels,streams,listeners,timers,elements,classes,documentListeners,windowListeners,episodeCalls:()=>episodeCalls};
 }
 
+test('mouse holds commit once, do not count toward a double click, and cancel on drag, blur or loss of capture',()=>{
+    const handlers={},timers=new Set(),releases=[];
+    const target={addEventListener(name,fn){handlers[name]=fn;}};
+    const document={...target,defaultView:target},video={...target,ownerDocument:document};
+    const window={};
+    vm.runInNewContext(fs.readFileSync(path.join(__dirname,'../ui/picture-clicks.js'),'utf8'),
+        {window,setTimeout:fn=>{timers.add(fn);return fn;},clearTimeout:fn=>timers.delete(fn)});
+    let toggled=0,started=0;
+    window.__twBindPictureClicks(video,()=>toggled++,{
+        canStart:()=>true,begin:()=>{started++;return true;},end:commit=>releases.push(commit)
+    });
+    function send(type,extras={}) {
+        handlers[type]({type,button:0,detail:1,pointerId:12,clientX:60,clientY:42,timeStamp:100,target:video,
+            preventDefault(){},stopPropagation(){},...extras});
+    }
+    const fire=()=>{for(const fn of timers)fn();timers.clear();};
+    send('pointerdown');send('pointermove',{clientX:99});fire();send('pointerup');
+    assert.equal(started,0);
+    send('pointerdown');fire();send('pointerup');send('click');
+    send('pointerdown');send('pointerup');send('click',{detail:2});
+    assert.equal(toggled,0);
+    for(const reason of ['blur','lostpointercapture','pointercancel','loadstart']) {
+        send('pointerdown');fire();send(reason);send('pointerup');
+    }
+    assert.deepEqual(releases,[true,false,false,false,false]);
+});
+
 test('only a nearby pair on the picture toggles once, even with native double-click delivery',()=>{
     const t=setup(), v=t.video;
     t.api.load({url:'https://example.com/a.mp4',kind:'mp4'});

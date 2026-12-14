@@ -79,7 +79,18 @@ final class NativePlayerController {
         open(url,headers,initialPosition,hls,false);
     }
     void chooseEnhancement() {
-        new android.app.AlertDialog.Builder(context).setTitle("本机画质增强 · Anime4K")
+        // Report the source track, not the enlarged comparison surface.
+        androidx.media3.common.Format track=player==null?null:player.getVideoFormat();
+        String info=track!=null && track.width>0 && track.height>0
+            ? "片源 "+track.width+" × "+track.height : "暂未读到分辨率";
+        if(player!=null)info+="    ·    已缓冲 "+Math.max(0,player.getBufferedPosition()-player.getCurrentPosition())/1000+" 秒";
+        android.widget.TextView title=new android.widget.TextView(context);
+        int pad=Math.round(context.getResources().getDisplayMetrics().density*20);
+        title.setPadding(pad,pad,pad,pad/3);
+        title.setTextSize(18);
+        title.setText(new android.text.SpannableStringBuilder("本机画质增强 · Anime4K\n")
+            .append(info,new android.text.style.RelativeSizeSpan(.74f),android.text.Spanned.SPAN_EXCLUSIVE_EXCLUSIVE));
+        new android.app.AlertDialog.Builder(context).setCustomTitle(title)
             .setSingleChoiceItems(AnimeEnhancement.LABELS,enhancement,(dialog,which)->{
                 dialog.dismiss();
                 enhancement=which;displayPrefs.edit().putString("enhancement",AnimeEnhancement.MODES[which]).apply();

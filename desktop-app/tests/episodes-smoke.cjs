@@ -80,11 +80,18 @@ exports.run=async({createDesktop,server,output,until})=>{
         await until('drawer closes in place',()=>!host.state().episodeView);
         console.log('EPISODES: drawer closed in place; switching episode');
         assert.equal(host.state().full,true);assert.equal(host.state().builtin.webContents,player);assert.equal(host.state().browsing,false);
-        await host.action('episodes');finder=host.state().episodeView.webContents;
-        await until('reopened drawer',()=>finder.executeJavaScript('document.querySelectorAll("#discoveryEpisodes a").length===3'));
-        // The click closes its own WebContents after the room update. Return
-        // the evaluation result before navigation destroys its reply channel.
-        await finder.executeJavaScript('setTimeout(()=>document.querySelectorAll("#discoveryEpisodes a")[1].click(),100);true');
+        assert.equal(await player.executeJavaScript('document.getElementById("previous").hidden'),false);
+        await player.executeJavaScript('document.getElementById("previous").click()');
+        await until('previous stops at episode one',()=>player.executeJavaScript('document.getElementById("feedback").textContent.includes("第一集")'));
+        assert.equal(host.state().episodeView,null);
+        assert.equal((await readProgram(room)).revision,1);
+        await player.executeJavaScript('document.getElementById("next").click()');
+        await until('quick lookup begins without displaying a drawer',()=>host.state().episodeView?.getVisible()===false);
+        player.emit('before-input-event',{preventDefault(){}},{key:'Escape',type:'keyDown'});
+        await until('Esc cancels quick lookup',()=>player.executeJavaScript('document.getElementById("feedback").textContent.includes("取消换集")'));
+        assert.equal(host.state().full,true);
+        assert.equal((await readProgram(room)).revision,1);
+        await player.executeJavaScript('document.getElementById("next").click(); document.getElementById("next").click()');
         await until('host second episode',async()=>(await readProgram(room)).program.episode==='ep2');
         await until('guest second episode',()=>guest.state().video.webContents.executeJavaScript('document.querySelector(".play-btn.on")?.getAttribute("ep_slug")==="ep2"'));
         assert.equal(host.state().current.room,room);assert.equal(host.state().roomView,roomView);assert.equal(guest.state().current.room,room);

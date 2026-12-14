@@ -130,6 +130,7 @@
         holding={start:video.currentTime,speed:video.playbackRate,boosted:Math.max(2,video.playbackRate)};
         userUntil=0;holdMuteUntil=Date.now()+500;
         setRate(holding.boosted);
+        if (builtin) window.__twBuiltin.holding?.(true);
         return true;
     }
     function endHold(commit, restorePosition = true) {
@@ -137,6 +138,7 @@
         const time=holdTime(), speed=holding.speed;
         holding=null;userUntil=0;holdMuteUntil=Date.now()+500;
         setRate(speed);
+        if (builtin) window.__twBuiltin.holding?.(false);
         if (commit) events.push({type:'seek',time:video.currentTime,speed});
         else if (restorePosition) video.currentTime=time;
     }

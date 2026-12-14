@@ -3,7 +3,20 @@
     const $ = id => document.getElementById(id);
     const video = $('video'), seek = $('seek'), preview = $('preview');
     const play = $('play'), speed = $('speed'), mute = $('mute'), volume = $('volume');
-    const {showControls, togglePlayback} = window.__twBuiltin;
+    const {showControls, togglePlayback, feedback} = window.__twBuiltin;
+    const steps = [$('previous'), $('next')];
+    for (const button of steps) button.onclick = async () => {
+        if (button.hidden || button.disabled) return;
+        for (const step of steps) step.disabled = true;
+        feedback('正在查找' + button.title + ' · Esc 取消', 0);
+        try {
+            const result = await window.twPlayer[button.id]();
+            if (result === 'start' || result === 'end') feedback('当前线路已是' + (result === 'start' ? '第一集' : '最后一集'));
+            else if (result === 'cancelled') feedback('已取消换集');
+            else if (result !== true) feedback('暂时无法确认' + button.title + '，请手动选集', 2500);
+        } catch { feedback('换集未完成，请稍后重试', 2000); }
+        finally { for (const step of steps) step.disabled = false; }
+    };
     const clamp = (x, min, max) => Math.max(min, Math.min(max, x));
     const playableLength = () => Number.isFinite(video.duration) && video.duration > 0;
     function clock(time) {
@@ -27,13 +40,22 @@
         seek.setAttribute('aria-valuetext', clock(at) + ' / ' + clock(video.duration));
         seek.style.setProperty('--played', (length ? 100 * clamp(at / length, 0, 1) : 0) + '%');
         const ranges = video.buffered;
-        let buffered = 0;
+        let buffered = 0, ahead = 0;
         for (let i = 0; length && i < ranges.length; ++i) {
             if (ranges.start(i) <= at && ranges.end(i) >= at) buffered = ranges.end(i) / length;
+            if (ranges.start(i) <= video.currentTime && ranges.end(i) >= video.currentTime)
+                ahead = ranges.end(i) - video.currentTime;
         }
         seek.style.setProperty('--buffer', 100 * clamp(buffered, 0, 1) + '%');
+        $('buffered').textContent = length ? '已缓冲 ' + Math.floor(ahead) + ' 秒' : '';
     }
+    function renderResolution() {
+        $('resolution').textContent = video.videoWidth && video.videoHeight ?
+            '片源 ' + video.videoWidth + ' × ' + video.videoHeight : '读取片源中…';
+    }
+    video.addEventListener('resize',renderResolution);
     function resetTimeline() {
+        renderResolution();
         scrubbing = false;
         preview.hidden = true;
         seek.disabled = !playableLength();
@@ -126,11 +148,17 @@
                 if (!event.repeat) togglePlayback();
                 break;
             case 'ArrowLeft': case 'ArrowRight':
-                if (playableLength()) commitSeek(clamp(video.currentTime + (event.key === 'ArrowLeft' ? -5 : 5), 0, video.duration));
+                if (playableLength()) {
+                    const back = event.key === 'ArrowLeft';
+                    const target = clamp(video.currentTime + (back ? -5 : 5), 0, video.duration);
+                    commitSeek(target);
+                    feedback((back ? '快退至 ' : '快进至 ') + clock(target));
+                }
                 break;
             case 'ArrowUp': case 'ArrowDown':
                 video.volume = clamp(video.volume + (event.key === 'ArrowDown' ? -.05 : .05), 0, 1);
                 video.muted = false;
+                feedback('音量 ' + Math.round(video.volume * 100) + '%');
                 break;
             default: return;
         }

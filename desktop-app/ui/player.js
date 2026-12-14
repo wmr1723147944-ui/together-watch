@@ -8,6 +8,14 @@
     let hls = null, loadId = 0, watchdog = null, failed = '', position = 0, reusable = false;
     let currentResource='',networkNote='';
     let source=null, started=false, retryUsed=false, retryTimer=null;
+    let feedbackTimer;
+    function feedback(text,ms=1100) {
+        const hint=document.getElementById('feedback');
+        clearTimeout(feedbackTimer);
+        hint.textContent=text;
+        hint.hidden=!text;
+        if(text && ms)feedbackTimer=setTimeout(()=>{hint.hidden=true;},ms);
+    }
     let lastTime=0, lastProgress=0, healthySince=0;
     // Reload only this local resource once. The room supplies a fresh clock
     // after loadedmetadata; never play a hidden tab or choose another URL.
@@ -60,6 +68,10 @@
         source=item; retryUsed=retry;
         currentResource=item.url;
         episodes.disabled=!item.episodes || !window.twPlayer;
+        for(const action of ['previous','next']) {
+            const button=document.getElementById(action);
+            if(button)button.hidden=!item.canStep || !window.twPlayer?.[action];
+        }
         episodes.title=item.episodes?'在房间中选集或更换来源':'由房主选集或换源；单视频链接不提供剧集目录';
         const id = loadId;
         notice.textContent = '正在加载公开媒体…'; notice.hidden = false;
@@ -114,7 +126,12 @@
             video.play().catch(()=>{notice.textContent='暂时无法继续播放，请使用播放按钮重试。';notice.hidden=false;});
         }else video.pause();
     }
-    window.__twBindPictureClicks(video,togglePlayback);
+    window.__twBindPictureClicks(video,togglePlayback,{
+        canStart:(x,y)=>!failed && !window.__twMediaHold && !menu.matches(':popover-open') &&
+            video.playbackRate<2 && window.__twDesktopPlayer?.canHold(x,y),
+        begin:(x,y)=>!failed && !window.__twMediaHold && video.playbackRate<2 && window.__twDesktopPlayer?.beginHold(x,y),
+        end:commit=>window.__twDesktopPlayer?.endHold(commit)
+    });
     video.addEventListener('encrypted', () => fail('检测到 DRM 保护，请使用原网页及自己的观看权限。'));
     video.addEventListener('error', () => {
         if (!video.getAttribute('src') || failed) return;
@@ -152,7 +169,8 @@
     document.addEventListener('focusin',showControls);
     window.addEventListener('blur',()=>{hideControls();document.body.classList.remove('keyboard-controls');dismissPicture();});
     window.__twBuiltin = { load, destroy, state,
-        dismissPicture, togglePlayback, showControls,
+        dismissPicture, togglePlayback, showControls, feedback,
+        holding:active=>feedback(active?'⏩  2× 快进 · 松开同步进度':'',0),
         noPublicAddress(resource) {
             if(resource!==currentResource)return;
             networkNote='已识别本集，但这台电脑没有解析到可用的公网 IPv4 地址，内置播放器不能连接这个片源。';

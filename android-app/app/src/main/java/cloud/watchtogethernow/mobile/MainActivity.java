@@ -128,6 +128,9 @@ public final class MainActivity extends ComponentActivity {
     private boolean cropFullscreen;
     private int orientationBeforeFullscreen = ActivityInfo.SCREEN_ORIENTATION_UNSPECIFIED;
     private LinearLayout fullscreenControls;
+    private FrameLayout touchShield;
+    private Button touchLock;
+    private boolean controlsLocked;
     private TextView holdSpeedHint;
     private boolean touchCandidate, holdRequested, holdGestureActive, holdNativeMode, webHoldEligible;
     private boolean playerTouchConsumed, holdObserved;
@@ -145,6 +148,7 @@ public final class MainActivity extends ComponentActivity {
     private int localVolumeRevision;
     private final Runnable hideFullscreenUi = () -> {
         if (fullscreenControls != null) fullscreenControls.setVisibility(View.GONE);
+        if (touchLock != null) touchLock.setVisibility(View.GONE);
         if (nativeFullscreen && nativePlayerView != null) nativePlayerView.hideController();
     };
     private final Runnable startPlayerHold = this::startPlayerHold;
@@ -294,7 +298,10 @@ public final class MainActivity extends ComponentActivity {
             nativePlayerView.controlsVisible(visibility==View.VISIBLE);
             if (nativeFullscreen && fullscreenControls != null) {
                 if (visibility == View.VISIBLE && !holdGestureActive) showFullscreenControls();
-                else fullscreenControls.setVisibility(View.GONE);
+                else {
+                    fullscreenControls.setVisibility(View.GONE);
+                    if (!controlsLocked && touchLock!=null) touchLock.setVisibility(View.GONE);
+                }
             }
         });
         roomContainer.addView(roomWebView, new FrameLayout.LayoutParams(-1, -1));
@@ -1843,6 +1850,9 @@ public final class MainActivity extends ComponentActivity {
     }
 
     @Override public boolean dispatchTouchEvent(MotionEvent event) {
+        // Let the shield and its unlock button handle the entire touch stream.
+        // System Back is independent and can still leave fullscreen.
+        if (controlsLocked) return super.dispatchTouchEvent(event);
         int action=event.getActionMasked();
         if(action==MotionEvent.ACTION_DOWN) {
             finishPlayerHold(false);
@@ -1852,6 +1862,7 @@ public final class MainActivity extends ComponentActivity {
             holdTouchTarget=fullscreenView!=null?fullscreenView:holdNativeMode?nativePlayerView:videoWebView;
             touchCandidate=foreground && sessionActive && !finding && !awaitingEpisode && (holdNativeMode || !videoLoading)
                 && containsTouch(holdTouchTarget,holdX,holdY) && !containsTouch(fullscreenControls,holdX,holdY)
+                && !containsTouch(touchLock,holdX,holdY)
                 && !(holdNativeMode && touchesPlayerControl(nativePlayerView,holdX,holdY));
             if(touchCandidate) {
                 int[] location=new int[2];holdTouchTarget.getLocationOnScreen(location);
@@ -2168,7 +2179,37 @@ public final class MainActivity extends ComponentActivity {
         FrameLayout.LayoutParams params = new FrameLayout.LayoutParams(-2, -2, Gravity.TOP | Gravity.START);
         params.setMargins(dp(12), dp(8), dp(12), 0);
         fullscreenContainer.addView(fullscreenControls, params);
+        if (nativeMode) addTouchLock();
         showFullscreenControls();
+    }
+
+    private void addTouchLock() {
+        touchShield=new FrameLayout(this);
+        touchShield.setImportantForAccessibility(View.IMPORTANT_FOR_ACCESSIBILITY_NO);
+        touchLock=new Button(this);
+        styleFullscreenButton(touchLock);
+        touchLock.setText("锁屏");
+        touchLock.setContentDescription("锁定播放手势和控制栏");
+        FrameLayout.LayoutParams params=new FrameLayout.LayoutParams(-2,dp(48),Gravity.START|Gravity.CENTER_VERTICAL);
+        params.setMarginStart(dp(24));
+        touchShield.addView(touchLock,params);
+        fullscreenContainer.addView(touchShield,new FrameLayout.LayoutParams(-1,-1));
+        touchShield.setOnClickListener(v->showFullscreenControls());
+        touchShield.setClickable(false);
+        touchShield.setFocusable(false);
+        touchLock.setOnClickListener(v->{
+            if(!nativeFullscreen || v!=touchLock)return;
+            finishPlayerHold(false);
+            playerDoubleTap.reset();
+            doubleTapEligible=playerTouchConsumed=false;
+            controlsLocked=!controlsLocked;
+            touchShield.setClickable(controlsLocked);
+            touchLock.setText(controlsLocked?"解锁":"锁屏");
+            touchLock.setContentDescription(controlsLocked?"解除播放锁定":"锁定播放手势和控制栏");
+            nativePlayerView.setUseController(!controlsLocked);
+            if(!controlsLocked)nativePlayerView.showController();
+            showFullscreenControls();
+        });
     }
 
     private void styleFullscreenButton(Button button) {
@@ -2180,12 +2221,20 @@ public final class MainActivity extends ComponentActivity {
 
     private void showFullscreenControls() {
         if(fullscreenControls==null || holdGestureActive)return;
-        fullscreenControls.setVisibility(View.VISIBLE);
+        fullscreenControls.setVisibility(controlsLocked ? View.GONE : View.VISIBLE);
+        if(touchLock!=null)touchLock.setVisibility(View.VISIBLE);
         mainHandler.removeCallbacks(hideFullscreenUi);mainHandler.postDelayed(hideFullscreenUi,2500);
     }
 
     private void removeFullscreenControls() {
         mainHandler.removeCallbacks(hideFullscreenUi);
+        if (touchShield!=null) fullscreenContainer.removeView(touchShield);
+        touchShield=null;
+        touchLock=null;
+        if (controlsLocked) {
+            controlsLocked=false;
+            nativePlayerView.setUseController(true);
+        }
         if (fullscreenControls != null) fullscreenContainer.removeView(fullscreenControls);
         fullscreenControls = null;
     }
