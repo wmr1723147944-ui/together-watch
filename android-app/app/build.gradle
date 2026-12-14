@@ -2,6 +2,11 @@ plugins {
     id "com.android.application"
 }
 
+// Isolate the optional test classes from subsequent builds without Robolectric.
+if (project.hasProperty("playerUiTests")) {
+    layout.buildDirectory.set(layout.projectDirectory.dir("build/player-ui-tests"))
+}
+
 android {
     namespace "cloud.watchtogethernow.mobile"
     compileSdk 36
@@ -11,8 +16,8 @@ android {
         applicationId "cloud.watchtogethernow.mobile"
         minSdk 26
         targetSdk 36
-        versionCode 65
-        versionName "0.3.60"
+        versionCode 66
+        versionName "0.3.61"
 
         buildConfigField "String", "SERVER_ORIGIN", '"https://watchtogethernow.cloud"'
         buildConfigField "String", "LEGAL_NOTICE_VERSION", '"2026-07-28"'
@@ -59,4 +64,15 @@ dependencies {
     implementation "androidx.media3:media3-ui:1.8.0"
     testImplementation "junit:junit:4.13.2"
     testImplementation "org.json:json:20240303"
+}
+
+// Keep the regular offline build independent of Robolectric's Android system images.
+if (project.hasProperty("playerUiTests")) {
+    android.sourceSets.test.java.srcDir("src/playerUiTest/java")
+    android.testOptions.unitTests.includeAndroidResources = true
+    dependencies { testImplementation "org.robolectric:robolectric:4.16.1" }
+    tasks.withType(Test).configureEach {
+        if (project.hasProperty("playerSdkDir"))
+            systemProperty "robolectric.dependency.dir", project.property("playerSdkDir")
+    }
 }

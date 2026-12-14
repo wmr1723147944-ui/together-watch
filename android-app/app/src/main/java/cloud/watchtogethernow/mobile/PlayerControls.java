@@ -57,7 +57,6 @@ final class PlayerControls extends FrameLayout {
                 WindowInsetsCompat.Type.displayCutout()|WindowInsetsCompat.Type.mandatorySystemGestures());
             if(fullscreen)setPadding(safe.left,safe.top,safe.right,safe.bottom);
             else setPadding(0,0,0,0);
-            arrange();
             return insets;
         });
         setContentDescription("显示或隐藏播放控制栏");
@@ -169,7 +168,7 @@ final class PlayerControls extends FrameLayout {
         fullscreen=value;
         locked=false;
         panel.setFullscreen(value);
-        arrange();
+        requestLayout();
         show();
     }
     boolean isLocked(){ return locked; }
@@ -181,18 +180,26 @@ final class PlayerControls extends FrameLayout {
             v.setEnabled(enabled);
             v.setAlpha(enabled?1f:.4f);
         }
-        arrange();
+        requestLayout();
     }
 
-    @Override protected void onSizeChanged(int w,int h,int oldW,int oldH) {
-        super.onSizeChanged(w,h,oldW,oldH);
-        arrange();
+    @Override protected void onMeasure(int widthSpec,int heightSpec) {
+        // This is a match-parent overlay. Room callbacks often run before the
+        // first layout, when getWidth() is still zero. Use the incoming size
+        // before measuring children, including after reparenting for fullscreen.
+        int pixels=MeasureSpec.getSize(widthSpec)-getPaddingLeft()-getPaddingRight();
+        if(pixels>dp(16))arrange((int)(pixels/getResources().getDisplayMetrics().density));
+        super.onMeasure(widthSpec,heightSpec);
     }
-    private void arrange() {
-        int width=(int)((getWidth()-getPaddingLeft()-getPaddingRight())/getResources().getDisplayMetrics().density);
+    private void arrange(int width) {
         layout=new PlayerChrome(width,fullscreen,canStep,canPick);
+        int buttonWidth=dp(layout.buttonWidth);
         for(View v:new View[]{previous,play,next,danmaku,pick,speed,expand}) {
-            v.getLayoutParams().width=dp(layout.buttonWidth);
+            android.view.ViewGroup.LayoutParams params=v.getLayoutParams();
+            if(params.width!=buttonWidth) {
+                params.width=buttonWidth;
+                v.setLayoutParams(params);
+            }
         }
         back.setVisibility(fullscreen?VISIBLE:GONE);
         title.setVisibility(fullscreen?VISIBLE:INVISIBLE);
@@ -203,7 +210,6 @@ final class PlayerControls extends FrameLayout {
         expand.setVisibility(fullscreen?GONE:VISIBLE);
         quality.setVisibility(layout.quality?VISIBLE:GONE);
         composer.setVisibility(layout.composer?VISIBLE:GONE);
-        bottom.requestLayout();
     }
     private void render() {
         removeCallbacks(tick);

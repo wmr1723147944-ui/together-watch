@@ -1,6 +1,6 @@
 # 一起看 Android 测试版
 
-当前测试版为 **0.3.60**（versionCode 65）。修复了 0.3.59 内置播放器控制栏无法唤出的问题。轻点画面，点右下角进入全屏；也可点房间右上角「••• → 进入全屏」。
+当前测试版为 **0.3.61**（versionCode 66）。修复了进度条可见、底部按钮却整排消失的问题。轻点画面，点右下角进入全屏；也可点房间右上角「••• → 进入全屏」。
 
 双击画面暂停或继续。房主点底部「选集」可换源，窄屏下也可从这里选上一集。全屏时点左侧锁形图标防误触，轻点画面再点锁形图标即可解锁。系统返回仍可退出全屏。
 
@@ -100,6 +100,12 @@ Actions 测试包使用临时调试签名，可能无法覆盖本地签名包。
 
 ```bash
 gradle -p android-app :app:testDebugUnitTest :app:assembleDebug :app:lintDebug
+```
+
+播放器布局与点击测试（首次运行需下载 Robolectric 和安卓测试镜像，离线可用 `-PplayerSdkDir=镜像所在目录`）：
+
+```bash
+gradle -p android-app -PplayerUiTests :app:testDebugUnitTest --tests "*PlayerControlsLayoutTest"
 ```
 
 APK 输出路径：
