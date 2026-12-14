@@ -34,7 +34,7 @@ final class PlayerControls extends FrameLayout {
     private final NativePlayerController engine;
     private final PlayerPanel panel;
     private final LinearLayout top, bottom;
-    private final TextView title, elapsed, duration, speed, pick, danmaku, quality, composer;
+    private final TextView title, elapsed, duration, speed, pick, danmaku, enhancement, composer;
     private final ImageButton back, play, previous, next, expand, lock;
     private final DefaultTimeBar timeline;
     private final Runnable timeout=this::hide;
@@ -52,13 +52,6 @@ final class PlayerControls extends FrameLayout {
         this.video=video;
         this.engine=engine;
         panel=new PlayerPanel(video,engine,actions);
-        setOnApplyWindowInsetsListener((v,insets)->{
-            var safe=WindowInsetsCompat.toWindowInsetsCompat(insets,v).getInsets(
-                WindowInsetsCompat.Type.displayCutout()|WindowInsetsCompat.Type.mandatorySystemGestures());
-            if(fullscreen)setPadding(safe.left,safe.top,safe.right,safe.bottom);
-            else setPadding(0,0,0,0);
-            return insets;
-        });
         setContentDescription("显示或隐藏播放控制栏");
         setOnClickListener(v->{if(showing)hide();else show();});
 
@@ -117,10 +110,7 @@ final class PlayerControls extends FrameLayout {
         play=icon(buttons,R.drawable.player_play,"播放",()->engine.gestureToggle(engine.gestureSession()));
         next=icon(buttons,R.drawable.player_next,"下一集",()->actions.step(EpisodePickerController.Step.NEXT));
         buttons.addView(new View(getContext()),new LinearLayout.LayoutParams(0,1,1));
-        composer=action(buttons,"发条弹幕",panel::compose);
-        LinearLayout.LayoutParams pill=new LinearLayout.LayoutParams(dp(116),dp(32));
-        pill.setMargins(dp(8),0,dp(8),0);
-        composer.setLayoutParams(pill);
+        composer=action(null,"发条弹幕",panel::compose);
         composer.setTextSize(13);
         composer.setBackground(ripple(0x38ffffff));
         danmaku=action(buttons,"弹",()->{
@@ -131,13 +121,16 @@ final class PlayerControls extends FrameLayout {
         danmaku.setTextSize(16);
         danmaku.setOnLongClickListener(v->{panel.compose();return true;});
         updateDanmaku();
-        quality=action(buttons,"清晰度",panel::quality);
-        quality.setLayoutParams(new LinearLayout.LayoutParams(dp(72),-1));
+        enhancement=action(buttons,"画质增强",panel::enhancement);
+        enhancement.setLayoutParams(new LinearLayout.LayoutParams(dp(PlayerChrome.ENHANCEMENT_DP),-1));
         speed=action(buttons,"倍速",panel::speed);
         pick=action(buttons,"选集",actions::episodes);
         pick.setContentDescription("选集与换源");
         expand=icon(buttons,R.drawable.player_expand,"全屏",()->actions.fullscreen(true));
-        bottom.addView(buttons,new LinearLayout.LayoutParams(-1,dp(48)));
+        FrameLayout actionsRow=new FrameLayout(getContext());
+        actionsRow.addView(buttons,new LayoutParams(-1,-1));
+        actionsRow.addView(composer,new LayoutParams(dp(PlayerChrome.COMPOSER_DP),dp(32),Gravity.CENTER));
+        bottom.addView(actionsRow,new LinearLayout.LayoutParams(-1,dp(48)));
         addView(bottom,new LayoutParams(-1,-2,Gravity.BOTTOM));
 
         lock=icon(null,R.drawable.player_unlock,"锁屏",()->{
@@ -147,9 +140,38 @@ final class PlayerControls extends FrameLayout {
         });
         lock.setBackground(ripple(0x66000000));
         LayoutParams edge=new LayoutParams(dp(48),dp(48),Gravity.START|Gravity.CENTER_VERTICAL);
-        edge.setMarginStart(dp(24));
+        edge.setMarginStart(dp(8));
         addView(lock,edge);
+        setOnApplyWindowInsetsListener((v,insets)->{
+            if(fullscreen) {
+                WindowInsetsCompat window=WindowInsetsCompat.toWindowInsetsCompat(insets,v);
+                var cutout=window.getInsets(WindowInsetsCompat.Type.displayCutout());
+                var gestures=window.getInsets(WindowInsetsCompat.Type.mandatorySystemGestures());
+                // A top-edge system gesture is not a visible status bar in immersive mode.
+                int side=Math.max(Math.max(cutout.left,cutout.right),Math.max(gestures.left,gestures.right));
+                insetControls(side,cutout.top,Math.max(cutout.bottom,gestures.bottom));
+            }
+            return insets;
+        });
         hide();
+    }
+
+    private void insetControls(int side,int above,int below) {
+        // Keep the gradient edge-to-edge; only the interactive content needs safe margins.
+        int horizontal=dp(8)+side;
+        top.setPadding(horizontal,above,horizontal,0);
+        LayoutParams header=(LayoutParams)top.getLayoutParams();
+        if(header.height!=dp(56)+above) {
+            header.height=dp(56)+above;
+            top.setLayoutParams(header);
+        }
+        bottom.setPadding(horizontal,dp(12),horizontal,dp(2)+below);
+        LayoutParams edge=(LayoutParams)lock.getLayoutParams();
+        if(edge.getMarginStart()!=horizontal) {
+            edge.setMarginStart(horizontal);
+            lock.setLayoutParams(edge);
+        }
+        video.setCompareMargin(horizontal);
     }
 
     void bind(Player current) {
@@ -167,6 +189,10 @@ final class PlayerControls extends FrameLayout {
     void setFullscreenButtonState(boolean value) {
         fullscreen=value;
         locked=false;
+        // Portrait's parent consumes system insets. Never wait for another
+        // callback to remove the previous window's cutout from the controls.
+        insetControls(0,0,0);
+        requestApplyInsets();
         panel.setFullscreen(value);
         requestLayout();
         show();
@@ -187,7 +213,8 @@ final class PlayerControls extends FrameLayout {
         // This is a match-parent overlay. Room callbacks often run before the
         // first layout, when getWidth() is still zero. Use the incoming size
         // before measuring children, including after reparenting for fullscreen.
-        int pixels=MeasureSpec.getSize(widthSpec)-getPaddingLeft()-getPaddingRight();
+        int side=bottom.getPaddingLeft()-dp(8);
+        int pixels=MeasureSpec.getSize(widthSpec)-2*side;
         if(pixels>dp(16))arrange((int)(pixels/getResources().getDisplayMetrics().density));
         super.onMeasure(widthSpec,heightSpec);
     }
@@ -208,7 +235,7 @@ final class PlayerControls extends FrameLayout {
         pick.setVisibility(canPick?VISIBLE:GONE);
         speed.setVisibility(layout.speed?VISIBLE:GONE);
         expand.setVisibility(fullscreen?GONE:VISIBLE);
-        quality.setVisibility(layout.quality?VISIBLE:GONE);
+        enhancement.setVisibility(layout.enhancement?VISIBLE:GONE);
         composer.setVisibility(layout.composer?VISIBLE:GONE);
     }
     private void render() {

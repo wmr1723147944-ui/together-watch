@@ -69,6 +69,13 @@ final class ComparePlayerView extends PlayerView {
         // The comparison button must keep receiving hold/release above the tap target.
         addView(overlay,indexOfChild(button),new FrameLayout.LayoutParams(-1,-1));
     }
+    void setCompareMargin(int margin) {
+        FrameLayout.LayoutParams params=(FrameLayout.LayoutParams)button.getLayoutParams();
+        if(params.rightMargin!=margin) {
+            params.rightMargin=margin;
+            button.setLayoutParams(params);
+        }
+    }
     private void positionPicture(){
         surface.setPivotX(0);surface.setPivotY(0);
         int w=aperture.getWidth(),h=aperture.getHeight();

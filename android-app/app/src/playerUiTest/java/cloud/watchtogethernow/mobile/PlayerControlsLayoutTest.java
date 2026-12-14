@@ -1,11 +1,14 @@
 package cloud.watchtogethernow.mobile;
 
 import android.app.Activity;
+import android.app.Dialog;
+import android.graphics.Insets;
 import android.graphics.Rect;
 import android.os.SystemClock;
 import android.view.MotionEvent;
 import android.view.View;
 import android.view.ViewGroup;
+import android.view.WindowInsets;
 import android.widget.TextView;
 
 import androidx.media3.common.PlaybackParameters;
@@ -18,6 +21,7 @@ import org.junit.runner.RunWith;
 import org.robolectric.RobolectricTestRunner;
 import org.robolectric.Robolectric;
 import org.robolectric.shadows.ShadowLooper;
+import org.robolectric.shadows.ShadowDialog;
 import org.robolectric.annotation.Config;
 
 import static org.junit.Assert.*;
@@ -62,7 +66,9 @@ public class PlayerControlsLayoutTest {
     }
     private View find(View parent,String label) {
         if(label.contentEquals(String.valueOf(parent.getContentDescription()))
-            || parent instanceof TextView text && label.contentEquals(text.getText()))return parent;
+            || "播放进度".equals(label) && parent instanceof androidx.media3.ui.DefaultTimeBar
+            || parent instanceof TextView text && (label.contentEquals(text.getText())
+                || ("✓   "+label).contentEquals(text.getText())))return parent;
         if(parent instanceof ViewGroup group)for(int i=0;i<group.getChildCount();i++){
             View match=find(group.getChildAt(i),label);
             if(match!=null)return match;
@@ -104,11 +110,10 @@ public class PlayerControlsLayoutTest {
     @Test public void rotateResizeAndRestoreWithoutLosingActions() {
         layout(1080,1038);
         controls.setFullscreenButtonState(true);
-        controls.setPadding(96,0,0,32);
+        landscapeInsets(120,0);
         layout(2362,1080);
-        for(String label:new String[]{"退出全屏","清晰度","暂停","弹","倍速","选集","锁屏"})bounds(label);
+        for(String label:new String[]{"退出全屏","画质增强","暂停","弹","倍速","选集","锁屏"})bounds(label);
         assertFalse(find(controls,"全屏").isShown());
-        controls.setPadding(0,0,0,0);
         controls.setFullscreenButtonState(false);
         layout(960,930);
         for(String label:new String[]{"全屏","暂停","下一集","弹","倍速","选集"})bounds(label);
@@ -117,5 +122,50 @@ public class PlayerControlsLayoutTest {
         assertFalse(find(controls,"选集").isShown());
         assertFalse(find(controls,"下一集").isShown());
         bounds("全屏");
+    }
+
+    private void landscapeInsets(int left,int right) {
+        controls.dispatchApplyWindowInsets(new WindowInsets.Builder()
+            .setInsets(WindowInsets.Type.displayCutout(),Insets.of(left,0,right,0))
+            .setInsets(WindowInsets.Type.mandatorySystemGestures(),Insets.of(0,120,0,32))
+            .build());
+    }
+
+    @Test public void exitWithoutAnotherInsetEventRestoresPortraitGeometry() {
+        layout(1080,1038);
+        Rect previous=bounds("上一集"), gear=bounds("播放设置"), progress=bounds("播放进度");
+        controls.setFullscreenButtonState(true);
+        landscapeInsets(120,0);
+        layout(2362,1080);
+        // The portrait parent can consume insets. Do not reset padding in the test.
+        controls.setFullscreenButtonState(false);
+        layout(1080,1038);
+        assertEquals(previous,bounds("上一集"));
+        assertEquals(gear,bounds("播放设置"));
+        assertEquals(progress,bounds("播放进度"));
+    }
+
+    @Test public void landscapeChromeStaysCenteredForEitherCutoutAndOpensEnhancement() {
+        controls.setFullscreenButtonState(true);
+        for(int left:new int[]{120,0}) {
+            landscapeInsets(left,120-left);
+            layout(2362,1080);
+            assertEquals(1181,bounds("播放进度").centerX(),1);
+            assertEquals(1181,bounds("发条弹幕").centerX(),1);
+            assertEquals(540,bounds("锁屏").centerY(),1);
+            assertTrue(bounds("退出全屏").left>=120);
+            assertTrue(bounds("播放设置").right<=2362-120);
+            assertTrue(bounds("播放设置").top<120);
+            assertTrue(bounds("发条弹幕").right<=bounds("弹").left);
+            assertTrue(bounds("选集").bottom<=1080-32);
+        }
+        Rect enhance=bounds("画质增强");
+        tap(enhance.centerX(),enhance.centerY());
+        Dialog sheet=ShadowDialog.getLatestDialog();
+        assertNotNull(sheet);
+        assertTrue(sheet.isShowing());
+        for(String label:AnimeEnhancement.LABELS)
+            assertNotNull(label,find(sheet.getWindow().getDecorView(),label));
+        sheet.dismiss();
     }
 }

@@ -4,7 +4,8 @@ import java.util.Locale;
 
 /** Widths in dp. Drop secondary actions before shrinking the main touch targets. */
 final class PlayerChrome {
-    final boolean previous, next, speed, quality, composer;
+    static final int ENHANCEMENT_DP=84, COMPOSER_DP=116;
+    final boolean previous, next, speed, enhancement, composer;
     final int buttonWidth;
 
     PlayerChrome(int width, boolean fullscreen, boolean canStep, boolean canPick) {
@@ -17,9 +18,11 @@ final class PlayerChrome {
         previous=next && room>=(count+1)*48;
         if(previous)count++;
         buttonWidth=Math.min(48,room/count);
-        room-=count*buttonWidth;
-        quality=fullscreen && room>=72;
-        composer=quality && room>=72+140;
+        enhancement=fullscreen && room-count*buttonWidth>=ENHANCEMENT_DP;
+        // Keep the input on the screen center, with an 8dp gap to either group.
+        int left=(1+(previous?1:0)+(next?1:0))*buttonWidth;
+        int right=count*buttonWidth-left+ENHANCEMENT_DP;
+        composer=enhancement && room>=2*Math.max(left,right)+COMPOSER_DP+16;
     }
 
     static String clock(long millis) {

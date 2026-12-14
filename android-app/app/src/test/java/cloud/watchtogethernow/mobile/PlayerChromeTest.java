@@ -10,11 +10,12 @@ public class PlayerChromeTest {
                 for(boolean owner:new boolean[]{true,false}) {
                     PlayerChrome ui=new PlayerChrome(width,full,owner,owner);
                     int cells=2+(full?0:1)+(owner?1:0)+(ui.speed?1:0)+(ui.next?1:0)+(ui.previous?1:0);
-                    int used=16+cells*ui.buttonWidth+(ui.composer?132:0)+(ui.quality?72:0);
+                    int used=16+cells*ui.buttonWidth+(ui.composer?PlayerChrome.COMPOSER_DP+16:0)
+                        +(ui.enhancement?PlayerChrome.ENHANCEMENT_DP:0);
                     assertTrue(used<=width);
                     if(width>=208)assertEquals(48,ui.buttonWidth);
                     if(!owner)assertFalse(ui.previous || ui.next);
-                    if(!full)assertFalse(ui.quality || ui.composer);
+                    if(!full)assertFalse(ui.enhancement || ui.composer);
                 }
     }
     @Test public void prioritizeNextAndKeepFullSizeControls() {
@@ -24,7 +25,9 @@ public class PlayerChromeTest {
         PlayerChrome phone=new PlayerChrome(360,false,true,true);
         assertTrue(phone.previous && phone.next);
         PlayerChrome wide=new PlayerChrome(640,true,true,true);
-        assertTrue(wide.quality && wide.composer && wide.previous && wide.next);
+        assertTrue(wide.enhancement && wide.composer && wide.previous && wide.next);
+        PlayerChrome compact=new PlayerChrome(480,true,true,true);
+        assertTrue(compact.enhancement && !compact.composer);
         assertFalse(new PlayerChrome(360,true,false,true).next);
     }
     @Test public void clockAndRateAreCompactAndLocaleIndependent() {
