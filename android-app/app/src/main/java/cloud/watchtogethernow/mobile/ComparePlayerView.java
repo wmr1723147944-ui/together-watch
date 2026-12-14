@@ -42,12 +42,14 @@ final class ComparePlayerView extends PlayerView {
         aperture.setClipChildren(true);aperture.addView(surface,new FrameLayout.LayoutParams(-1,-1));
         content.addView(aperture,index,new FrameLayout.LayoutParams(-1,-1));
         button=new Button(context);
-        button.setText("按住对比原画");button.setTextSize(12);button.setAllCaps(false);
-        button.setTextColor(0xffffffff);button.setBackgroundColor(0xc4282532);button.setVisibility(GONE);
+        button.setText("按住看原画");button.setTextSize(12);button.setAllCaps(false);
+        button.setTextColor(0xffffffff);button.setVisibility(GONE);
         int dp=Math.round(context.getResources().getDisplayMetrics().density*8);
+        android.graphics.drawable.GradientDrawable pill=new android.graphics.drawable.GradientDrawable();
+        pill.setColor(0x77000000);pill.setCornerRadius(dp*3);
+        button.setBackground(new android.graphics.drawable.InsetDrawable(pill,0,dp,0,dp));
+        button.setPadding(dp,0,dp,0);
         FrameLayout.LayoutParams p=new FrameLayout.LayoutParams(ViewGroup.LayoutParams.WRAP_CONTENT,dp*6,Gravity.END|Gravity.CENTER_VERTICAL);
-        // Above Media3's full-player controls: its transparent touch target
-        // must not consume this button's DOWN/UP or turn it into a pause.
         p.rightMargin=dp;addView(button,p);
         button.setOnTouchListener((v,e)->{
             switch(e.getActionMasked()){
@@ -62,6 +64,10 @@ final class ComparePlayerView extends PlayerView {
             hold(e.getAction()==android.view.KeyEvent.ACTION_DOWN);return true;
         });
         button.setOnFocusChangeListener((v,focused)->{if(!focused)hold(false);});
+    }
+    void installControls(View overlay) {
+        // The comparison button must keep receiving hold/release above the tap target.
+        addView(overlay,indexOfChild(button),new FrameLayout.LayoutParams(-1,-1));
     }
     private void positionPicture(){
         surface.setPivotX(0);surface.setPivotY(0);

@@ -47,8 +47,6 @@ import android.widget.Toast;
 
 import org.json.JSONObject;
 import org.json.JSONArray;
-import androidx.media3.ui.PlayerView;
-import androidx.media3.ui.AspectRatioFrameLayout;
 import androidx.core.view.WindowCompat;
 import androidx.core.view.WindowInsetsCompat;
 import androidx.core.view.WindowInsetsControllerCompat;
@@ -125,12 +123,9 @@ public final class MainActivity extends ComponentActivity {
     private boolean sessionActive;
     private boolean destroyed;
     private boolean nativeFullscreen;
-    private boolean cropFullscreen;
+    private PlayerControls playerControls;
     private int orientationBeforeFullscreen = ActivityInfo.SCREEN_ORIENTATION_UNSPECIFIED;
     private LinearLayout fullscreenControls;
-    private FrameLayout touchShield;
-    private Button touchLock;
-    private boolean controlsLocked;
     private TextView holdSpeedHint;
     private boolean touchCandidate, holdRequested, holdGestureActive, holdNativeMode, webHoldEligible;
     private boolean playerTouchConsumed, holdObserved;
@@ -148,8 +143,7 @@ public final class MainActivity extends ComponentActivity {
     private int localVolumeRevision;
     private final Runnable hideFullscreenUi = () -> {
         if (fullscreenControls != null) fullscreenControls.setVisibility(View.GONE);
-        if (touchLock != null) touchLock.setVisibility(View.GONE);
-        if (nativeFullscreen && nativePlayerView != null) nativePlayerView.hideController();
+        if (playerControls != null) playerControls.hide();
     };
     private final Runnable startPlayerHold = this::startPlayerHold;
     private long lastDiscovery;
@@ -272,10 +266,9 @@ public final class MainActivity extends ComponentActivity {
         nativePlayerView = new ComparePlayerView(this);
         nativePlayerView.setVisibility(View.GONE);
         nativePlayerView.setKeepScreenOn(true);
-        nativePlayerView.setControllerShowTimeoutMs(2500);
         videoContainer.addView(nativePlayerView, new FrameLayout.LayoutParams(-1, -1));
         nativePlayer = new NativePlayerController(this, nativePlayerView, this::setStatus,
-            ()->stepRoomEpisode(EpisodePickerController.Step.PREVIOUS), ()->stepRoomEpisode(EpisodePickerController.Step.NEXT), (failure,position)->{
+            (failure,position)->{
             if(destroyed || !sessionActive)return;
             finishPlayerHold(false);
             recoveryPosition=position;
@@ -288,22 +281,19 @@ public final class MainActivity extends ComponentActivity {
             }
             String message=failure.message();
             preparationFailure=message;preparation.stop();exitNativeFullscreen();
-            nativePlayerView.setVisibility(View.GONE);updatePlaybackGate();setStatus(message);
+            nativePlayerView.setVisibility(View.GONE);updateRoomControls();setStatus(message);
         });
         nativePlayer.setFirstFrameListener(this::completeNativeHandoff);
-        nativePlayerView.setFullscreenButtonClickListener(fullscreen -> {
-            FullscreenRequest.apply(fullscreen,nativeFullscreen,this::enterNativeFullscreen,this::exitNativeFullscreen);
-        });
-        nativePlayerView.setControllerVisibilityListener((PlayerView.ControllerVisibilityListener) visibility -> {
-            nativePlayerView.controlsVisible(visibility==View.VISIBLE);
-            if (nativeFullscreen && fullscreenControls != null) {
-                if (visibility == View.VISIBLE && !holdGestureActive) showFullscreenControls();
-                else {
-                    fullscreenControls.setVisibility(View.GONE);
-                    if (!controlsLocked && touchLock!=null) touchLock.setVisibility(View.GONE);
-                }
+        playerControls=new PlayerControls(nativePlayerView,nativePlayer,new PlayerControls.Actions(){
+            @Override public void fullscreen(boolean fullscreen) {
+                FullscreenRequest.apply(fullscreen,nativeFullscreen,MainActivity.this::enterNativeFullscreen,MainActivity.this::exitNativeFullscreen);
             }
+            @Override public void step(EpisodePickerController.Step step) { stepRoomEpisode(step); }
+            @Override public void episodes() { showCurrentEpisodes(); }
+            @Override public void send(String text) { sendPlayerDanmaku(text); }
         });
+        nativePlayerView.installControls(playerControls);
+        nativePlayer.setPlayerListener(playerControls::bind);
         roomContainer.addView(roomWebView, new FrameLayout.LayoutParams(-1, -1));
         roomPage=new RoomPageController(this,roomWebView,roomContainer,SERVER_ORIGIN,this::restartBridge,
             ()->{cancelPendingMicrophone();appliedProgramRevision=0;++bridgeGeneration;},this::openExternal);
@@ -422,7 +412,6 @@ public final class MainActivity extends ComponentActivity {
             actions.add(finding?this::resumePlayback:videoContainer.getVisibility()==View.VISIBLE?this::showRoomTab:this::showVideoTab);
             if(!finding) {
                 labels.add("播放方式与故障处理");actions.add(this::choosePlayback);
-                if(nativePlayer.isActive()){labels.add("本机画质增强 · Anime4K");actions.add(nativePlayer::chooseEnhancement);}
                 if(!nativePlayer.isActive()){labels.add("核对当前集数 / 重新连接同步");actions.add(this::chooseCurrentPage);}
             }
         }
@@ -443,8 +432,17 @@ public final class MainActivity extends ComponentActivity {
     }
 
     private void updateEpisodeControls() {
-        if(nativePlayer!=null)nativePlayer.setEpisodeControl(sessionActive && !finding && EpisodePickerController.supported(programSelection),
-            !requestBusy && !ownerKey.isEmpty());
+        boolean owner=sessionActive && !finding && !ownerKey.isEmpty();
+        if(playerControls!=null)playerControls.setEpisodes(owner && EpisodePickerController.supported(programSelection),
+            owner || (sessionActive && !finding && programRevision==0),!requestBusy);
+    }
+
+    private void updatePlayerTitle() {
+        String title=nativeHistoryContext==null?"":nativeHistoryContext.optString("title");
+        String episode=nativeHistoryContext==null?"":nativeHistoryContext.optString("label");
+        String caption=PlayerChrome.title(title,episode);
+        playerControls.setTitle(caption);
+        ((TextView)findViewById(R.id.navigationTitle)).setText(caption);
     }
     private void updateRoomControls() {
         updateEpisodeControls();
@@ -452,7 +450,17 @@ public final class MainActivity extends ComponentActivity {
         updateCatalogChrome();
         boolean watching=sessionActive && !finding;
         browserToolbar.setVisibility(watching?View.VISIBLE:View.GONE);
-        findViewById(R.id.navigationTitle).setVisibility(watching?View.GONE:View.VISIBLE);
+        boolean nativeVideo=watching && nativePlayer.isActive() && videoContainer.getVisibility()==View.VISIBLE;
+        TextView heading=findViewById(R.id.navigationTitle);
+        heading.setVisibility(watching && !nativeVideo?View.GONE:View.VISIBLE);
+        if(nativeVideo)updatePlayerTitle();else heading.setText("一起看");
+        LinearLayout.LayoutParams toolbar=(LinearLayout.LayoutParams)browserToolbar.getLayoutParams();
+        toolbar.width=nativeVideo?dp(92):0;
+        toolbar.weight=nativeVideo?0:1;
+        browserToolbar.setLayoutParams(toolbar);
+        findViewById(R.id.findAgainButton).setVisibility(nativeVideo?View.GONE:View.VISIBLE);
+        findViewById(R.id.fullscreenButton).setVisibility(nativeVideo?View.GONE:View.VISIBLE);
+        if(watching)updatePlaybackStatus();
         findViewById(R.id.finderToolbar).setVisibility(finding && originalFinderActive?View.VISIBLE:View.GONE);
         findViewById(R.id.moreButton).setVisibility(sessionActive || originalFinderActive?View.VISIBLE:View.GONE);
         boolean canChoose=!sessionActive || programRevision==0 || !ownerKey.isEmpty();
@@ -960,6 +968,19 @@ public final class MainActivity extends ComponentActivity {
         });
     }
 
+    private void sendPlayerDanmaku(String text) {
+        if(!sessionActive || !foreground || finding || !nativePlayer.isActive() || !trustedRoomPage()) {
+            reportError("房间还没连上，稍后再发吧");
+            return;
+        }
+        int session=nativePlayer.gestureSession();
+        String script=readAsset("player-danmaku-send.js")+"("+js(text)+","+programRevision+")";
+        roomWebView.evaluateJavascript(script,result->{
+            if(!destroyed && sessionActive && session==nativePlayer.gestureSession() && !"true".equals(result))
+                Toast.makeText(this,"没能发送弹幕，请检查房间连接和弹幕设置",Toast.LENGTH_SHORT).show();
+        });
+    }
+
     private boolean trustedRoomPage() {
         String url=roomWebView.getUrl();
         return roomPage.isReady() && UrlPolicy.isTrustedServerUrl(url,SERVER_HOST) && ("/mobile-room/"+activeRoom).equals(Uri.parse(url).getPath());
@@ -987,6 +1008,7 @@ public final class MainActivity extends ComponentActivity {
                         JSONObject fresh=new JSONObject(result), a=locked.getJSONObject("program"), b=fresh.getJSONObject("program");
                         for(String k:new String[]{"source","item","episode"})if(!a.getString(k).equals(b.getString(k)))return;
                         for(String k:new String[]{"title","label"})if(locked.optString(k).isEmpty())locked.put(k,fresh.optString(k));
+                        updatePlayerTitle();
                     }catch(Exception ignored){}
                 });
             }
@@ -1391,6 +1413,11 @@ public final class MainActivity extends ComponentActivity {
     private void setStatus(String text) {
         statusText.setText(text);
         ((TextView)findViewById(R.id.setupStatus)).setText(text);
+        if(sessionActive && !finding)updatePlaybackStatus();
+    }
+    private void updatePlaybackStatus() {
+        boolean ready=nativePlayer!=null && nativePlayer.isActive() && statusText.getText().toString().startsWith("内置播放已就绪");
+        statusText.setVisibility(ready?View.GONE:View.VISIBLE);
     }
 
     private void hideKeyboard() {
@@ -1839,7 +1866,7 @@ public final class MainActivity extends ComponentActivity {
 
     private boolean touchesPlayerControl(View view, float x, float y) {
         if (!containsTouch(view,x,y)) return false;
-        if (view instanceof Button || view instanceof android.widget.ImageButton || view instanceof android.widget.SeekBar
+        if (view instanceof TextView && view.isClickable() || view instanceof android.widget.ImageButton || view instanceof android.widget.SeekBar
                 || view instanceof androidx.media3.ui.DefaultTimeBar
                 || view instanceof android.widget.ImageView && view.isClickable()) return true;
         if (view instanceof ViewGroup) {
@@ -1850,9 +1877,8 @@ public final class MainActivity extends ComponentActivity {
     }
 
     @Override public boolean dispatchTouchEvent(MotionEvent event) {
-        // Let the shield and its unlock button handle the entire touch stream.
-        // System Back is independent and can still leave fullscreen.
-        if (controlsLocked) return super.dispatchTouchEvent(event);
+        // The overlay handles unlock; system Back remains independent.
+        if (playerControls!=null && playerControls.isLocked()) return super.dispatchTouchEvent(event);
         int action=event.getActionMasked();
         if(action==MotionEvent.ACTION_DOWN) {
             finishPlayerHold(false);
@@ -1862,14 +1888,13 @@ public final class MainActivity extends ComponentActivity {
             holdTouchTarget=fullscreenView!=null?fullscreenView:holdNativeMode?nativePlayerView:videoWebView;
             touchCandidate=foreground && sessionActive && !finding && !awaitingEpisode && (holdNativeMode || !videoLoading)
                 && containsTouch(holdTouchTarget,holdX,holdY) && !containsTouch(fullscreenControls,holdX,holdY)
-                && !containsTouch(touchLock,holdX,holdY)
                 && !(holdNativeMode && touchesPlayerControl(nativePlayerView,holdX,holdY));
             if(touchCandidate) {
                 int[] location=new int[2];holdTouchTarget.getLocationOnScreen(location);
                 holdNx=(holdX-location[0])/Math.max(1,holdTouchTarget.getWidth());
                 holdNy=(holdY-location[1])/Math.max(1,holdTouchTarget.getHeight());
                 // Keep the seek bar / native fullscreen controls available for dragging.
-                if((holdNativeMode || fullscreenView!=null) && holdNy>.80f)touchCandidate=false;
+                if(fullscreenView!=null && holdNy>.80f)touchCandidate=false;
                 if(holdNativeMode && (holdX-location[0]<dp(24) || location[0]+holdTouchTarget.getWidth()-holdX<dp(24)))touchCandidate=false;
                 if(touchCandidate && holdNativeMode) {
                     swipeOriginX=location[0];swipeOriginY=location[1];
@@ -1914,7 +1939,7 @@ public final class MainActivity extends ComponentActivity {
                             MotionEvent cancel=MotionEvent.obtain(event);cancel.setAction(MotionEvent.ACTION_CANCEL);
                             super.dispatchTouchEvent(cancel);cancel.recycle();
                             if(mode==PlayerSwipe.VOLUME)localVolumeRevision++;
-                            nativePlayerView.hideController();mainHandler.removeCallbacks(hideFullscreenUi);hideFullscreenUi.run();
+                            mainHandler.removeCallbacks(hideFullscreenUi);hideFullscreenUi.run();
                         }
                         updateSwipeHint();return true;
                     }
@@ -1941,7 +1966,7 @@ public final class MainActivity extends ComponentActivity {
             if(doubleTap){
                 MotionEvent cancel=MotionEvent.obtain(event);cancel.setAction(MotionEvent.ACTION_CANCEL);
                 super.dispatchTouchEvent(cancel);cancel.recycle();
-                if(nativePlayer.gestureToggle(tapSession))nativePlayerView.showController();
+                if(nativePlayer.gestureToggle(tapSession))playerControls.show();
                 return true;
             }
             boolean handled=super.dispatchTouchEvent(event);
@@ -1976,7 +2001,6 @@ public final class MainActivity extends ComponentActivity {
 
     private void activatePlayerHold() {
         holdGestureActive=true;holdObserved=false;mainHandler.removeCallbacks(hideFullscreenUi);hideFullscreenUi.run();
-        nativePlayerView.hideController();
         holdSpeedHint=new TextView(this);holdSpeedHint.setText("▶▶ 临时倍速中 · 松手恢复");
         holdSpeedHint.setTextColor(0xffffffff);holdSpeedHint.setTextSize(13);holdSpeedHint.setPadding(dp(12),dp(6),dp(12),dp(6));
         holdSpeedHint.setBackgroundColor(0x99000000);holdSpeedHint.setImportantForAccessibility(View.IMPORTANT_FOR_ACCESSIBILITY_NO);
@@ -2081,7 +2105,7 @@ public final class MainActivity extends ComponentActivity {
         webFullscreenDanmaku=new DanmakuView(this,()->danmakuTime+(danmakuPlaying?Math.min(1.5,(android.os.SystemClock.elapsedRealtime()-danmakuSampleAt)/1000.0)*danmakuSpeed:0),()->0);
         fullscreenContainer.addView(webFullscreenDanmaku,new FrameLayout.LayoutParams(-1,-1));
         webFullscreenDanmaku.update(lastDanmakuPacket);
-        addFullscreenControls(false);
+        addWebFullscreenControls();
     }
 
     private void hideFullscreenVideo() {
@@ -2125,11 +2149,8 @@ public final class MainActivity extends ComponentActivity {
         fullscreenContainer.addView(nativePlayerView, new FrameLayout.LayoutParams(-1, -1));
         mainContent.setVisibility(View.GONE);
         fullscreenContainer.setVisibility(View.VISIBLE);
-        nativePlayerView.setResizeMode(cropFullscreen ? AspectRatioFrameLayout.RESIZE_MODE_ZOOM : AspectRatioFrameLayout.RESIZE_MODE_FIT);
-        nativePlayerView.setFullscreenButtonState(true);
+        playerControls.setFullscreenButtonState(true);
         enterImmersive();
-        addFullscreenControls(true);
-        nativePlayerView.showController();
     }
 
     private void exitNativeFullscreen() {
@@ -2141,14 +2162,13 @@ public final class MainActivity extends ComponentActivity {
         fullscreenContainer.removeView(nativePlayerView);
         removeFullscreenControls();
         videoContainer.addView(nativePlayerView, new FrameLayout.LayoutParams(-1, -1));
-        nativePlayerView.setResizeMode(AspectRatioFrameLayout.RESIZE_MODE_FIT);
-        nativePlayerView.setFullscreenButtonState(false);
+        playerControls.setFullscreenButtonState(false);
         fullscreenContainer.setVisibility(View.GONE);
         mainContent.setVisibility(View.VISIBLE);
         leaveImmersive();
     }
 
-    private void addFullscreenControls(boolean nativeMode) {
+    private void addWebFullscreenControls() {
         removeFullscreenControls();
         fullscreenControls = new LinearLayout(this);
         fullscreenControls.setOrientation(LinearLayout.HORIZONTAL);
@@ -2156,60 +2176,16 @@ public final class MainActivity extends ComponentActivity {
         exit.setText("‹ 返回");
         exit.setContentDescription("退出全屏");
         styleFullscreenButton(exit);
-        exit.setOnClickListener(v -> { if (nativeFullscreen) exitNativeFullscreen(); else hideFullscreenVideo(); });
+        exit.setOnClickListener(v -> hideFullscreenVideo());
         fullscreenControls.addView(exit);
         if(sessionActive && (programRevision==0 || !ownerKey.isEmpty())) {
             Button episodes=new Button(this);episodes.setText("选集 / 换源");styleFullscreenButton(episodes);
             episodes.setOnClickListener(v->showCurrentEpisodes());fullscreenControls.addView(episodes);
         }
-        if (nativeMode) {
-            Button crop = new Button(this);
-            styleFullscreenButton(crop);
-            crop.setText(cropFullscreen ? "显示完整画面" : "铺满屏幕（裁边）");
-            crop.setOnClickListener(v -> {
-                cropFullscreen = !cropFullscreen;
-                nativePlayerView.setResizeMode(cropFullscreen ? AspectRatioFrameLayout.RESIZE_MODE_ZOOM : AspectRatioFrameLayout.RESIZE_MODE_FIT);
-                crop.setText(cropFullscreen ? "显示完整画面" : "铺满屏幕（裁边）");
-                showFullscreenControls();
-            });
-            fullscreenControls.addView(crop);
-            Button enhancement=new Button(this);styleFullscreenButton(enhancement);enhancement.setText("画质增强");
-            enhancement.setOnClickListener(v->nativePlayer.chooseEnhancement());fullscreenControls.addView(enhancement);
-        }
         FrameLayout.LayoutParams params = new FrameLayout.LayoutParams(-2, -2, Gravity.TOP | Gravity.START);
         params.setMargins(dp(12), dp(8), dp(12), 0);
         fullscreenContainer.addView(fullscreenControls, params);
-        if (nativeMode) addTouchLock();
         showFullscreenControls();
-    }
-
-    private void addTouchLock() {
-        touchShield=new FrameLayout(this);
-        touchShield.setImportantForAccessibility(View.IMPORTANT_FOR_ACCESSIBILITY_NO);
-        touchLock=new Button(this);
-        styleFullscreenButton(touchLock);
-        touchLock.setText("锁屏");
-        touchLock.setContentDescription("锁定播放手势和控制栏");
-        FrameLayout.LayoutParams params=new FrameLayout.LayoutParams(-2,dp(48),Gravity.START|Gravity.CENTER_VERTICAL);
-        params.setMarginStart(dp(24));
-        touchShield.addView(touchLock,params);
-        fullscreenContainer.addView(touchShield,new FrameLayout.LayoutParams(-1,-1));
-        touchShield.setOnClickListener(v->showFullscreenControls());
-        touchShield.setClickable(false);
-        touchShield.setFocusable(false);
-        touchLock.setOnClickListener(v->{
-            if(!nativeFullscreen || v!=touchLock)return;
-            finishPlayerHold(false);
-            playerDoubleTap.reset();
-            doubleTapEligible=playerTouchConsumed=false;
-            controlsLocked=!controlsLocked;
-            touchShield.setClickable(controlsLocked);
-            touchLock.setText(controlsLocked?"解锁":"锁屏");
-            touchLock.setContentDescription(controlsLocked?"解除播放锁定":"锁定播放手势和控制栏");
-            nativePlayerView.setUseController(!controlsLocked);
-            if(!controlsLocked)nativePlayerView.showController();
-            showFullscreenControls();
-        });
     }
 
     private void styleFullscreenButton(Button button) {
@@ -2221,20 +2197,12 @@ public final class MainActivity extends ComponentActivity {
 
     private void showFullscreenControls() {
         if(fullscreenControls==null || holdGestureActive)return;
-        fullscreenControls.setVisibility(controlsLocked ? View.GONE : View.VISIBLE);
-        if(touchLock!=null)touchLock.setVisibility(View.VISIBLE);
+        fullscreenControls.setVisibility(View.VISIBLE);
         mainHandler.removeCallbacks(hideFullscreenUi);mainHandler.postDelayed(hideFullscreenUi,2500);
     }
 
     private void removeFullscreenControls() {
         mainHandler.removeCallbacks(hideFullscreenUi);
-        if (touchShield!=null) fullscreenContainer.removeView(touchShield);
-        touchShield=null;
-        touchLock=null;
-        if (controlsLocked) {
-            controlsLocked=false;
-            nativePlayerView.setUseController(true);
-        }
         if (fullscreenControls != null) fullscreenContainer.removeView(fullscreenControls);
         fullscreenControls = null;
     }

@@ -417,11 +417,33 @@ class AndroidProjectTests(unittest.TestCase):
         self.assertIn("SCREEN_ORIENTATION_SENSOR_LANDSCAPE", activity)
         self.assertIn("bars.hide(WindowInsetsCompat.Type.systemBars())", activity)
         self.assertIn("bars.show(WindowInsetsCompat.Type.systemBars())", activity)
-        self.assertIn("AspectRatioFrameLayout.RESIZE_MODE_ZOOM", activity)
-        self.assertIn("AspectRatioFrameLayout.RESIZE_MODE_FIT", activity)
+        src = ANDROID / 'app/src/main/java/cloud/watchtogethernow/mobile'
+        controls = (src / 'PlayerControls.java').read_text(encoding='utf-8')
+        panel = (src / 'PlayerPanel.java').read_text(encoding='utf-8')
+        self.assertIn("playerControls.setFullscreenButtonState(true)", activity)
+        self.assertIn("panel.setFullscreen(value)", controls)
+        self.assertIn("fullscreen && crop()?AspectRatioFrameLayout.RESIZE_MODE_ZOOM:AspectRatioFrameLayout.RESIZE_MODE_FIT", panel)
         self.assertIn("setFullscreenButtonState(false)", activity)
         self.assertIn("FullscreenRequest.apply(fullscreen,nativeFullscreen", activity)
         self.assertNotIn("if (nativeFullscreen) exitNativeFullscreen(); else enterNativeFullscreen();", activity)
+
+    def test_native_controls_replace_stock_row_and_use_room_actions(self):
+        src = ANDROID / 'app/src/main/java/cloud/watchtogethernow/mobile'
+        activity = (src / 'MainActivity.java').read_text(encoding='utf-8')
+        engine = (src / 'NativePlayerController.java').read_text(encoding='utf-8')
+        controls = (src / 'PlayerControls.java').read_text(encoding='utf-8')
+        self.assertIn('view.setUseController(false)', engine)
+        self.assertNotIn('setUseController(true)', activity)
+        self.assertIn('playerControls.isLocked()', activity)
+        self.assertIn('owner && EpisodePickerController.supported(programSelection)', activity)
+        self.assertIn('stepRoomEpisode(step)', activity)
+        self.assertIn('playerChanged.accept(null)', engine)
+        for marker in ('actions.step(EpisodePickerController.Step.PREVIOUS)',
+                       'actions.step(EpisodePickerController.Step.NEXT)', 'removeCallbacks(tick)',
+                       'engine.gestureSeek(session,position/1000.0)', 'player.removeListener(listener)'):
+            self.assertIn(marker, controls)
+        self.assertNotIn('seekToPrevious', controls)
+        self.assertEqual(controls.count('engine.gestureSeek('), 1)
 
     def test_fullscreen_back_precedes_loading_and_preserves_room(self):
         activity = (ANDROID / "app/src/main/java/cloud/watchtogethernow/mobile/MainActivity.java").read_text(encoding="utf-8")

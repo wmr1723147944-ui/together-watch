@@ -13,7 +13,7 @@ import androidx.media3.datasource.ResolvingDataSource;
 import androidx.media3.exoplayer.DefaultRenderersFactory;
 import androidx.media3.exoplayer.ExoPlayer;
 import androidx.media3.exoplayer.source.DefaultMediaSourceFactory;
-import androidx.media3.ui.PlayerView;
+import java.util.function.Consumer;
 import org.json.JSONArray;
 import org.json.JSONException;
 import org.json.JSONObject;
@@ -35,7 +35,7 @@ final class NativePlayerController {
     private String error = "";
     private final DanmakuView danmaku;
     private final PlaybackHold hold = new PlaybackHold();
-    private final android.view.View previousEpisodeButton, nextEpisodeButton;
+    private Consumer<Player> playerChanged = ignored -> {};
     private final FailureListener playbackFailure;
     private final android.os.Handler handler=new android.os.Handler(android.os.Looper.getMainLooper());
     private final PlaybackRecovery recovery = new PlaybackRecovery();
@@ -50,7 +50,7 @@ final class NativePlayerController {
 
     void setFirstFrameListener(Runnable listener) { firstFrameListener = listener; }
 
-    NativePlayerController(Context context, ComparePlayerView view, StatusListener listener, Runnable previousEpisode, Runnable nextEpisode,
+    NativePlayerController(Context context, ComparePlayerView view, StatusListener listener,
                            FailureListener playbackFailure) {
         this.playbackFailure=playbackFailure;
         this.context = context;
@@ -58,45 +58,41 @@ final class NativePlayerController {
         enhancement=AnimeEnhancement.index(displayPrefs.getString("enhancement","off"));
         this.view = view;
         this.listener = listener;
-        view.setShowFastForwardButton(false);
-        view.setShowRewindButton(false);
-        // The native playlist has one item: stock Previous seeks to its start.
-        // Neither episode button should issue a local playback/seek command.
-        view.setShowPreviousButton(false);
-        view.setShowNextButton(false);
-        previousEpisodeButton=addEpisodeButton(androidx.media3.ui.R.id.exo_prev,R.layout.room_previous_episode,previousEpisode);
-        nextEpisodeButton=addEpisodeButton(androidx.media3.ui.R.id.exo_next,R.layout.room_next_episode,nextEpisode);
-        setEpisodeControl(false,false);
+        // One overlay for portrait and landscape. Stock Previous would restart the current item.
+        view.setUseController(false);
         danmaku=new DanmakuView(context,()->player==null?0:player.getCurrentPosition()/1000.0,()->{
             if(player==null || view.getResizeMode()==androidx.media3.ui.AspectRatioFrameLayout.RESIZE_MODE_ZOOM)return 0;
             if(view.displayedAspect()>0)return view.displayedAspect();
             androidx.media3.common.VideoSize size=player.getVideoSize();return size.height>0?(double)size.width*size.pixelWidthHeightRatio/size.height:0;
         });
         if(view.getOverlayFrameLayout()!=null)view.getOverlayFrameLayout().addView(danmaku,new android.widget.FrameLayout.LayoutParams(-1,-1));
+        danmaku.setVisibility(danmakuEnabled()?android.view.View.VISIBLE:android.view.View.GONE);
+    }
+
+    void setPlayerListener(Consumer<Player> listener) { playerChanged=listener; }
+    boolean danmakuEnabled() { return displayPrefs.getBoolean("showOverlay",true); }
+    void setDanmakuEnabled(boolean enabled) {
+        displayPrefs.edit().putBoolean("showOverlay",enabled).apply();
+        danmaku.setVisibility(enabled?android.view.View.VISIBLE:android.view.View.GONE);
     }
 
     void open(String url, PlaybackRequestHeaders.Snapshot headers, double initialPosition, boolean hls) {
         open(url,headers,initialPosition,hls,false);
     }
-    void chooseEnhancement() {
+    String streamInfo() {
         // Report the source track, not the enlarged comparison surface.
         androidx.media3.common.Format track=player==null?null:player.getVideoFormat();
         String info=track!=null && track.width>0 && track.height>0
             ? "片源 "+track.width+" × "+track.height : "暂未读到分辨率";
         if(player!=null)info+="    ·    已缓冲 "+Math.max(0,player.getBufferedPosition()-player.getCurrentPosition())/1000+" 秒";
-        android.widget.TextView title=new android.widget.TextView(context);
-        int pad=Math.round(context.getResources().getDisplayMetrics().density*20);
-        title.setPadding(pad,pad,pad,pad/3);
-        title.setTextSize(18);
-        title.setText(new android.text.SpannableStringBuilder("本机画质增强 · Anime4K\n")
-            .append(info,new android.text.style.RelativeSizeSpan(.74f),android.text.Spanned.SPAN_EXCLUSIVE_EXCLUSIVE));
-        new android.app.AlertDialog.Builder(context).setCustomTitle(title)
-            .setSingleChoiceItems(AnimeEnhancement.LABELS,enhancement,(dialog,which)->{
-                dialog.dismiss();
-                enhancement=which;displayPrefs.edit().putString("enhancement",AnimeEnhancement.MODES[which]).apply();
-                if(player!=null && !directOutput)applyEnhancement(player);
-                else if(directOutput && which!=0)listener.onStatus("当前设备已回退到原画，将在下一集重试增强");
-            }).setNegativeButton("关闭面板",null).show();
+        return info;
+    }
+    int enhancement() { return enhancement; }
+    void setEnhancement(int which) {
+        enhancement=which;
+        displayPrefs.edit().putString("enhancement",AnimeEnhancement.MODES[which]).apply();
+        if(player!=null && !directOutput)applyEnhancement(player);
+        else if(directOutput && which!=0)listener.onStatus("当前设备已回退到原画，将在下一集重试增强");
     }
     private int effectRevision;
     private void applyEnhancement(ExoPlayer current) {
@@ -123,6 +119,7 @@ final class NativePlayerController {
             if (!UrlPolicy.isHttpsWebUrl(spec.uri.toString())) throw new java.io.IOException("Unsupported media destination");
             return spec.withRequestHeaders(headers.forUrl(spec.uri.toString()));
         });
+        playerChanged.accept(view.getPlayer());
         player = new ExoPlayer.Builder(context, new DefaultRenderersFactory(context).setEnableDecoderFallback(true))
             .setMediaSourceFactory(new DefaultMediaSourceFactory(data)).build();
         ExoPlayer current = player;
@@ -222,21 +219,6 @@ final class NativePlayerController {
         endHold(false);
         player.seekTo((long)(PlayerSwipe.clamp(seconds,0,gestureDuration())*1000));
         event("seek"); // Same single user intent as dragging the existing seek bar.
-    }
-    private android.view.View addEpisodeButton(int stockId,int layout,Runnable click) {
-        android.view.View stock=view.findViewById(stockId);
-        android.view.ViewGroup center=(android.view.ViewGroup)stock.getParent();
-        android.view.View button=android.view.LayoutInflater.from(context).inflate(layout,center,false);
-        center.addView(button,center.indexOfChild(stock)+1);
-        button.setOnClickListener(v->click.run());
-        return button;
-    }
-    void setEpisodeControl(boolean show,boolean enabled) {
-        for(android.view.View button : new android.view.View[]{previousEpisodeButton,nextEpisodeButton}) {
-            button.setVisibility(show?android.view.View.VISIBLE:android.view.View.GONE);
-            button.setEnabled(enabled);
-            button.setAlpha(enabled?1f:.35f);
-        }
     }
     boolean beginHold() {
         if (player == null || !player.isPlaying() || pendingState != null || events.length() > 0) return false;
@@ -399,6 +381,7 @@ final class NativePlayerController {
         danmaku.update(null);
         pendingState = null;
         events = new JSONArray();
+        playerChanged.accept(null);
         view.setPlayer(null);
         if (player != null) { ExoPlayer previous = player; player = null; previous.release(); }
     }

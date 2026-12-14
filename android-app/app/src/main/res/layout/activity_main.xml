@@ -18,7 +18,8 @@
                 android:layout_height="match_parent" android:text="← 返回" android:textAllCaps="false"
                 android:minWidth="48dp" android:paddingHorizontal="6dp" android:background="@android:color/transparent" android:textColor="@color/text_primary" />
             <TextView android:id="@+id/navigationTitle" android:layout_width="0dp" android:layout_weight="1" android:layout_height="wrap_content"
-                android:text="一起看" android:gravity="center" android:textColor="@color/text_primary" android:textStyle="bold" />
+                android:text="一起看" android:gravity="center" android:textColor="@color/text_primary" android:textStyle="bold"
+                android:maxLines="1" android:ellipsize="end" />
         <LinearLayout
             android:id="@+id/browserToolbar"
             android:layout_width="0dp"
