@@ -119,7 +119,6 @@ final class NativePlayerController {
             if (!UrlPolicy.isHttpsWebUrl(spec.uri.toString())) throw new java.io.IOException("Unsupported media destination");
             return spec.withRequestHeaders(headers.forUrl(spec.uri.toString()));
         });
-        playerChanged.accept(view.getPlayer());
         player = new ExoPlayer.Builder(context, new DefaultRenderersFactory(context).setEnableDecoderFallback(true))
             .setMediaSourceFactory(new DefaultMediaSourceFactory(data)).build();
         ExoPlayer current = player;
@@ -172,7 +171,7 @@ final class NativePlayerController {
         });
         // UI calls go through this wrapper; remote commands use ExoPlayer
         // directly. This separates user intent from asynchronous media events.
-        view.setPlayer(new ForwardingPlayer(player) {
+        Player uiPlayer = new ForwardingPlayer(player) {
             @Override public void play() { super.play(); event("play"); }
             @Override public void pause() { super.pause(); event("pause"); }
             @Override public void setPlayWhenReady(boolean value) {
@@ -184,7 +183,11 @@ final class NativePlayerController {
                 super.setPlaybackParameters(parameters); event("speed");
             }
             @Override public void setPlaybackSpeed(float speed) { super.setPlaybackSpeed(speed); event("speed"); }
-        });
+        };
+        // The display and controls must share the same wrapper on every open,
+        // including decoder fallback. Before this point release() left the view empty.
+        view.setPlayer(uiPlayer);
+        playerChanged.accept(uiPlayer);
         MediaItem.Builder item=new MediaItem.Builder().setUri(url);
         if(hls)item.setMimeType(androidx.media3.common.MimeTypes.APPLICATION_M3U8);
         player.setMediaItem(item.build());

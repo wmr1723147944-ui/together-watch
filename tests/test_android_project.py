@@ -445,6 +445,21 @@ class AndroidProjectTests(unittest.TestCase):
         self.assertNotIn('seekToPrevious', controls)
         self.assertEqual(controls.count('engine.gestureSeek('), 1)
 
+    def test_native_controls_bind_to_new_view_player_before_prepare(self):
+        src = ANDROID / 'app/src/main/java/cloud/watchtogethernow/mobile'
+        engine = (src / 'NativePlayerController.java').read_text(encoding='utf-8')
+        activity = (src / 'MainActivity.java').read_text(encoding='utf-8')
+        # 0.3.59 notified the overlay with view.getPlayer() just after release(),
+        # so it never received the real player on either initial open or fallback.
+        opening = engine.split('release();', 1)[1].split('player.prepare();', 1)[0]
+        self.assertEqual(opening.count('playerChanged.accept('), 1)
+        sequence = ['player = new ExoPlayer.Builder', 'Player uiPlayer = new ForwardingPlayer(player)',
+                    'view.setPlayer(uiPlayer)', 'playerChanged.accept(uiPlayer)']
+        offsets = [opening.index(step) for step in sequence]
+        self.assertEqual(offsets, sorted(offsets))
+        self.assertIn('nativePlayer.setPlayerListener(playerControls::bind)', activity)
+        self.assertIn('labels.add("进入全屏");actions.add(this::enterNativeFullscreen)', activity)
+
     def test_fullscreen_back_precedes_loading_and_preserves_room(self):
         activity = (ANDROID / "app/src/main/java/cloud/watchtogethernow/mobile/MainActivity.java").read_text(encoding="utf-8")
         platform = (ANDROID / "app/src/main/java/cloud/watchtogethernow/mobile/FullscreenBackPlatform.java").read_text(encoding="utf-8")

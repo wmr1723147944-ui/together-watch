@@ -405,6 +405,9 @@ public final class MainActivity extends ComponentActivity {
 
     private void showRoomMenu() {
         List<String> labels=new ArrayList<>();List<Runnable> actions=new ArrayList<>();
+        if(sessionActive && !finding && nativePlayer.isActive() && videoContainer.getVisibility()==View.VISIBLE) {
+            labels.add("进入全屏");actions.add(this::enterNativeFullscreen);
+        }
         labels.add(clientUpdates.hasUpdate()?"发现新版本 · 查看更新":"检查更新 · "+BuildConfig.VERSION_NAME);actions.add(()->clientUpdates.check(true));
         if(sessionActive) {
             if(programRevision==0 || !ownerKey.isEmpty()) {labels.add("换一部影片");actions.add(this::showFinder);}
