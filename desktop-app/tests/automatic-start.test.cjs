@@ -22,6 +22,13 @@ test('muted preparation requests playback once; denial stays a manual fallback',
     assert.equal(f.start(),false);
     assert.equal(f.calls(),1);
 });
+test('automatic web handoff requires the selected episode with no blocking dialog',()=>{
+    const f=fixture();
+    assert.equal(f.window.__twSurface.mayAssist(program),true);
+    assert.equal(f.window.__twSurface.mayAssist({...program,episode:'other'}),false);
+    f.rows.dialog=[{getClientRects:()=>[1]}];
+    assert.equal(f.window.__twSurface.mayAssist(program),false);
+});
 test('never start an ad, encrypted, ambiguous, previously paused or parked player',()=>{
     for(const options of [{currentTime:2},{played:{length:1}},{paused:false},{mediaKeys:{}},{loop:true},
         {closest:()=>true},{error:{}},{duration:20},{checkVisibility:()=>false},{currentSrc:'https://www.qq.com/v.mp4'}]){

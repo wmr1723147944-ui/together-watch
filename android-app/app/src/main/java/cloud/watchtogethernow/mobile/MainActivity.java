@@ -269,7 +269,6 @@ public final class MainActivity extends ComponentActivity {
         playbackGate=getLayoutInflater().inflate(R.layout.playback_gate,videoContainer,false);
         videoContainer.addView(playbackGate,new FrameLayout.LayoutParams(-1,-1));
         playbackGate.findViewById(R.id.gateOriginal).setOnClickListener(v->returnToWeb());
-        playbackGate.findViewById(R.id.gateAssist).setOnClickListener(v->startAssistedPlayback());
         playbackGate.findViewById(R.id.gateChange).setOnClickListener(v->showFinder());
         playbackGate.findViewById(R.id.gateChoices).setOnClickListener(v->choosePlayback());
         playbackGate.findViewById(R.id.gateRetry).setOnClickListener(v->retryCurrentProgram());
@@ -1114,7 +1113,7 @@ public final class MainActivity extends ComponentActivity {
             String reason="adapter_error";
             try {if(result.length()>65536)throw new IOException("oversize");JSONObject raw=new JSONObject(result);sample=PlaybackBoundary.sample(raw,page);localSession=raw.optLong("session",-1);reason=raw.optString("reason","no_video");}catch(Exception ignored){}
             if(assisting()){
-                setStatus("在网页点播放，识别到本集后会自动接回。");
+                setStatus("正在自动接回本集。若网页暂停，可点一下播放。");
             } else if(roomSurface) {
                 setStatus(sample.optBoolean("ready")?"兼容播放 · 已接上本集":"兼容播放 · 正在连接房间进度…");
             } else if(!sample.optBoolean("active")) {
@@ -1336,7 +1335,11 @@ public final class MainActivity extends ComponentActivity {
                     activeCandidateCount = url.equals(lastActiveCandidate) ? activeCandidateCount + 1 : 1;
                     lastActiveCandidate = url;
                     if (activeCandidateCount >= 2 && mediaCandidates.containsKey(url)) openNative(url, candidate.optDouble("position", 0));
-                } else { activeCandidateCount = 0; lastActiveCandidate = ""; }
+                } else {
+                    activeCandidateCount = 0; lastActiveCandidate = "";
+                    if(!discovery.optBoolean("waitingSwitch") && active.isEmpty())
+                        startAssistedPlayback(discovery.optBoolean("surfaceReady") || readyWebSamples>0);
+                }
             } catch (Exception ignored) {
                 scanDiagnostic="视频识别组件未返回有效结果，可重新识别；若持续出现，请反馈当前版本。";
                 updatePlaybackGate();
@@ -1495,21 +1498,29 @@ public final class MainActivity extends ComponentActivity {
         videoWebView.loadUrl("about:blank");
     }
 
-    private boolean canAssist(){
+    private boolean canAssist(boolean decoderPending){
         return preparingBuiltin() && guardEpisodeMedia() && resolverPageReady && currentProgramPage()
             && !awaitingEpisode && !protectedPage && preparationFailure.isEmpty()
-            && preparation.needsHelp(android.os.SystemClock.elapsedRealtime());
+            && nativeHandoffPage!=videoPageGeneration && activeCandidateCount==0 && !surfaceScript.isEmpty()
+            && videoContainer.isShown() && (episodePicker==null || !episodePicker.isOpen())
+            && preparation.shouldAssist(android.os.SystemClock.elapsedRealtime(),decoderPending);
     }
     private boolean assisting(){
         return preferWebThisPage && !roomSurface && preparation.assisting(videoPageGeneration,android.os.SystemClock.elapsedRealtime());
     }
-    private void startAssistedPlayback(){
-        if(!canAssist())return;
-        returnToWeb();
-        preparation.assist(videoPageGeneration,android.os.SystemClock.elapsedRealtime());
-        lastDiscovery=0;activeCandidateCount=0;lastActiveCandidate="";
-        mainHandler.post(prepareTick);
-        setStatus("在网页点播放，识别到本集后会自动接回。");
+    private void startAssistedPlayback(boolean decoderPending){
+        if(!canAssist(decoderPending))return;
+        final int page=videoPageGeneration;
+        final long revision=programRevision;
+        String p="{source:"+js(programSelection.source)+",item:"+js(programSelection.item)+",episode:"+js(programSelection.episode)+"}";
+        videoWebView.evaluateJavascript(surfaceScript+"window.__twSurface?.mayAssist("+p+")",result->{
+            if(!"true".equals(result) || page!=videoPageGeneration || revision!=programRevision || !canAssist(decoderPending))return;
+            returnToWeb();
+            preparation.assist(videoPageGeneration,android.os.SystemClock.elapsedRealtime());
+            lastDiscovery=0;activeCandidateCount=0;lastActiveCandidate="";
+            mainHandler.post(prepareTick);
+            setStatus("正在自动接回本集。若网页暂停，可点一下播放。");
+        });
     }
     private void returnToWeb() {
         preparation.cancelAssist();
@@ -1561,8 +1572,6 @@ public final class MainActivity extends ComponentActivity {
         boolean expired=!preparation.active(android.os.SystemClock.elapsedRealtime());
         boolean webOnly=protectedPage || MediaSourcePolicy.preferWeb(requestedPageUrl);
         boolean webReady=webPlayerReady();
-        boolean assist=canAssist();
-        playbackGate.findViewById(R.id.gateAssist).setVisibility(assist?View.VISIBLE:View.GONE);
         ((Button)playbackGate.findViewById(R.id.gateOriginal)).setText(webReady?"用网页播放本集":"手动打开原网页");
         playbackGate.findViewById(R.id.gateRetry).setVisibility(expired && !webOnly?View.VISIBLE:View.GONE);
         String note=webOnly?"这个来源需要在原网页播放。":!preparationFailure.isEmpty()?preparationFailure:
@@ -1570,7 +1579,7 @@ public final class MainActivity extends ComponentActivity {
             !resolverPageReady?(expired?"播放页加载超时，可以重新识别或换源。":"正在加载本集的播放页 · "+videoWebView.getProgress()+"%"):
             awaitingEpisode?(expired?"未能确认所选集数，未切换到其他视频。":"正在核对所选集数…"):
             expired?(mediaCandidates.isEmpty()?(scanDiagnostic.isEmpty()?"没有识别到可内置播放的视频。":scanDiagnostic):"找到了视频线路，但无法确定哪条是正片。可点「选线路」。"):
-            assist && mediaCandidates.isEmpty() && !scanDiagnostic.isEmpty()?scanDiagnostic+" 仍在识别（"+preparation.secondsLeft(android.os.SystemClock.elapsedRealtime())+" 秒）。":
+            canAssist(false) && mediaCandidates.isEmpty()?"正在尝试网页播放，识别到本集后会自动接回…":
             "正在识别本集的视频（还剩 "+preparation.secondsLeft(android.os.SystemClock.elapsedRealtime())+" 秒）…";
         ((TextView)playbackGate.findViewById(R.id.gateMessage)).setText(note);
         if((expired || webReady) && foreground)setStatus(webReady?"网页播放器已就绪，可直接继续本集。":note);

@@ -114,7 +114,7 @@ async function createDesktop({ server = policy.SERVER, testSource = '', visible 
         : pendingEpisode ? '正在加载并确认所选集数 · '+scanTime()+' 秒'
         : autoAttempted || Date.now() >= resolveUntil ? scanHint || '网页还没有加载出播放器。请重试本集或换来源。'
         : slowScan() && scanHint ? scanHint
-        : canAssist() ? '如果网页需要点播放，可选「网页点播，自动接回」。'
+        : canAssist() ? '正在尝试网页播放，识别到本集后会自动接回…'
         : slowScan() ? '正在继续查找本集的视频 · '+scanTime()+' 秒'
         : '正在为这一集准备内置播放 · '+scanTime()+' 秒'));
     let draft = null, managed = null, finderMode = 'catalog', selecting = false;
@@ -376,7 +376,13 @@ async function createDesktop({ server = policy.SERVER, testSource = '', visible 
             !preferWeb(requestedPage) && matchesProgram(wc);
     }
     function canAssist(){
-        return !manualWeb && scanTime()>=6 && eligiblePage();
+        // Give the decoder a chance to finish an in-progress video-only
+        // handoff. Do not wait for the whole scan budget on a stalled site.
+        return !manualWeb && !autoAttempted && scanWindowStarted && Date.now()<resolveUntil &&
+            scanTime()>=(surfaceScans || catalog.previousMain ? 14 : 6) &&
+            !catalog.automaticId && !episodeView && !verification.parked &&
+            !win.isMinimized() && (!visible || win.isVisible()) && eligiblePage() &&
+            !video.webContents.isLoadingMainFrame();
     }
     function assisting(session){
         return !!session && session===assist && manualWeb && session.epoch===videoGeneration &&
@@ -634,7 +640,7 @@ async function createDesktop({ server = policy.SERVER, testSource = '', visible 
         if (win.isDestroyed()) return;
         const blocked=pageLoad.blocked && !pageLoad.current?.verification;
         status({advanced:toolsExpanded,browsing,cinema,gate:!!current && !builtin && !inline && (!manualWeb || blocked) && !browsing,gateText:gateText(),manualWeb,inline:!!inline,
-            canAssist:canAssist(),canResumeBuiltin:manualWeb && !blocked && !browsing && supportsHandoff() && !selectionFailed});
+            canResumeBuiltin:manualWeb && !blocked && !browsing && supportsHandoff() && !selectionFailed});
         const [width, height] = win.getContentSize();
         if (!video || !roomView) {
             const top = finderMode === 'catalog' ? 72 : 200;
@@ -1208,11 +1214,12 @@ async function createDesktop({ server = policy.SERVER, testSource = '', visible 
                 if (!stillCurrent()) return;
                 await timeout(inactiveSample(selectionFailed || (!pendingEpisode && (autoAttempted || Date.now()>=resolveUntil))?'source_failed':'identifying'));
                 if (!stillCurrent() || manualWeb || browsing) return;
-                status({gateText:gateText(),canAssist:canAssist()});
+                status({gateText:gateText()});
                 if (!pendingEpisode && !selectionFailed && !autoAttempted && Date.now() < resolveUntil && !catalog.protected) {
                     const id = (mediaKind(requestedPage) && catalog.add(requestedPage,requestedPage)?.id) || catalog.automaticId;
                     if (id) { const result=await openBuiltin(id,true); if(result.error && !manualWeb)status(result.error); }
                     else if(surfaceScans>=2)await useLoadedVideo();
+                    if(stillCurrent() && canAssist())await action('assist-play');
                 }
                 return;
             }
@@ -1504,7 +1511,11 @@ async function createDesktop({ server = policy.SERVER, testSource = '', visible 
         }
         else if (value === 'original' || value==='assist-play') {
             const help=value==='assist-play',sourceEpoch=videoGeneration;
-            if(help && (!canAssist() || !await confirmedPage(video.webContents)))return;
+            if(help){
+                if(!canAssist() || !await confirmedPage(video.webContents) || sourceEpoch!==videoGeneration || !canAssist())return;
+                const code=CATALOG_SCRIPT+';'+SURFACE+'window.__twSurface?.mayAssist('+JSON.stringify(episodeProgram(currentProgram))+')';
+                if(!await timeout(video.webContents.executeJavaScript(code)) || sourceEpoch!==videoGeneration || !canAssist())return;
+            }
             const epoch=generation, page=requestedPage, finderEpoch=finderGeneration;
             await parkFinder(discoveryView); if(epoch!==generation || page!==requestedPage || finderEpoch!==finderGeneration || !video)return;
             if(help && (sourceEpoch!==videoGeneration || !canAssist()))return;
@@ -1513,12 +1524,12 @@ async function createDesktop({ server = policy.SERVER, testSource = '', visible 
             restorePlayback();
             leaveInline();manualWeb=true; closeBuiltin(); video.webContents.setAudioMuted(false); cinema=false;
             const loaded=video.webContents.getURL();
-            if (sourceAllowed(page) && ((pageLoad.blocked && !pageLoad.current?.verification) || !sourceAllowed(loaded) || new URL(loaded).origin!==new URL(page).origin)) {
+            if (!help && sourceAllowed(page) && ((pageLoad.blocked && !pageLoad.current?.verification) || !sourceAllowed(loaded) || new URL(loaded).origin!==new URL(page).origin)) {
                 // Explicit original mode may load web-only/direct pages too.
                 const ticket=pageLoad.begin(page),wc=video.webContents;
                 wc.loadURL(page).catch(error=>{if(ticket===pageLoad.current&&wc===liveContents(video)){pageLoad.fail(page,Number(error.errno)||-2);layout();}});
             }
-            await focusPlayer(false); layout(); status(help?'请点播放，确认正片后会尝试自动接回。':'已手动打开原网页。'); }
+            await focusPlayer(false); layout(); status(help?'正在自动接回本集。若网页暂停，可点一下播放。':'已手动打开原网页。'); }
         else if (value === 'discover') await showDiscovery();
         else if (value === 'return-video') await returnToPlayback();
         else if (value === 'cinema') { if (browsing) await returnToPlayback(); if (browsing || !current) return; cinema = !cinema; layout(); await focusPlayer(full || cinema); status(cinema ? '影院模式：只显示视频，可用原生控制条' : '网页模式：可在原站登录、选集或调整设置'); }

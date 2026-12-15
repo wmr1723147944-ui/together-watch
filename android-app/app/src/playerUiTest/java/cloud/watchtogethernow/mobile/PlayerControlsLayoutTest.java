@@ -95,18 +95,18 @@ public class PlayerControlsLayoutTest {
         ShadowLooper.idleMainLooper();
     }
 
-    @Test public void assistedStartFitsAboveOriginalPageInPortrait() {
+    @Test public void automaticStartKeepsManualOriginalAccessibleInPortrait() {
         View gate=View.inflate(video.getContext(),R.layout.playback_gate,null);
         gate.setVisibility(View.VISIBLE);
         TextView message=gate.findViewById(R.id.gateMessage);
-        message.setText("视频可能在独立的嵌入页里，当前页没有可识别的播放器。 仍在识别（13 秒）。");
-        View assist=gate.findViewById(R.id.gateAssist);
-        assist.setVisibility(View.VISIBLE);
+        message.setText("正在尝试网页播放，识别到本集后会自动接回…");
+        View retry=gate.findViewById(R.id.gateRetry);
+        retry.setVisibility(View.VISIBLE);
         gate.measure(View.MeasureSpec.makeMeasureSpec(1080,View.MeasureSpec.EXACTLY),
             View.MeasureSpec.makeMeasureSpec(993,View.MeasureSpec.EXACTLY));
         gate.layout(0,0,1080,993);
-        Rect hit=new Rect();assist.getDrawingRect(hit);
-        ((ViewGroup)gate).offsetDescendantRectToMyCoords(assist,hit);
+        Rect hit=new Rect();retry.getDrawingRect(hit);
+        ((ViewGroup)gate).offsetDescendantRectToMyCoords(retry,hit);
         assertTrue(hit.toString(),hit.top>=0 && hit.bottom<=993 && hit.left>=0 && hit.right<=1080);
         assertTrue(hit.toString(),hit.height()>=144 && hit.width()>0);
         View original=gate.findViewById(R.id.gateOriginal);

@@ -103,10 +103,13 @@ async function check({createDesktop,server,until},selection,verify,assist=false,
             assert.ok(source.isAudioMuted() && !c.state().video.getVisible());
         }
         if(assist){
-            await until('web-start option',()=>c.win.webContents.executeJavaScript('!placeholder.hidden && !gateAssist.hidden'),15000);
-            await c.win.webContents.executeJavaScript('gateAssist.click()');
-            await until('same document visible',()=>c.state().video.getVisible() && !source.isAudioMuted());
-            await frame().executeJavaScript('startEpisode()',true);
+            await until('same document becomes visible without pressing any button',()=>c.state().video.getVisible() && !source.isAudioMuted(),15000);
+            assert.equal(await c.win.webContents.executeJavaScript('!!document.getElementById("gateAssist")'),false);
+            assert.equal(pageLoads,1);
+            // The site supplies the stream late, after its player is visible.
+            // Neither the shell nor the web player receives a user gesture.
+            await frame().executeJavaScript('startEpisode()');
+            assert.equal(await frame().executeJavaScript('navigator.userActivation.hasBeenActive'),false);
         }
         await until(selection+' source frame decodes',()=>frame()?.executeJavaScript('feature.readyState>=2 && feature.duration>=120 && promo.duration>=120 && preload.duration>=120 && preload.paused'));
         if(verify){

@@ -4,6 +4,22 @@ import static org.junit.Assert.*;
 import org.junit.Test;
 
 public class PlaybackPreparationTest {
+    @Test public void automaticallyAssistOnlyAfterScanningAndNeverStealAnActiveHandoff(){
+        PlaybackPreparation p=new PlaybackPreparation();
+        p.start(0);p.advance(PlaybackPreparation.CONFIRM,300);
+        assertFalse(p.shouldAssist(7000,false));
+        p.advance(PlaybackPreparation.SCAN,8000);
+        assertFalse(p.shouldAssist(13999,false));
+        assertTrue(p.shouldAssist(14000,false));
+        assertFalse(p.shouldAssist(14000,true));
+        assertTrue(p.shouldAssist(22000,true));
+        p.assist(11,22000);
+        assertFalse(p.shouldAssist(23000,false));
+        assertTrue(p.assisting(11,23000));
+        assertFalse(p.assisting(12,23000));
+        p.start(24000);p.advance(PlaybackPreparation.SCAN,25000);
+        assertFalse(p.shouldAssist(50000,false));
+    }
     @Test public void manualModeAndOtherPagesNeverInheritAssistedStart(){
         PlaybackPreparation p=new PlaybackPreparation();
         p.start(0);assertFalse(p.assisting(3,1000));

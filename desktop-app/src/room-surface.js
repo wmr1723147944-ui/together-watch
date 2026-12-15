@@ -223,6 +223,7 @@
         return true;
     }
     window.__twSurface={prepare,probe,valid,stop,get remote(){return !!surface && !!link;},
+        mayAssist(p){return !surface && !blocked() && matches(p);},
         sample(){
             if(!link || !valid())return null;
             link.port.postMessage({type:'sample',id:identity});

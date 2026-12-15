@@ -29,6 +29,9 @@ final class PlaybackPreparation {
     }
     boolean lateScan(){return lateScan;}
     boolean needsHelp(long now){return phase==SCAN && now-scanStarted>=6000;}
+    boolean shouldAssist(long now,boolean decoderPending){
+        return active(now) && assistedPage<0 && needsHelp(now) && (!decoderPending || now-scanStarted>=14000);
+    }
     void assist(int page,long now){assistedPage=page;assistUntil=now+90000;}
     void cancelAssist(){assistedPage=-1;}
     boolean assisting(int page,long now){return page>=0 && assistedPage==page && now<assistUntil;}
