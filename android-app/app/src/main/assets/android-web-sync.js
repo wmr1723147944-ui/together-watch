@@ -1,8 +1,10 @@
-/* Local WebView player adapter. Same-origin frames only; never access cookies. */
+/* Local WebView player adapter. DOM access is same-origin only. A verified
+ * embedded surface has a timing-only channel; never access cookies. */
 (() => {
     if(window.__twAndroidPage) return;
     let selected=null, selectedSerial=null, session=0;
     let episodeClick='',episodeClickAt=0;
+    const remote={get __twDesktopPlayer(){return window.__twSurface;}};
     const frames=()=>{
         const result=[];let blocked=0;
         const visit=(w,depth)=>{
@@ -12,7 +14,13 @@
         visit(window,0);return {windows:result,blocked};
     };
     window.__twAndroidPage={
-        sample(install){
+        sample(install,surface=false){
+            if(surface && window.__twSurface?.remote){
+                const raw=window.__twSurface.sample();
+                if(!raw)return {active:false,reason:'waiting_frame'};
+                if(selected!==remote || selectedSerial!==raw.serial){selected=remote;selectedSerial=raw.serial;session++;}
+                return {...raw,active:true,session};
+            }
             let best=null,failed=0;
             const available=frames();
             for(const w of available.windows)try {
@@ -39,7 +47,7 @@
             return selected.__twDesktopPlayer?.[method](x,y,fullscreen)===true;
         },
         endHold(commit){selected?.__twDesktopPlayer?.endHold?.(commit);},
-        overlay(packet){if(selected)selected.__twDesktopPlayer?.overlay(packet);},
+        overlay(packet){if(selected && selected!==remote)selected.__twDesktopPlayer?.overlay?.(packet);},
         currentEpisode(source){
             if(source!=='kanju')return '';
             const rules=window.TogetherWatchCatalogAdapters;

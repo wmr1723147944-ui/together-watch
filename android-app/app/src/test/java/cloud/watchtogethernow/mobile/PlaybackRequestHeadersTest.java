@@ -17,10 +17,20 @@ public class PlaybackRequestHeadersTest {
         h.observe(playlist,Map.of());
         assertEquals(playlist,h.matchFrame(salt,hash,true));
         assertEquals("",h.matchFrame(salt,hash,false));
+        assertEquals(playlist,h.matchFrame(salt,hash,false,true));
         assertEquals("",h.matchFrame("00".repeat(16),hash,true));
         assertEquals("",h.matchFrame(salt,"wrong",true));
         h.clear();
         assertEquals("",h.matchFrame(salt,hash,true));
+    }
+    @Test public void segmentTrafficKeepsThePlaylistWithinThePageBudget() {
+        PlaybackRequestHeaders h=new PlaybackRequestHeaders();
+        h.observe(media,Map.of("User-Agent","observed"));
+        for(int i=0;i<400;i++)h.observe("https://cdn.example/"+i+".ts",Map.of());
+        PlaybackRequestHeaders.Snapshot s=h.snapshot(media,"","fallback");
+        assertEquals("observed",s.selected.get("User-Agent"));
+        assertEquals(256,s.observed.size());
+        assertTrue(s.observed.containsKey("https://cdn.example/399.ts"));
     }
     @Test public void observedNoReferrerWinsAndCredentialsAreNeverRetained() {
         PlaybackRequestHeaders h=new PlaybackRequestHeaders();

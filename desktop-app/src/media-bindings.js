@@ -52,7 +52,8 @@
             const known = [...instances];
             // Late iframe injection can miss attachMedia. Read only the
             // player handles that can prove they own this exact video.
-            for (const read of [()=>video.hls, ()=>window.hls, ()=>window.dp?.plugins?.hls,
+            for (const read of [()=>video.hls, ()=>video.player, ()=>video.player?.hls, ()=>window.player,
+                ()=>window.hls, ()=>window.dp?.plugins?.hls,
                 ()=>window.player?.hls, ()=>window.player?.plugins?.hls, ()=>window.art?.hls,
                 ()=>window.dplayer?.plugins?.hls, ()=>window.art?.plugins?.hls,
                 ()=>window.player?.plugins?.hlsjs?.hls, ()=>window.player?.plugins?.hls?.hls,
@@ -75,7 +76,7 @@
             // list of alternative sources configured on the page.
             try {
                 const registry=window.videojs?.getPlayers?.();
-                for (const p of Object.values(registry || {}).slice(0,16)) {
+                for (const p of new Set([video.player,video.player_,...Object.values(registry || {}).slice(0,16)])) {
                     try {
                         if (!p || p.isDisposed?.() || p.tech?.(true)?.el?.() !== video) continue;
                         const source=p.currentSource?.();

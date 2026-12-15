@@ -16,6 +16,10 @@ public final class ScriptFixture {
         String generated=args[1].equals("\"frames\"")
             ? WebPlayerScripts.frameSetup(read(root.resolve("android-app/app/src/main/assets/frame-evidence.js")),
                 read(root.resolve("desktop-app/src/media-bindings.js")),scan)
+                +WebPlayerScripts.surface(read(root.resolve("desktop-app/src/room-surface.js")),
+                    read(root.resolve("desktop-app/src/danmaku-overlay.js"))+"\n"+read(root.resolve("desktop-app/src/player-agent.js")))
+            : args[1].equals("\"surfaceSample\"")
+                ? WebPlayerScripts.surfaceSample(read(root.resolve("android-app/app/src/main/assets/android-web-sync.js")))
             : WebPlayerScripts.mediaScan(adapters,guard,scan,args[1]);
         System.out.print(Base64.getEncoder().encodeToString(generated.getBytes(StandardCharsets.UTF_8)));
     }

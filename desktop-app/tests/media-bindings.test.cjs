@@ -24,6 +24,18 @@ function setup(){
     vm.runInNewContext(script,{window,URL,location:{href:'https://www.kanju.ai/player/show',origin:'https://www.kanju.ai'},performance:{getEntriesByType:()=>[]}});
     return {window,Hls,video,read:()=>window.__twMediaBindings.read(video)};
 }
+test('late player handles still have to own the exact decoder',()=>{
+    const {video,read,window}=setup(),url='https://cdn.example/episode.m3u8';
+    window.player={media:{},url};
+    assert.equal(read().length,0);
+    window.player.media=video;
+    assert.equal(read()[0].url,url);
+    delete window.player;
+    video.player={tech:()=>({el:()=>video}),currentSource:()=>({src:url})};
+    assert.equal(read()[0].url,url);
+    video.player.isDisposed=()=>true;
+    assert.equal(read().length,0);
+});
 test('private Hls instance is recovered only when attached to the exact current video',()=>{
     const {Hls,video,read}=setup(),hls=new Hls();
     hls.loadSource('https://cdn.example/five.m3u8'); assert.equal(read().length,0);

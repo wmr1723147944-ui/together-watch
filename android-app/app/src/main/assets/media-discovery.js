@@ -62,6 +62,7 @@
                     if(c && visible && video.readyState>=1){
                         urls.add(url);c.referrerPolicy=video.getAttribute?.('referrerpolicy') || '';
                         c.featureSize=true;c.feature=feature;
+                        c.progressive=bound && !mime && raw===video.currentSrc && video.readyState>=2 && video.videoWidth>0;
                     }
                 } catch (_) { }
             };
@@ -124,10 +125,10 @@
     }
     if (!protectedVideo && embedded.length===1 && (!players.length || players.every(p=>!p.active && p.position===0) && embedded[0].duration>=120 && embedded[0].position>0)) {
         for(const p of players)for(const url of p.urls)candidates.delete(url);
-        const {hash,salt,position,duration,hls,at}=embedded[0];
+        const {hash,salt,position,duration,hls,progressive,at}=embedded[0];
         const id='tw-frame:'+hash;
         candidates.set(id,{url:id,salt,frameSample:at,position,duration,visible:true,attached:true,confirmed:true,feature:true,
-            mime:hls===true?'application/x-mpegURL':''});
+            progressive:progressive===true,mime:hls===true?'application/x-mpegURL':''});
         playerSources.splice(0,playerSources.length,id);longFormPlayers=1;readyBlobPlayers=0;
     } else longFormPlayers+=embedded.length;
     // A full-size teaser is running while the next episode is only preloaded.

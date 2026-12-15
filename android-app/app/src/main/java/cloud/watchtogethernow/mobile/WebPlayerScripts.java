@@ -4,6 +4,10 @@ package cloud.watchtogethernow.mobile;
 final class WebPlayerScripts {
     private WebPlayerScripts() { }
 
+    static String surface(String script,String agent) {
+        return script.isEmpty() || agent.isEmpty() ? "" : script+"(function(){\n"+agent+"\n});";
+    }
+
     static String frameSetup(String adapter,String bindings,String discovery) {
         return adapter+"(function(){\n"+bindings+"\n},function(){return (\n"+discovery+"\n);});";
     }
@@ -13,6 +17,11 @@ final class WebPlayerScripts {
         // it triggers JavaScript ASI and returns undefined instead of the scan.
         return adapters+";"+guard+";window.__twEpisodeMediaGuard.read("+program
             +",function(){return (\n"+discovery+"\n);})";
+    }
+
+    static String surfaceSample(String wrapper) {
+        return "window.__twSurface?.valid() ? (function(){"+wrapper+
+            ";return window.__twAndroidPage.sample(function(){},true);})() : null";
     }
 
     static String sample(String wrapper, String agent) {

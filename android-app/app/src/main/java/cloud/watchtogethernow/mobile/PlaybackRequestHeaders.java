@@ -14,6 +14,9 @@ final class PlaybackRequestHeaders {
     // A frame report is only a lookup key. It cannot supply a URL, add an
     // arbitrary request, or survive a navigation which clears observations.
     String matchFrame(String salt,String hash,boolean hls) {
+        return matchFrame(salt,hash,hls,false);
+    }
+    String matchFrame(String salt,String hash,boolean hls,boolean decodedVideo) {
         if (salt==null || !salt.matches("[0-9a-f]{32}") || hash==null || !hash.matches("[0-9a-f]{64}")) return "";
         byte[] expected=new byte[32];
         for(int i=0;i<expected.length;i++)expected[i]=(byte)Integer.parseInt(hash.substring(i*2,i*2+2),16);
@@ -21,7 +24,7 @@ final class PlaybackRequestHeaders {
             MessageDigest digest=MessageDigest.getInstance("SHA-256");
             for(String url:observations.keySet()) {
                 if(url.length()>4096 || !MessageDigest.isEqual(expected,digest.digest((salt+url).getBytes(StandardCharsets.UTF_8))))continue;
-                if(!MediaSourcePolicy.preferWeb(url) && (MediaSourcePolicy.isMedia(url) || hls && MediaSourcePolicy.playable(url,true,true)))return url;
+                if(!MediaSourcePolicy.preferWeb(url) && MediaSourcePolicy.playable(url,hls || decodedVideo,hls))return url;
             }
         } catch(NoSuchAlgorithmException ignored) { }
         return "";
@@ -41,7 +44,15 @@ final class PlaybackRequestHeaders {
             }
         });
         observations.remove(url); observations.put(url,safe);
-        while (observations.size() > 256) observations.remove(observations.keySet().iterator().next());
+        // A burst of segments and images must not evict the playlist before
+        // the second observation. Keep the same bounded, page-local budget.
+        if (observations.size() > 256) {
+            String victim=observations.keySet().iterator().next();
+            for(String key:observations.keySet()) {
+                if(!MediaSourcePolicy.isMedia(key)){victim=key;break;}
+            }
+            observations.remove(victim);
+        }
     }
     Snapshot snapshot(String media, String referer, String userAgent) {
         Map<String,String> fallback = new LinkedHashMap<>();

@@ -12,13 +12,14 @@ async function run(){
     win=new BrowserWindow({show:false,width:900,height:500,webPreferences:{offscreen:true,backgroundThrottling:false,nodeIntegration:false,contextIsolation:true,partition:'episode-handoff-'+process.pid}});
     const wc=win.webContents,js=c=>wc.executeJavaScript(c);
     const frames=require('./java-player-script.cjs')('frames');
+    const sample=require('./java-player-script.cjs')('surfaceSample');
     await wc.session.protocol.handle('https',request=>{
         const u=new URL(request.url);
         const html=body=>new Response('<!doctype html><script>'+frames+'</script>'+body,{headers:{'Content-Type':'text/html'}});
         if(u.host==='www.xingchenys.com')return html('<iframe width="700" height="400" src="https://www.pkavi.com/embed"></iframe>');
         if(u.host==='www.pkavi.com' && u.pathname==='/embed')return html('<video style="width:640px;height:360px" preload="auto" muted src="/current.mp4"></video>');
         if(!['www.kanju.ai','www.pkavi.com','www.233dm.com','www.cupfox.in','yhdmoe.com'].includes(u.host))throw Error('Unexpected external request');
-        if(u.pathname.endsWith('.mp4')){
+        if(u.pathname.endsWith('.mp4') || u.pathname==='/movie'){
             const range=/bytes=(\d+)-(\d*)/.exec(request.headers.get('range')||'');
             const start=range?Number(range[1]):0,end=range&&range[2]?Math.min(Number(range[2]),media.length-1):media.length-1;
             return new Response(media.subarray(start,end+1),{status:range?206:200,headers:{'Content-Type':'video/mp4','Accept-Ranges':'bytes',
@@ -75,6 +76,26 @@ async function run(){
             assert.equal(resolved.longFormPlayers,1);
             assert.equal(resolved.candidates.length,1);
             assert.equal(resolved.candidates[0].url,await js('document.querySelector("video").currentSrc'));
+            await js(frames);
+            const claim='window.__twSurface.probe('+JSON.stringify({source,item,episode})+')';
+            assert.equal(await js(claim),false,'two full-size players must not be cropped');
+            await js(`(async()=>{
+                document.querySelectorAll('video')[1].remove();
+                const v=document.querySelector('video');
+                v.src=URL.createObjectURL(await (await fetch('/current.mp4')).blob());
+                v.classList.add('video-ad');await v.play();return true;
+            })()`);
+            assert.equal(await js(claim),false,'do not adopt a pre-roll');
+            await js('document.querySelector("video").classList.remove("video-ad")');
+            await js(code);await delay(1650);
+            assert.equal((await js(code)).readyBlobPlayers,1);
+            await until('top-level blob is selected',()=>js(claim));
+            assert.equal((await js(sample)).active,true);
+            assert.equal(await js('getComputedStyle(document.querySelector("h1")).visibility'),'hidden');
+            await js('window.__twSurface.park()');
+            assert.equal(await js('document.querySelector("video").paused'),true);
+            await js('window.__twSurface.stop()');
+            assert.equal(await js('getComputedStyle(document.querySelector("h1")).visibility'),'visible');
         }
     }
     await win.loadURL('https://www.xingchenys.com/watch/123-2-6/');
@@ -84,6 +105,30 @@ async function run(){
     const evidence=found.candidates[0];
     assert.equal(evidence.url,'tw-frame:'+require('node:crypto').createHash('sha256').update(evidence.salt+'https://www.pkavi.com/current.mp4').digest('hex'));
     assert.ok(!JSON.stringify(found).includes('current.mp4'),'no frame URL may reach the parent');
+    const frame=wc.mainFrame.frames[0], child=code=>frame.executeJavaScript(code);
+    await child('document.querySelector("video").src="/movie"');
+    await until('decoded extensionless embedded episode',async()=>{
+        const row=(await js(probe)).candidates[0];
+        return row?.progressive===true && row.url==='tw-frame:'+require('node:crypto').createHash('sha256').update(row.salt+'https://www.pkavi.com/movie').digest('hex');
+    });
+    await child(`(async()=>{const v=document.querySelector('video');
+        v.src=URL.createObjectURL(await (await fetch('/current.mp4')).blob());await v.play();return true;})()`);
+    const claim='window.__twSurface.probe({source:"xingchen",item:"123",episode:"2-6"})';
+    assert.equal(await js(claim),false,'cannot claim on the first scan');
+    await until('stable decoded blob in one direct iframe',()=>js(claim));
+    assert.equal(await js(claim.replace('2-6','2-7')),false,'not transferable to another episode');
+    assert.equal(await child('document.querySelector("video").controls'),true);
+    assert.equal(await js('getComputedStyle(document.querySelector("iframe")).position'),'fixed');
+    let timing;
+    await until('room receives a timing sample',async()=>{timing=await js(sample);return timing?.active && timing.ready;});
+    assert.ok(!JSON.stringify(timing).includes('blob:'));
+    const state={session:timing.session,id:1,type:'state',seek:true,time:25,playing:false,speed:1,issuedAt:Date.now()};
+    await js('window.__twAndroidPage.apply('+JSON.stringify(state)+')');
+    await until('room pause and seek hit the selected decoder',()=>child('document.querySelector("video").paused && Math.abs(document.querySelector("video").currentTime-25)<0.5'));
+    await child('document.querySelector("video").src="/replacement.mp4"');
+    await until('new media revokes the old room surface',async()=>await js(sample)===null);
+    await js('window.__twSurface.stop()');
+    console.log('PASS Android bridge: extensionless feature, blob adoption, sync pause/seek and replacement revocation.');
     await js('document.querySelector("iframe").remove()');
     assert.equal((await js(probe)).candidates.length,0,'detached frame cannot be selected');
     console.log('PASS real DOM/media: target button, delayed video switch, stable correct media, late last-episode restore, ambiguous markers, embedded player fingerprint.');

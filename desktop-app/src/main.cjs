@@ -25,6 +25,7 @@ function episodeProgram({source,item,episode,line}) {
     return {source,item,episode,...(line ? {line} : {})};
 }
 const INLINE = fs.readFileSync(path.join(__dirname,'inline-video.js'),'utf8');
+const SURFACE = fs.readFileSync(path.join(__dirname,'room-surface.js'),'utf8')+'(function(){\n'+AGENT+'\n});';
 const PICTURE_CLICKS = fs.readFileSync(path.join(__dirname,'../ui/picture-clicks.js'),'utf8');
 const MEDIA_HOLD = fs.readFileSync(path.join(__dirname,'media-handoff.js'),'utf8');
 const PLAYER_URL = policy.APP_ORIGIN + '/player.html';
@@ -209,20 +210,52 @@ async function createDesktop({ server = policy.SERVER, testSource = '', visible 
     playerPartition.on('will-download', event => event.preventDefault());
 
     function reportMedia(message) { status({ candidates: catalog.summaries(supportsHandoff()), builtin: !!builtin, inline:!!inline, ...(message ? { message } : {}) }); }
+    let pendingSurface=null;
     function leaveInline() {
+        // The child can acknowledge a claim just before the user selects
+        // original mode. Cancel that claim even if no parent is mounted yet.
+        if(pendingSurface && !pendingSurface.isDestroyed())
+            pendingSurface.executeJavaScript('window.__twSurface?.stop()').catch(()=>{});
+        pendingSurface=null;
         const old=inline;if(!old)return;
         inline=null;selected=null;
         video?.setVisible(false);
         if(old.wc.isDestroyed())return;
         old.wc.setAudioMuted(true);
+        if(old.embedded){
+            old.wc.executeJavaScript('window.__twSurface?.stop()').catch(()=>{});
+            return;
+        }
         old.wc.removeInsertedCSS(old.css).catch(()=>{});
         old.wc.executeJavaScriptInIsolatedWorld(991,[{code:INLINE+"('restore',"+JSON.stringify(old.token)+")"}]).catch(()=>{});
     }
     async function useLoadedVideo(expectedBuiltin=null) {
         const wc=liveContents(video),p=currentProgram,epoch=videoGeneration;
         const allowed=()=>wc && !wc.isDestroyed() && wc===liveContents(video) && epoch===videoGeneration && builtin===expectedBuiltin && !manualWeb && !browsing && !pendingEpisode && !selectionFailed && !catalog.protected;
-        if(inline || !allowed() || !supportsHandoff() || p.episode==='page' || wc.mainFrame.framesInSubtree.length!==1)return false;
+        if(inline || !allowed() || !supportsHandoff() || p.episode==='page')return false;
         if(!await confirmedPage(wc) || !allowed() || currentProgram!==p)return false;
+        const frames=wc.mainFrame.framesInSubtree;
+        if(frames.length!==1){
+            const frame=frames.find(f=>f!==wc.mainFrame);
+            if(!nestedPlayer() || frames.length!==2 || frame.parent!==wc.mainFrame ||
+                !sourceAllowed(frame.url) || webOnlyChild(frame,wc.mainFrame))return false;
+            // Leave the document muted and behind the gate until both the
+            // selected episode and the exact child decoder have attested.
+            await timeout(frame.executeJavaScript(SURFACE+'true'));
+            if(!allowed())return false;
+            const code=CATALOG_SCRIPT+';'+SURFACE+'window.__twSurface?.probe('+JSON.stringify(episodeProgram(p))+')';
+            pendingSurface=wc;
+            if(!await timeout(wc.executeJavaScript(code)))return false;
+            if(pendingSurface!==wc || !allowed() || currentProgram!==p || !matchesProgram(wc) || frame.isDestroyed() ||
+                wc.mainFrame.framesInSubtree.length!==2 || webOnlyChild(frame,wc.mainFrame)){
+                if(!wc.isDestroyed())wc.executeJavaScript('window.__twSurface?.stop()').catch(()=>{});
+                return false;
+            }
+            pendingSurface=null;
+            if(builtin)closeBuiltin();
+            inline={wc,embedded:frame};selected=null;playerSession++;videoGeneration++;
+            autoAttempted=true;wc.setAudioMuted(false);layout();reportMedia('已接上本集，使用兼容播放。');return true;
+        }
         const token=crypto.randomUUID(), mark='video[data-tw-inline="'+token+'"]',root='html[data-tw-inline-mode="'+token+'"]';
         // Even a removed/replaced video leaves a black surface, never a page of
         // ads. The user must explicitly select original-page mode to reveal it.
@@ -301,7 +334,7 @@ async function createDesktop({ server = policy.SERVER, testSource = '', visible 
         scanning = collectMedia().catch(() => false).finally(() => { scanning = null; });
         return scanning;
     }
-    // Kanju has a separate per-episode guard. Video-only fallback is top-frame only.
+    // Kanju has a separate per-episode guard and only accepts top-frame video.
     function nestedPlayer() {
         return ['xingchen','pkavi','233dm','cupfox','yhdmoe','huarw','blender'].includes(currentProgram?.source);
     }
@@ -491,6 +524,7 @@ async function createDesktop({ server = policy.SERVER, testSource = '', visible 
     function parkPlayback() {
         selected=null;
         confirmation.clear();
+        if(inline?.embedded)inline.wc.executeJavaScript('window.__twSurface?.park()').catch(()=>{});
         holdMedia(liveContents(video),true);
         holdMedia(liveContents(builtin),true);
         // An inactive sample saves progress and detaches the playback socket
@@ -698,6 +732,9 @@ async function createDesktop({ server = policy.SERVER, testSource = '', visible 
                 });
             });
             wc.on('did-start-navigation', (_e, url, _inPlace, main) => {
+                if(!main && !_inPlace && inline?.embedded && inline.wc===wc){
+                    leaveInline();resetMedia();restartScanWindow();layout();return;
+                }
                 if(main && inline)leaveInline();
                 if (main && !builtin) { if (sourceAllowed(url)) sourcePage = url; videoGeneration++; selected = null; resetMedia(); layout(); }
             });
@@ -1087,9 +1124,11 @@ async function createDesktop({ server = policy.SERVER, testSource = '', visible 
             }
             if(inline){
                 const s=inline;
-                const ok=await timeout(s.wc.executeJavaScriptInIsolatedWorld(991,[{code:INLINE+"('check',"+JSON.stringify(s.token)+")"}]));
+                const ok=s.embedded ? !s.embedded.isDestroyed() && !webOnlyChild(s.embedded,s.wc.mainFrame)
+                    && await timeout(s.wc.executeJavaScript('window.__twSurface?.valid()')).catch(()=>false)
+                    : await timeout(s.wc.executeJavaScriptInIsolatedWorld(991,[{code:INLINE+"('check',"+JSON.stringify(s.token)+")"}]));
                 if(!stillCurrent() || s!==inline)return;
-                if(!ok || !matchesProgram(s.wc) || s.wc.mainFrame.framesInSubtree.length!==1){
+                if(!ok || !matchesProgram(s.wc) || s.wc.mainFrame.framesInSubtree.length!==(s.embedded?2:1)){
                     leaveInline();resetMedia();restartScanWindow();layout();return;
                 }
             }
@@ -1110,7 +1149,7 @@ async function createDesktop({ server = policy.SERVER, testSource = '', visible 
             if (!stillCurrent()) return;
             if (!raw && !pendingEpisode && !selectionFailed) {
                 selected = null;
-                const frames = wc.mainFrame.framesInSubtree.slice(0, 32);
+                const frames = inline?.embedded?[inline.embedded]:wc.mainFrame.framesInSubtree.slice(0, 32);
                 const candidates = await Promise.all(frames.map(async frame => {
                     try {
                         if (!(builtin && wc === builtin.webContents && frame.url === PLAYER_URL) && !sourceAllowed(frame.url) && frame.url !== 'about:blank') return null;
