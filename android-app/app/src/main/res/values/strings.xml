@@ -2,6 +2,7 @@
 <resources>
     <string name="room_next_episode">下一集</string>
     <string name="room_exit_fullscreen">退出全屏</string>
+    <string name="room_assisted_play">去网页点播，自动接回</string>
     <string name="room_previous_episode">上一集</string>
     <string name="app_name">一起看</string>
     <string name="setup_title">加入房间 / 确认选片</string>

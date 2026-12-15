@@ -23,7 +23,8 @@
                 (data.playerSources||[]).forEach(url=>blocked.add(url));
                 fingerprint='';samples=0;
             }
-            const candidates=matched && !busy?visible.filter(c=>!blocked.has(c.url)):[];
+            // A rotating preview must not restart the feature's stability timer.
+            const candidates=matched && !busy?visible.filter(c=>c.feature!==false && !blocked.has(c.url)):[];
             const sources=matched && !busy?(data.playerSources||[]).filter(url=>!blocked.has(url)):[];
             const signature=[...new Set([...candidates.map(c=>c.url),...sources])].sort().join('\n');
             const now=Date.now();
@@ -31,6 +32,8 @@
             else {fingerprint=signature;since=now;samples=signature?1:0;}
             const settled=matched && samples>=2 && now-since>=1500;
             return {...data,episodeMatched:matched,episodeSettled:settled,episodeContext:matched?context:null,
+                waitingSwitch:busy || (matched && !signature && !!data.playerSources?.length),
+                surfaceReady:settled && sources.length===1 && data.decodedFeature===true,
                 candidates:settled?candidates:[],readyBlobPlayers:settled && sources.length===1?data.readyBlobPlayers:0};
         }
     };

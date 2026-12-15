@@ -20,7 +20,8 @@ public final class ScriptFixture {
                     read(root.resolve("desktop-app/src/danmaku-overlay.js"))+"\n"+read(root.resolve("desktop-app/src/player-agent.js")))
             : args[1].equals("\"surfaceSample\"")
                 ? WebPlayerScripts.surfaceSample(read(root.resolve("android-app/app/src/main/assets/android-web-sync.js")))
-            : WebPlayerScripts.mediaScan(adapters,guard,scan,args[1]);
+            : WebPlayerScripts.mediaScan(adapters,guard,
+                WebPlayerScripts.discovery(read(root.resolve("desktop-app/src/media-bindings.js")),scan),args[1]);
         System.out.print(Base64.getEncoder().encodeToString(generated.getBytes(StandardCharsets.UTF_8)));
     }
 }

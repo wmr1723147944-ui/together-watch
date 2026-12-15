@@ -269,6 +269,7 @@ public final class MainActivity extends ComponentActivity {
         playbackGate=getLayoutInflater().inflate(R.layout.playback_gate,videoContainer,false);
         videoContainer.addView(playbackGate,new FrameLayout.LayoutParams(-1,-1));
         playbackGate.findViewById(R.id.gateOriginal).setOnClickListener(v->returnToWeb());
+        playbackGate.findViewById(R.id.gateAssist).setOnClickListener(v->startAssistedPlayback());
         playbackGate.findViewById(R.id.gateChange).setOnClickListener(v->showFinder());
         playbackGate.findViewById(R.id.gateChoices).setOnClickListener(v->choosePlayback());
         playbackGate.findViewById(R.id.gateRetry).setOnClickListener(v->retryCurrentProgram());
@@ -311,7 +312,7 @@ public final class MainActivity extends ComponentActivity {
         roomContainer.addView(roomWebView, new FrameLayout.LayoutParams(-1, -1));
         roomPage=new RoomPageController(this,roomWebView,roomContainer,SERVER_ORIGIN,this::restartBridge,
             ()->{cancelPendingMicrophone();appliedProgramRevision=0;++bridgeGeneration;},this::openExternal);
-        if (!discovery.isEmpty()) discoveryScript = "(()=>{"+bindings+";return (\n"+discovery+"\n);})()";
+        if (!discovery.isEmpty()) discoveryScript = WebPlayerScripts.discovery(bindings,discovery);
         else setStatus("资源识别组件不可用，仍可使用网页播放");
         handoffScript = readAsset("media-handoff.js");
         webSyncScript = readAsset("android-web-sync.js");
@@ -652,6 +653,17 @@ public final class MainActivity extends ComponentActivity {
         if(WebViewFeature.isFeatureSupported(WebViewFeature.MUTE_AUDIO))WebViewCompat.setAudioMuted(view,muted);
     }
 
+    private void prepareMutedPage() {
+        // Let the selected site's normal startup run behind the gate only
+        // when the entire WebView (including cross-origin frames) is muted.
+        // No synthesized clicks/play calls and no change to the finder.
+        setPageMuted(videoWebView,true);
+        boolean allow=foreground && sessionActive && !finding && guardEpisodeMedia()
+            && preparation.active(android.os.SystemClock.elapsedRealtime())
+            && WebViewFeature.isFeatureSupported(WebViewFeature.MUTE_AUDIO);
+        videoWebView.getSettings().setMediaPlaybackRequiresUserGesture(!allow);
+    }
+
     private void parkMediaPage(WebView view) {
         if(view==null)return;
         setPageMuted(view,true);
@@ -662,10 +674,11 @@ public final class MainActivity extends ComponentActivity {
 
     private void resumeMediaPage(WebView view,boolean webPlayback) {
         if(!foreground || view==null)return;
+        if(!webPlayback && view==videoWebView)prepareMutedPage();
+        else view.getSettings().setMediaPlaybackRequiresUserGesture(!webPlayback);
         view.onResume();
-        view.getSettings().setMediaPlaybackRequiresUserGesture(!webPlayback);
         view.evaluateJavascript(handoffScript+"('restore')",null);
-        setPageMuted(view,!webPlayback);
+        if(webPlayback)setPageMuted(view,false);
     }
 
     private void hideFinders() {
@@ -830,11 +843,11 @@ public final class MainActivity extends ComponentActivity {
             ++videoPageGeneration;
             setPageMuted(videoWebView,true);
             clearSurface();
-            videoWebView.getSettings().setMediaPlaybackRequiresUserGesture(true);
             preferWebThisPage=false;preparationFailure="";scanDiagnostic="";
             mediaCandidates.clear();activeCandidateCount=readyWebSamples=0;lastActiveCandidate="";lastDiscovery=0;
             awaitingEpisode=programSelection.needsConfirmation();episodeStarted=System.currentTimeMillis();
             playbackRefresh.reset();preparation.start(android.os.SystemClock.elapsedRealtime());
+            prepareMutedPage();
             prepareBuiltin();setStatus("正在从当前网页接回本集…");return;
         }
         if(nativePlayer.isActive())recoveryPosition=nativePlayer.gesturePosition();
@@ -863,9 +876,8 @@ public final class MainActivity extends ComponentActivity {
         preparation.start(android.os.SystemClock.elapsedRealtime());
         mainHandler.removeCallbacks(prepareTick);
         mainHandler.post(prepareTick);
+        prepareMutedPage();
         if(foreground)videoWebView.onResume();
-        setPageMuted(videoWebView,true);
-        videoWebView.getSettings().setMediaPlaybackRequiresUserGesture(true);
         if(returningFromFinder)restartBridge();
         browserToolbar.setVisibility(View.VISIBLE);statusText.setVisibility(View.VISIBLE);
         nativePlayerView.setVisibility(View.GONE);videoWebView.setVisibility(View.VISIBLE);
@@ -1084,7 +1096,7 @@ public final class MainActivity extends ComponentActivity {
                 deliverSample(generation,page,new JSONObject(),-1);
             });return;
         }
-        if(!nativePlayer.isActive() && preferWebThisPage && !roomSurface && System.currentTimeMillis()-lastDiscovery>2000)discoverMedia();
+        if(!nativePlayer.isActive() && preferWebThisPage && !roomSurface && !assisting() && System.currentTimeMillis()-lastDiscovery>2000)discoverMedia();
         if(nativePlayer.isActive()) {deliverSample(generation,page,nativePlayer.sample(),-1);return;}
         if(!preferWebThisPage){deliverSample(generation,page,new JSONObject(),-1);return;}
         if(playerAgent.isEmpty() || webSyncScript.isEmpty()){setStatus("播放器组件缺失，请重新安装完整 APK。");deliverSample(generation,page,new JSONObject(),-1);return;}
@@ -1101,7 +1113,9 @@ public final class MainActivity extends ComponentActivity {
             }
             String reason="adapter_error";
             try {if(result.length()>65536)throw new IOException("oversize");JSONObject raw=new JSONObject(result);sample=PlaybackBoundary.sample(raw,page);localSession=raw.optLong("session",-1);reason=raw.optString("reason","no_video");}catch(Exception ignored){}
-            if(roomSurface) {
+            if(assisting()){
+                setStatus("在网页点播放，识别到本集后会自动接回。");
+            } else if(roomSurface) {
                 setStatus(sample.optBoolean("ready")?"兼容播放 · 已接上本集":"兼容播放 · 正在连接房间进度…");
             } else if(!sample.optBoolean("active")) {
                 playerBridgeNotice=WebPlayerScripts.diagnostic(reason);
@@ -1195,10 +1209,20 @@ public final class MainActivity extends ComponentActivity {
     }
     private void prepareBuiltin() {
         mainHandler.removeCallbacks(prepareTick);
+        if(assisting()){
+            if(!foreground || !sessionActive || finding || destroyed || nativePlayer.isActive() || protectedPage)return;
+            mainHandler.postDelayed(prepareTick,1200);
+            if(currentProgramPage() && !awaitingEpisode)discoverMedia();
+            return;
+        }
         if(!preparingBuiltin())return;
         long now=android.os.SystemClock.elapsedRealtime();
         updatePlaybackGate();
-        if(protectedPage || MediaSourcePolicy.preferWeb(requestedPageUrl) || !preparation.active(now))return;
+        if(protectedPage || MediaSourcePolicy.preferWeb(requestedPageUrl) || !preparation.active(now)){
+            // A hidden site must not keep streaming once the scan budget ends.
+            if(resolverPageReady && nativeHandoffPage!=videoPageGeneration)parkMediaPage(videoWebView);
+            return;
+        }
         // Schedule independently of WebView callbacks: a hung page/room cannot
         // leave the placeholder saying "preparing" indefinitely.
         mainHandler.postDelayed(prepareTick,650);
@@ -1264,7 +1288,9 @@ public final class MainActivity extends ComponentActivity {
                 if(guardEpisodeMedia() && !preferWebThisPage && !discovery.optBoolean("episodeMatched")){
                     invalidateEpisodeMedia();return;
                 }
-                scanDiagnostic=discovery.optInt("longFormPlayers")>1?"网页里有多个视频，无法确定正片。请在原网页播放本集后重新识别。":
+                scanDiagnostic=discovery.optBoolean("waitingSwitch")?"网页还没切到本集的画面，请核对集数。":
+                    discovery.optInt("longFormPlayers")>1?"网页里有多个视频，无法确定正片。请在原网页播放本集后重新识别。":
+                    discovery.optBoolean("waitingStart")?"网页播放器还没开始播放。":
                     discovery.optInt("opaquePlayers")>0?"网页使用临时地址，暂时无法转到内置播放器。可用网页播放本集。":
                     discovery.optInt("visiblePlayers")>0?"找到了原网页播放器，但它没有提供可确认的正片线路。":
                     discovery.optInt("inaccessibleFrames")>0?"视频可能在独立的嵌入页里，当前页没有可识别的播放器。":"当前页面还没有加载出可识别的播放器。";
@@ -1281,7 +1307,7 @@ public final class MainActivity extends ComponentActivity {
                     if(guardEpisodeMedia() && (!featureCandidate(candidate) || discovery.optInt("longFormPlayers")!=1))continue;
                     if(!resolveFrameCandidate(candidate))continue;
                     rememberCandidate(candidate.optString("url"), candidate);
-                    if (featureCandidate(candidate)) active.add(candidate);
+                    if (featureCandidate(candidate) && mediaCandidates.containsKey(candidate.optString("url"))) active.add(candidate);
                 }
                 readyWebSamples=!preferWebThisPage && active.isEmpty() && discovery.optInt("longFormPlayers")==1
                     && discovery.optInt("readyBlobPlayers")==1?Math.min(2,readyWebSamples+1):0;
@@ -1289,13 +1315,19 @@ public final class MainActivity extends ComponentActivity {
                     && (discovery.optInt("longFormPlayers")==0 || discovery.optBoolean("episodeSettled"))
                     && programSelection!=null && programSelection.source.matches("pkavi|233dm|huarw|xingchen|blender");
                 if(active.isEmpty() && discovery.optInt("longFormPlayers")<=1 &&
-                    (embedded || discovery.optBoolean("episodeSettled") && discovery.optInt("readyBlobPlayers")==1))
+                    (embedded || discovery.optBoolean("surfaceReady")))
                     tryRoomSurface();
                 updatePlaybackGate();
                 // Require the same visible feature twice (short episodes must be playing);
                 // network-only candidates are offered for manual selection.
-                if (active.size() == 1 && discovery.optInt("longFormPlayers")==1 && !preferWebThisPage && preparation.active(android.os.SystemClock.elapsedRealtime()) && (programRevision==0 || currentProgramPage())) {
+                boolean auto=assisting() || !preferWebThisPage && preparation.active(android.os.SystemClock.elapsedRealtime());
+                if (active.size() == 1 && discovery.optInt("longFormPlayers")==1 && auto && (programRevision==0 || currentProgramPage())) {
                     JSONObject candidate = active.get(0);
+                    // An exposed page may be waiting for the user to press play.
+                    // A paused preload is not a reason to take it away again.
+                    if(assisting() && (!candidate.optBoolean("active") || candidate.optDouble("position",0)<=0)){
+                        activeCandidateCount=0;lastActiveCandidate="";return;
+                    }
                     String url = candidate.optString("url");
                     activeCandidateCount = url.equals(lastActiveCandidate) ? activeCandidateCount + 1 : 1;
                     lastActiveCandidate = url;
@@ -1350,6 +1382,7 @@ public final class MainActivity extends ComponentActivity {
         if(guardEpisodeMedia()){
             final int page=videoPageGeneration;final long revision=programRevision;
             final boolean webMode=preferWebThisPage;
+            final boolean autoReturn=assisting();
             if(nativeHandoffPage==page)return;
             nativeHandoffPage=page;
             final int token=++nativeHandoffToken;
@@ -1385,6 +1418,7 @@ public final class MainActivity extends ComponentActivity {
                             JSONObject candidate=rows.getJSONObject(i);
                             if(!featureCandidate(candidate) || !salt.equals(candidate.optString("salt")) || !resolveFrameCandidate(candidate))continue;
                             if(!url.equals(candidate.optString("url")))continue;
+                            if(autoReturn && (!assisting() || !candidate.optBoolean("active") || candidate.optDouble("position",0)<=0))return;
                             if(sample>=0 && candidate.optDouble("frameSample",-1)<=sample){
                                 // Poll this same observation only; never accept stale evidence.
                                 if(++attempts<9){
@@ -1449,7 +1483,24 @@ public final class MainActivity extends ComponentActivity {
         videoWebView.loadUrl("about:blank");
     }
 
+    private boolean canAssist(){
+        return preparingBuiltin() && guardEpisodeMedia() && resolverPageReady && currentProgramPage()
+            && !awaitingEpisode && !protectedPage && preparationFailure.isEmpty()
+            && preparation.needsHelp(android.os.SystemClock.elapsedRealtime());
+    }
+    private boolean assisting(){
+        return preferWebThisPage && !roomSurface && preparation.assisting(videoPageGeneration,android.os.SystemClock.elapsedRealtime());
+    }
+    private void startAssistedPlayback(){
+        if(!canAssist())return;
+        returnToWeb();
+        preparation.assist(videoPageGeneration,android.os.SystemClock.elapsedRealtime());
+        lastDiscovery=0;activeCandidateCount=0;lastActiveCandidate="";
+        mainHandler.post(prepareTick);
+        setStatus("在网页点播放，识别到本集后会自动接回。");
+    }
     private void returnToWeb() {
+        preparation.cancelAssist();
         if(!sessionActive || finding || requestedPageUrl.isEmpty())return;
         clearSurface();
         // A later selection made inside the website may be a different episode.
@@ -1498,14 +1549,17 @@ public final class MainActivity extends ComponentActivity {
         boolean expired=!preparation.active(android.os.SystemClock.elapsedRealtime());
         boolean webOnly=protectedPage || MediaSourcePolicy.preferWeb(requestedPageUrl);
         boolean webReady=webPlayerReady();
+        boolean assist=canAssist();
+        playbackGate.findViewById(R.id.gateAssist).setVisibility(assist?View.VISIBLE:View.GONE);
         ((Button)playbackGate.findViewById(R.id.gateOriginal)).setText(webReady?"用网页播放本集":"手动打开原网页");
         playbackGate.findViewById(R.id.gateRetry).setVisibility(expired && !webOnly?View.VISIBLE:View.GONE);
         String note=webOnly?"这个来源需要在原网页播放。":!preparationFailure.isEmpty()?preparationFailure:
-            webReady?"本集已在网页播放器就绪，临时地址无法直接用于内置播放。可在当前房间继续，无需重新加载。":
+            webReady?(expired?"已找到本集，暂时只能用网页播放。":"网页已经加载本集，正在尝试兼容播放。"):
             !resolverPageReady?(expired?"播放页加载超时，可以重新识别或换源。":"正在加载本集的播放页 · "+videoWebView.getProgress()+"%"):
             awaitingEpisode?(expired?"未能确认所选集数，未切换到其他视频。":"正在核对所选集数…"):
             expired?(mediaCandidates.isEmpty()?(scanDiagnostic.isEmpty()?"没有识别到可内置播放的视频。":scanDiagnostic):"找到了视频线路，但无法确定哪条是正片。可点「选线路」。"):
-            (preparation.lateScan()?"正在等待本集正片就绪":"正在识别本集的视频")+"（还剩 "+preparation.secondsLeft(android.os.SystemClock.elapsedRealtime())+" 秒）…";
+            assist && mediaCandidates.isEmpty() && !scanDiagnostic.isEmpty()?scanDiagnostic+" 仍在识别（"+preparation.secondsLeft(android.os.SystemClock.elapsedRealtime())+" 秒）。":
+            "正在识别本集的视频（还剩 "+preparation.secondsLeft(android.os.SystemClock.elapsedRealtime())+" 秒）…";
         ((TextView)playbackGate.findViewById(R.id.gateMessage)).setText(note);
         if((expired || webReady) && foreground)setStatus(webReady?"网页播放器已就绪，可直接继续本集。":note);
     }
@@ -1526,6 +1580,7 @@ public final class MainActivity extends ComponentActivity {
                     String url = urls.get(index - 2);
                     JSONObject details = mediaCandidates.get(url);
                     if(details==null){reportError("线路已经变化，请重新选择。");return;}
+                    preparation.cancelAssist();cancelHandoff();
                     openNative(url, details.optDouble("position", 0));
                 }
             }).setNegativeButton("取消", null).show();
@@ -1694,9 +1749,10 @@ public final class MainActivity extends ComponentActivity {
         public void onPageStarted(WebView view, String url, Bitmap favicon) {
             super.onPageStarted(view, url, favicon);
             if(roomSurface){
-                setPageMuted(view,true);roomSurface=false;preferWebThisPage=false;
+                roomSurface=false;preferWebThisPage=false;
                 readyWebSamples=0;mediaCandidates.clear();
                 preparation.start(android.os.SystemClock.elapsedRealtime());
+                prepareMutedPage();
                 updatePlaybackGate();mainHandler.removeCallbacks(prepareTick);mainHandler.post(prepareTick);
             }
             if ("about:blank".equals(url)) return;

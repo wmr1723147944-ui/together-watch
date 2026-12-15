@@ -95,6 +95,26 @@ public class PlayerControlsLayoutTest {
         ShadowLooper.idleMainLooper();
     }
 
+    @Test public void assistedStartFitsAboveOriginalPageInPortrait() {
+        View gate=View.inflate(video.getContext(),R.layout.playback_gate,null);
+        gate.setVisibility(View.VISIBLE);
+        TextView message=gate.findViewById(R.id.gateMessage);
+        message.setText("视频可能在独立的嵌入页里，当前页没有可识别的播放器。 仍在识别（13 秒）。");
+        View assist=gate.findViewById(R.id.gateAssist);
+        assist.setVisibility(View.VISIBLE);
+        gate.measure(View.MeasureSpec.makeMeasureSpec(1080,View.MeasureSpec.EXACTLY),
+            View.MeasureSpec.makeMeasureSpec(993,View.MeasureSpec.EXACTLY));
+        gate.layout(0,0,1080,993);
+        Rect hit=new Rect();assist.getDrawingRect(hit);
+        ((ViewGroup)gate).offsetDescendantRectToMyCoords(assist,hit);
+        assertTrue(hit.toString(),hit.top>=0 && hit.bottom<=993 && hit.left>=0 && hit.right<=1080);
+        assertTrue(hit.toString(),hit.height()>=144 && hit.width()>0);
+        View original=gate.findViewById(R.id.gateOriginal);
+        Rect other=new Rect();original.getDrawingRect(other);
+        ((ViewGroup)gate).offsetDescendantRectToMyCoords(original,other);
+        assertTrue(other.toString(),other.top>=hit.bottom && other.bottom<=993);
+    }
+
     @Test public void fullscreenBufferHintSurvivesControlTimeout() {
         controls.setFullscreenButtonState(true);
         video.loading("缓冲中  ·  3 秒\n已缓冲 1.5 秒");

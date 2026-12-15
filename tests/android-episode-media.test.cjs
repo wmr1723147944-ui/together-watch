@@ -28,6 +28,14 @@ test('the final handoff rejects a changed episode or media URL even after stable
     assert.equal(h.read().episodeSettled,false);
     h.select({...target,episode:'ep-last'});h.advance();assert.equal(h.read().candidates.length,0);
 });
+test('changing previews do not restart the verified feature clock',()=>{
+    const h=harness();
+    h.media([candidate(),candidate('https://cdn.example/ad1.mp4',{feature:false})]);h.read();h.advance();
+    h.media([candidate(),candidate('https://cdn.example/ad2.mp4',{feature:false})]);
+    const result=h.read();
+    assert.equal(result.episodeSettled,true);
+    assert.deepEqual(Array.from(result.candidates,c=>c.url),[candidate().url]);
+});
 test('missing or ambiguous episode markers and not-yet-ready old video fail closed',()=>{
     const h=harness(),old=candidate('https://cdn.example/old.m3u8',{visible:false,duration:0});
     h.select(null);h.media([old]);assert.equal(h.read().episodeMatched,false);

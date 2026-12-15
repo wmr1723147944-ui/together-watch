@@ -87,13 +87,18 @@ async function run(){
             })()`);
             assert.equal(await js(claim),false,'do not adopt a pre-roll');
             await js('document.querySelector("video").classList.remove("video-ad")');
+            await js(`document.body.insertAdjacentHTML('beforeend','<iframe style="display:none"></iframe>')`);
             await js(code);await delay(1650);
-            assert.equal((await js(code)).readyBlobPlayers,1);
+            const stable=await js(code);
+            assert.equal(stable.readyBlobPlayers,1);
+            assert.equal(stable.surfaceReady,true);
             await until('top-level blob is selected',()=>js(claim));
             assert.equal((await js(sample)).active,true);
             assert.equal(await js('getComputedStyle(document.querySelector("h1")).visibility'),'hidden');
             await js('window.__twSurface.park()');
             assert.equal(await js('document.querySelector("video").paused'),true);
+            await js('document.querySelector("iframe").style.display="block"');
+            assert.equal(await js(sample),null,'visible second frame revokes adoption');
             await js('window.__twSurface.stop()');
             assert.equal(await js('getComputedStyle(document.querySelector("h1")).visibility'),'visible');
         }
@@ -103,9 +108,15 @@ async function run(){
     let found;
     await until('verified cross-origin media fingerprint',async()=>{ found=await js(probe);return found.candidates?.length===1; });
     const evidence=found.candidates[0];
+    assert.equal(evidence.active,false,'paused preloads must not claim a manual start');
     assert.equal(evidence.url,'tw-frame:'+require('node:crypto').createHash('sha256').update(evidence.salt+'https://www.pkavi.com/current.mp4').digest('hex'));
     assert.ok(!JSON.stringify(found).includes('current.mp4'),'no frame URL may reach the parent');
     const frame=wc.mainFrame.frames[0], child=code=>frame.executeJavaScript(code);
+    await child('document.querySelector("video").play().then(()=>true)');
+    await until('playback evidence reaches the room',async()=>{
+        const row=(await js(probe)).candidates[0];
+        return row?.active && row.position>0;
+    });
     await child('document.querySelector("video").src="/movie"');
     await until('decoded extensionless embedded episode',async()=>{
         const row=(await js(probe)).candidates[0];

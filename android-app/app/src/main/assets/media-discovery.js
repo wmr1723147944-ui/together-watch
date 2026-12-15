@@ -9,6 +9,7 @@
     const players=[];
     const embedded=[];
     let visiblePlayers=0, opaquePlayers=0, readyBlobPlayers=0, inaccessibleFrames=0;
+    let waitingStart=false,decodedFeature=false;
     function add(raw, active = false, position = 0, duration = 0, visible = false, base = location.href, attached=false, mime='') {
         try {
             if (!raw || typeof raw !== 'string') return;
@@ -44,6 +45,8 @@
             const short=video.duration>30 && video.duration<120 && active && decoded && !video.loop
                 && video.currentTime>0 && video.currentTime<video.duration;
             const feature=visible && video.readyState>=1 && Number.isFinite(video.duration) && (video.duration>=120 || short);
+            if(visible && video.paused && !video.currentTime && !decoded)waitingStart=true;
+            if(feature && decoded)decodedFeature=true;
             if(feature)longFormPlayers++;
             else if(active)playingPreview=true;
             const base=video.ownerDocument?.baseURI || location.href;
@@ -125,10 +128,10 @@
     }
     if (!protectedVideo && embedded.length===1 && (!players.length || players.every(p=>!p.active && p.position===0) && embedded[0].duration>=120 && embedded[0].position>0)) {
         for(const p of players)for(const url of p.urls)candidates.delete(url);
-        const {hash,salt,position,duration,hls,progressive,at}=embedded[0];
+        const {hash,salt,position,duration,hls,progressive,active,at}=embedded[0];
         const id='tw-frame:'+hash;
         candidates.set(id,{url:id,salt,frameSample:at,position,duration,visible:true,attached:true,confirmed:true,feature:true,
-            progressive:progressive===true,mime:hls===true?'application/x-mpegURL':''});
+            active:active===true,progressive:progressive===true,mime:hls===true?'application/x-mpegURL':''});
         playerSources.splice(0,playerSources.length,id);longFormPlayers=1;readyBlobPlayers=0;
     } else longFormPlayers+=embedded.length;
     // A full-size teaser is running while the next episode is only preloaded.
@@ -141,5 +144,7 @@
     // Never mix recognized protected playback with a captured network URL.
     const all=Array.from(candidates.values());
     const playerUrls=all.filter(c=>c.visible);
-    return { protectedVideo, longFormPlayers, visiblePlayers, opaquePlayers, readyBlobPlayers, inaccessibleFrames, playerSources:protectedVideo?[]:playerSources, candidates: protectedVideo ? [] : playerUrls.concat(all.filter(c=>!c.visible).reverse()).slice(0,24) };
+    return { protectedVideo, longFormPlayers, visiblePlayers, opaquePlayers, readyBlobPlayers, inaccessibleFrames,
+        waitingStart, decodedFeature:decodedFeature && players.length===1 && !embedded.length && !protectedVideo,
+        playerSources:protectedVideo?[]:playerSources, candidates: protectedVideo ? [] : playerUrls.concat(all.filter(c=>!c.visible).reverse()).slice(0,24) };
 })()

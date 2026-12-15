@@ -16,11 +16,17 @@
         const r=el.getBoundingClientRect();
         return r.width>=240 && r.height>=130 && el.checkVisibility?.({opacityProperty:true,visibilityProperty:true})!==false;
     };
+    // A hidden utility frame is not another player. Check layout, not CSS
+    // visibility: our own crop hides siblings and must not mask a new frame.
+    const framesInLayout=()=>Array.from(document.querySelectorAll('iframe')).filter(el=>{
+        const r=el.getBoundingClientRect();
+        return r.width>1 && r.height>1;
+    });
     const competing=target=>Array.from(document.querySelectorAll('video,audio')).some(v=>v!==target && (!v.paused && !v.ended || v.mediaKeys || v.__twEncrypted));
     // Only accept a single top-level film or a single direct player frame.
     // A nested page, login prompt, competing playback or ambiguous binding stays hidden.
     function feature() {
-        if(blocked() || document.querySelector('iframe'))return null;
+        if(blocked() || framesInLayout().length)return null;
         const videos=Array.from(document.querySelectorAll('video')).filter(large),v=videos[0];
         if(videos.length!==1 || !v || competing(v) || v.mediaKeys || v.__twEncrypted || v.error || v.ended || v.srcObject ||
             v.loop || v.readyState<2 || !v.videoWidth || !Number.isFinite(v.duration) || v.duration<=30 ||
@@ -66,7 +72,7 @@
         const valid=()=>!invalid && !blocked() && !advert(el) && !competing(el) && el.isConnected && style.isConnected &&
             el.getAttribute('data-tw-inline')===mark && root.getAttribute('data-tw-inline-mode')===mark &&
             (video ? !el.mediaKeys && !el.__twEncrypted && !el.error && !el.srcObject && el.currentSrc===src : el.src===src)
-            && document.querySelectorAll('iframe').length===(video?0:1);
+            && framesInLayout().length===(video?0:1);
         surface={el,valid,clear(){
             document.removeEventListener('play',pauseOther,true);
             for(const event of events)el.removeEventListener(event,invalidate);
@@ -147,10 +153,10 @@
     function probe(p){
         if(surface)return matches(p) && valid();
         if(!matches(p) || blocked()){stop();return false;}
-        const frames=document.querySelectorAll('iframe');
+        const frames=framesInLayout();
         const frame=frames[0];
         if(frame && (frames.length!==1 || !large(frame) || competing(null) ||
-            document.querySelector('video') || !owners.test(location.origin))){stop();return false;}
+            Array.from(document.querySelectorAll('video')).some(large) || !owners.test(location.origin))){stop();return false;}
         const el=frame || feature();
         if(!el){stop();return false;}
         if(el!==target || !matches(program) || link && (frame.src!==link.src || now()-link.at>4000)){

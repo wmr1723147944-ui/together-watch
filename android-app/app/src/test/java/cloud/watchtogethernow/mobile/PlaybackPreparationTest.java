@@ -4,6 +4,25 @@ import static org.junit.Assert.*;
 import org.junit.Test;
 
 public class PlaybackPreparationTest {
+    @Test public void manualModeAndOtherPagesNeverInheritAssistedStart(){
+        PlaybackPreparation p=new PlaybackPreparation();
+        p.start(0);assertFalse(p.assisting(3,1000));
+        p.assist(3,8000);
+        assertTrue(p.assisting(3,97999));assertFalse(p.assisting(3,98000));
+        assertFalse(p.assisting(4,10000));
+        p.cancelAssist();assertFalse(p.assisting(3,10000));
+        p.assist(4,11000);p.start(13000);assertFalse(p.assisting(4,14000));
+    }
+    @Test public void offerAssistedStartOnlyAfterSixSecondsOfActualScanning(){
+        PlaybackPreparation p=new PlaybackPreparation();
+        p.start(0);p.advance(PlaybackPreparation.CONFIRM,15000);
+        assertFalse(p.needsHelp(20000));
+        p.advance(PlaybackPreparation.SCAN,24000);
+        p.advance(PlaybackPreparation.SCAN,29000);
+        assertFalse(p.needsHelp(29999));assertTrue(p.needsHelp(30000));
+        assertTrue(p.needsHelp(60000));
+        p.start(62000);assertFalse(p.needsHelp(62000));
+    }
     @Test public void latePlayerGetsOneBoundedWindowButCannotRestartAnExpiredAttempt() {
         PlaybackPreparation p=new PlaybackPreparation();
         p.start(0);p.advance(PlaybackPreparation.SCAN,1000);
