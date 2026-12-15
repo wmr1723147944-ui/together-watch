@@ -1,6 +1,9 @@
 package cloud.watchtogethernow.mobile;
 
 import java.net.URI;
+import java.nio.charset.StandardCharsets;
+import java.security.MessageDigest;
+import java.security.NoSuchAlgorithmException;
 import java.util.LinkedHashMap;
 import java.util.Map;
 
@@ -8,6 +11,21 @@ import java.util.Map;
 final class PlaybackRequestHeaders {
     private final LinkedHashMap<String, Map<String,String>> observations = new LinkedHashMap<>();
     void clear() { observations.clear(); }
+    // A frame report is only a lookup key. It cannot supply a URL, add an
+    // arbitrary request, or survive a navigation which clears observations.
+    String matchFrame(String salt,String hash,boolean hls) {
+        if (salt==null || !salt.matches("[0-9a-f]{32}") || hash==null || !hash.matches("[0-9a-f]{64}")) return "";
+        byte[] expected=new byte[32];
+        for(int i=0;i<expected.length;i++)expected[i]=(byte)Integer.parseInt(hash.substring(i*2,i*2+2),16);
+        try {
+            MessageDigest digest=MessageDigest.getInstance("SHA-256");
+            for(String url:observations.keySet()) {
+                if(url.length()>4096 || !MessageDigest.isEqual(expected,digest.digest((salt+url).getBytes(StandardCharsets.UTF_8))))continue;
+                if(!MediaSourcePolicy.preferWeb(url) && (MediaSourcePolicy.isMedia(url) || hls && MediaSourcePolicy.playable(url,true,true)))return url;
+            }
+        } catch(NoSuchAlgorithmException ignored) { }
+        return "";
+    }
     void observe(String url, Map<String,String> headers) {
         if (origin(url).isEmpty()) return;
         Map<String,String> safe = new LinkedHashMap<>();

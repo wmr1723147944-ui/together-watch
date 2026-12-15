@@ -6,6 +6,7 @@
     let longFormPlayers = 0;
     const playerSources=[];
     const players=[];
+    const embedded=[];
     let visiblePlayers=0, opaquePlayers=0, readyBlobPlayers=0, inaccessibleFrames=0;
     function add(raw, active = false, position = 0, duration = 0, visible = false, base = location.href, attached=false, mime='') {
         try {
@@ -51,7 +52,10 @@
                 add(raw,active,video.currentTime || 0,Number.isFinite(video.duration)?video.duration:0,visible && video.readyState>=1,base,bound,mime);
                 try {
                     const url=new URL(raw,base).href,c=candidates.get(url);
-                    if(c){urls.add(url);c.referrerPolicy=video.getAttribute?.('referrerpolicy') || '';}
+                    if(c){
+                        urls.add(url);c.referrerPolicy=video.getAttribute?.('referrerpolicy') || '';
+                        c.featureSize=rect.width>=240 && rect.height>=130;
+                    }
                 } catch (_) { }
             };
             record(attached,!!video.currentSrc && !video.srcObject);
@@ -62,10 +66,11 @@
                 // manifest from an HLS instance attached to this exact video.
                 try {
                     const win=video.ownerDocument?.defaultView;
-                    for (const hls of [video.hls,win?.hls,win?.dp?.plugins?.hls]) {
-                        if (hls?.media===video && typeof hls.url==='string') record(hls.url,true,'application/x-mpegURL');
+                    if (win?.__twMediaBindings?.read) {
+                        for (const binding of win.__twMediaBindings.read(video)) record(binding.url,true,binding.mime);
+                    } else for (const hls of [video.hls,win?.hls,win?.dp?.plugins?.hls]) {
+                        if (hls?.media===video && hls.mediaSource?.readyState!=='closed' && typeof hls.url==='string') record(hls.url,true,'application/x-mpegURL');
                     }
-                    for (const binding of (win?.__twMediaBindings?.read(video) || [])) record(binding.url,true,binding.mime);
                 } catch (_) { }
             }
             if (visible && video.readyState===0 && video.preload==='none' && attached && !video.__twMetadataRequested) {
@@ -76,7 +81,19 @@
             for (const source of sources) add(source.src,false,0,0,false,base);
         }
         for (const frame of root.querySelectorAll('iframe')) {
-            try { if(frame.contentDocument)scan(frame.contentDocument, depth + 1);else inaccessibleFrames++; } catch (_) { inaccessibleFrames++; }
+            try {
+                if(frame.contentDocument)scan(frame.contentDocument, depth + 1);
+                else {
+                    inaccessibleFrames++;
+                    if (depth===0 && inaccessibleFrames<=12) {
+                        const row=root.defaultView?.__twFrameEvidence?.(frame);
+                        if (row?.protectedVideo) protectedVideo=true;
+                        else if (row && /^[0-9a-f]{64}$/.test(row.hash) && /^[0-9a-f]{32}$/.test(row.salt) &&
+                            Number.isFinite(row.duration) && row.duration>=120 && row.duration<=604800 &&
+                            Number.isFinite(row.position) && row.position>=0 && row.position<=row.duration) embedded.push(row);
+                    }
+                }
+            } catch (_) { inaccessibleFrames++; }
         }
         for (const element of Array.from(root.querySelectorAll('*')).slice(0, 3000)) {
             if (element.shadowRoot) scan(element.shadowRoot, depth + 1);
@@ -95,6 +112,13 @@
             playerSources.splice(0,playerSources.length,feature.attached);
             readyBlobPlayers=String(feature.attached).startsWith('blob:')?1:0;
         }
+    }
+    if (!protectedVideo && longFormPlayers===0 && embedded.length===1) {
+        const {hash,salt,position,duration,hls,at}=embedded[0];
+        const id='tw-frame:'+hash;
+        candidates.set(id,{url:id,salt,frameSample:at,position,duration,visible:true,attached:true,confirmed:true,
+            mime:hls===true?'application/x-mpegURL':''});
+        playerSources.push(id);longFormPlayers=1;
     }
     for (const entry of performance.getEntriesByType('resource').slice(-200)) add(entry.name);
     // Never mix recognized protected playback with a captured network URL.

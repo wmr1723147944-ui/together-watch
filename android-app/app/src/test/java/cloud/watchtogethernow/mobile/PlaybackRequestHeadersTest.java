@@ -6,6 +6,22 @@ import java.util.Map;
 
 public class PlaybackRequestHeadersTest {
     private final String media="https://cdn.example/movie.m3u8";
+    @Test public void frameDigestRequiresAnExactObservedDocumentRequest() throws Exception {
+        PlaybackRequestHeaders h=new PlaybackRequestHeaders();
+        String salt="0a".repeat(16);
+        String playlist="https://video.example/playlist?id=two";
+        String hash=java.util.HexFormat.of().formatHex(java.security.MessageDigest.getInstance("SHA-256")
+            .digest((salt+playlist).getBytes(java.nio.charset.StandardCharsets.UTF_8)));
+        h.observe(playlist+"0",Map.of());
+        assertEquals("",h.matchFrame(salt,hash,true));
+        h.observe(playlist,Map.of());
+        assertEquals(playlist,h.matchFrame(salt,hash,true));
+        assertEquals("",h.matchFrame(salt,hash,false));
+        assertEquals("",h.matchFrame("00".repeat(16),hash,true));
+        assertEquals("",h.matchFrame(salt,"wrong",true));
+        h.clear();
+        assertEquals("",h.matchFrame(salt,hash,true));
+    }
     @Test public void observedNoReferrerWinsAndCredentialsAreNeverRetained() {
         PlaybackRequestHeaders h=new PlaybackRequestHeaders();
         h.observe(media,Map.of("Cookie","secret","Authorization","secret","Range","bytes=0-"));

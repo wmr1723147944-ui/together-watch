@@ -4,6 +4,10 @@ package cloud.watchtogethernow.mobile;
 final class WebPlayerScripts {
     private WebPlayerScripts() { }
 
+    static String frameSetup(String adapter,String bindings,String discovery) {
+        return adapter+"(function(){\n"+bindings+"\n},function(){return (\n"+discovery+"\n);});";
+    }
+
     static String mediaScan(String adapters,String guard,String discovery,String program) {
         // The asset starts with a comment and newline. A bare `return ` before
         // it triggers JavaScript ASI and returns undefined instead of the scan.

@@ -77,8 +77,17 @@ function rewritePlaylist(text,base,register){
 }
 class MediaTransport {
     constructor(fetcher=fetchMedia,diagnostic=()=>{}){this.fetcher=fetcher;this.diagnostic=diagnostic;this.reset();}
-    reset(){this.controller?.abort();this.controller=new AbortController();this.token=crypto.randomBytes(24).toString('hex');this.resources=new Map();this.reverse=new Map();this.root='';this.context={};}
-    start(item,headers={}){this.reset();this.root=item.url;this.kind=item.kind;this.context=anonymousHeaders(headers);return this.register(item.url,item.kind==='hls');}
+    reset(){this.controller?.abort();this.controller=new AbortController();this.token=crypto.randomBytes(24).toString('hex');this.resources=new Map();this.reverse=new Map();this.root='';this.context={};this.observed=new Map();}
+    start(item,headers={},observed){
+        this.reset();this.root=item.url;this.kind=item.kind;this.context=anonymousHeaders(headers);
+        // An audio/variant CDN can have a different public request context.
+        // Only reuse that exact request; never forward credentials or guess a referrer.
+        for (const [url,values] of observed || []) {
+            if (this.observed.size>=256) break;
+            if (publicMediaUrl(url)) this.observed.set(url,anonymousHeaders(values));
+        }
+        return this.register(item.url,item.kind==='hls');
+    }
     register(url,playlist=false){
         if(!publicMediaUrl(url))throw Error('Invalid media URL');
         let id=this.reverse.get(url);
@@ -97,7 +106,8 @@ class MediaTransport {
         const cleanup=()=>{controller.signal.removeEventListener('abort',onAbort);request.signal?.removeEventListener('abort',onAbort);};
         let streaming=false;
         try{
-            const headers=new URL(resource.url).origin===new URL(this.root).origin?{...this.context}:{'User-Agent':this.context['User-Agent']||''};
+            const sameOrigin=new URL(resource.url).origin===new URL(this.root).origin;
+            const headers={'User-Agent':this.context['User-Agent']||'',...(this.observed.get(resource.url) ?? (sameOrigin?this.context:{}))};
             const range=request.headers.get('range');if(range&&/^bytes=\d*-\d*$/.test(range))headers.Range=range;
             const response=await this.fetcher(resource.url,headers,abort.signal);
             if(token!==this.token){response.body?.cancel();return new Response('Expired',{status:410});}

@@ -2,6 +2,21 @@
 const test=require('node:test'),assert=require('node:assert/strict');
 const {MediaTransport,rewritePlaylist,anonymousHeaders,publicIPv4,publicMediaUrl}=require('../src/media-transport.cjs');
 const fixture=(text,headers={})=>({status:200,headers:{'content-type':'application/vnd.apple.mpegurl',...headers},body:new Response(text).body,url:'https://cdn.example/movie/index.m3u8'});
+test('secondary CDN headers apply only to the exact observed URL and never include credentials',async()=>{
+    const seen=[],audio='https://audio.example/audio.ts',root='https://cdn.example/movie/index.m3u8';
+    const t=new MediaTransport(async(url,headers)=>{
+        seen.push(headers);
+        if(url===root)return fixture('#EXTM3U\n'+audio+'\n'+audio+'?other\nempty.ts');
+        return {status:200,url,body:new Response('test').body,headers:{}};
+    });
+    const playlist=t.start({kind:'hls',url:root},{'User-Agent':'AA',Referer:'https://source.example/'},new Map([
+        [audio,{Cookie:'secret',Authorization:'secret',Origin:'https://player.example'}],
+        ['https://cdn.example/movie/empty.ts',{}]
+    ]));
+    const lines=(await (await t.handle(new Request(playlist))).text()).split('\n');
+    for(const part of lines.slice(1))await (await t.handle(new Request(part))).text();
+    assert.deepEqual(seen.slice(1),[{'User-Agent':'AA',Origin:'https://player.example'},{'User-Agent':'AA'},{'User-Agent':'AA'}]);
+});
 test('playlist maps master, keys, init segments and media without exposing remote signed URLs',()=>{
     const registered=[];
     const out=rewritePlaylist('#EXTM3U\n#EXT-X-KEY:METHOD=AES-128,URI="key.bin?sign=secret"\n#EXT-X-MAP:URI="init.mp4"\n#EXT-X-STREAM-INF:BANDWIDTH=1000\n720/index.m3u8\npart.ts','https://cdn.example/movie/index.m3u8',url=>{registered.push(url);return 'tw-app://desktop/media/id/'+registered.length;});

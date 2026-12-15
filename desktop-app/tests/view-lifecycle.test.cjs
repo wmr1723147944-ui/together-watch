@@ -21,7 +21,7 @@ test('requests must belong to the current live source, not a previous view or me
 test('production network callbacks complete safely after source teardown and reject stale responses',()=>{
     const code=fs.readFileSync(path.join(__dirname,'../src/main.cjs'),'utf8');
     const callbacks={},requests=new Map(),added=[];
-    const context={requestBelongsToView,requests,mediaHeaders:new Map(),policy:require('../src/policy.cjs'),anonymousHeaders:require('../src/media-transport.cjs').anonymousHeaders,videoGeneration:4,sourcePage:'https://example.com/watch',video:{webContents:{id:17,isDestroyed:()=>false}},
+    const context={requestBelongsToView,requests,publicMediaUrl:require('../src/media-transport.cjs').publicMediaUrl,mediaHeaders:new Map(),policy:require('../src/policy.cjs'),anonymousHeaders:require('../src/media-transport.cjs').anonymousHeaders,videoGeneration:4,sourcePage:'https://example.com/watch',video:{webContents:{id:17,isDestroyed:()=>false}},
         catalog:{add:(...args)=>{added.push(args);return true;}},reportMedia(){},videoPartition:{webRequest:Object.fromEntries(
             ['onBeforeRequest','onBeforeSendHeaders','onResponseStarted','onCompleted','onErrorOccurred'].map(name=>[name,fn=>callbacks[name]=fn]))}};
     vm.runInNewContext(code.slice(code.indexOf('videoPartition.webRequest.onBeforeRequest'),code.indexOf('    function scanMedia()')),context);

@@ -5,7 +5,8 @@ let build;
 module.exports=program=>{
     if(!build){
         build=fs.mkdtempSync(path.join(os.tmpdir(),'tw-script-fixture-'));
-        for(const file of ['static/js/catalog-adapters.js','android-app/app/src/main/assets/episode-media-guard.js','android-app/app/src/main/assets/media-discovery.js']){
+        for(const file of ['static/js/catalog-adapters.js','android-app/app/src/main/assets/episode-media-guard.js','android-app/app/src/main/assets/media-discovery.js',
+            'android-app/app/src/main/assets/frame-evidence.js','desktop-app/src/media-bindings.js']){
             const destination=path.join(build,file);fs.mkdirSync(path.dirname(destination),{recursive:true});fs.copyFileSync(path.join(root,file),destination);
         }
         for(const file of ['main/java/cloud/watchtogethernow/mobile/WebPlayerScripts.java','test/java/cloud/watchtogethernow/mobile/ScriptFixture.java'])

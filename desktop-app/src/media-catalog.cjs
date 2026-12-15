@@ -1,13 +1,14 @@
 'use strict';
 const crypto = require('node:crypto');
 const { publicHttps } = require('./policy.cjs');
+const { publicMediaUrl } = require('./media-transport.cjs');
 const WEB_ONLY = ['iqiyi.com','youku.com','qq.com','mgtv.com','bilibili.com','youtube.com','youtu.be','netflix.com','disneyplus.com','douyin.com','kuaishou.com'];
 function preferWeb(value) {
     try { const h = new URL(value).hostname.toLowerCase().replace(/\.$/, ''); return WEB_ONLY.some(x => h === x || h.endsWith('.' + x)); }
     catch { return true; }
 }
-function mediaKind(value, mime = '') {
-    if (!publicHttps(value)) return '';
+function mediaKind(value, mime = '', attached = false) {
+    if (!(attached ? publicMediaUrl(value) : publicHttps(value))) return '';
     const path = new URL(value).pathname.toLowerCase();
     const type = String(mime).split(';')[0].trim().toLowerCase();
     // Never treat manifests' fragments, key files, DASH or a blob URL as a movie.
@@ -50,14 +51,14 @@ class MediaCatalog {
     block(reason = '检测到受保护内容，请保留原网页播放。') { this.protected = true; this.reason = reason; this.items.clear(); }
     add(value, page, mime = '', details = {}) {
         if (this.protected || preferWeb(page) || !publicHttps(page)) return null;
-        if (!publicHttps(value)) return null;
+        const decoded=details.dom && details.main && details.current && Number.isFinite(details.duration) && details.duration>=120;
+        if (!(decoded ? publicMediaUrl(value) : publicHttps(value))) return null;
         const url = new URL(value); url.hash = '';
         let item = this.items.get(url.href);
         const leaf=url.pathname.split('/').pop();
         // Chromium can decode a progressive Kanju CDN resource named ".image"
         // or with no extension. Never infer media from artwork/network hits.
-        const decoded=details.dom && details.main && details.current && Number.isFinite(details.duration) && details.duration>=120;
-        const kind = mediaKind(value, mime) || item?.kind || (decoded && leaf && (!leaf.includes('.') || /\.image$/i.test(leaf))?'mp4':'');
+        const kind = mediaKind(value, mime, decoded) || item?.kind || (decoded && leaf && (!leaf.includes('.') || /\.image$/i.test(leaf))?'mp4':'');
         if (!kind) return null;
         if (!item) {
             if (this.items.size >= 24) {
@@ -72,6 +73,9 @@ class MediaCatalog {
             this.items.set(url.href, item);
         }
         if (details.dom) {
+            if (decoded && kind==='hls' && item.kind!=='hls') {
+                item.kind=kind;item.label=item.label.replace(/^[A-Z0-9]+ · /,'HLS · ');
+            }
             item.dom=true;
             item.active = details.active === true;
             item.position = Number.isFinite(details.position) ? Math.max(0, Math.min(604800, details.position)) : 0;

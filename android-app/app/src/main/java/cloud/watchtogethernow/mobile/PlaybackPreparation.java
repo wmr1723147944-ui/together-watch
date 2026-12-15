@@ -7,8 +7,9 @@ final class PlaybackPreparation {
     static final int LOAD=0, CONFIRM=1, SCAN=2;
     private int phase;
     private long deadline, limit;
+    private boolean lateScan;
 
-    void start(long now) {phase=LOAD;deadline=now+24000;limit=now+60000;}
+    void start(long now) {phase=LOAD;deadline=now+24000;limit=now+60000;lateScan=false;}
     boolean active(long now) {return now<deadline;}
     int secondsLeft(long now){ return (int)((Math.max(0,deadline-now)+999)/1000); }
     void advance(int next,long now) {
@@ -16,5 +17,13 @@ final class PlaybackPreparation {
         phase=next;
         deadline=Math.min(limit,now+(next==CONFIRM?20000:24000));
     }
+    // An intro, embedded player or late decoder can consume most of the first
+    // window. Leave time for consecutive feature samples without a reload.
+    void observePlayer(long now) {
+        if(phase!=SCAN || lateScan || !active(now) || deadline-now>6000)return;
+        lateScan=true;
+        deadline=Math.min(limit,deadline+18000);
+    }
+    boolean lateScan(){return lateScan;}
     void stop(){deadline=0;}
 }

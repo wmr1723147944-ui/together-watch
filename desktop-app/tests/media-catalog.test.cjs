@@ -14,6 +14,15 @@ test('nested players: pick a decoded feature alongside an idle preload, never an
     assert.deepEqual(featureIds([live,{...idle,position:20}]),[]);
 });
 const page = 'https://video.example.com/episode/1';
+test('a public non-default TLS port requires an attached feature; it is not a page or a passive request',()=>{
+    const catalog=new MediaCatalog(),url='https://cdn.example:8443/current.m3u8';
+    const live={dom:true,main:true,current:true,duration:600};
+    assert.equal(mediaKind(url),'');
+    assert.equal(catalog.add(url,page),null);
+    assert.equal(catalog.add(url,page,'',{...live,current:false}),null);
+    assert.equal(catalog.add(url,page,'',live).kind,'hls');
+    assert.equal(catalog.add('https://localhost:8443/current.m3u8',page,'',live),null);
+});
 test('a past DOM video cannot be picked again from stale resource timing entries',()=>{
     const c=new MediaCatalog(),details={dom:true,active:true,main:true,current:true,duration:600};
     const old=c.add('https://cdn.example.com/old.mp4',page,'',details);

@@ -49,12 +49,22 @@ async function check({createDesktop,server,until},selection,verify){
                 <video muted id="preload"></video>
                 <script src="/hls.js"></script><script>
                 fetch('/trailer.m3u8');
+                (()=>{
                 const engine=new Hls({enableWorker:false});
                 engine.loadSource('/index.m3u8');engine.attachMedia(feature);
                 const ad=new Hls({enableWorker:false});
                 ad.loadSource('/promo.m3u8');ad.attachMedia(promo);
                 const next=new Hls({enableWorker:false});
                 next.loadSource('/next.m3u8');next.attachMedia(preload);
+                ${selection.startsWith('xingchen/') && !verify ? `
+                    // The library is private; only the currently selected source
+                    // on a Video.js-style tech identifies the real playlist.
+                    window.Hls=undefined;
+                    window.videojs={getPlayers:()=>({main:{
+                        tech:()=>({el:()=>feature}),currentSource:()=>({src:'/index.m3u8',type:'application/x-mpegURL'})
+                    }})};
+                ` : ''}
+                })();
                 </script>`);
             if(u.pathname==='/hls.js')return new Response(fs.readFileSync(path.resolve(__dirname,'../../static/vendor/hls-1.5.18.min.js')),{headers:{'content-type':'text/javascript'}});
             return resource(req.url.replace(/\/(?:promo|next)\.m3u8/,'/index.m3u8'));

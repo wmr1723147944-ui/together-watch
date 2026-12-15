@@ -1,6 +1,19 @@
 'use strict';
 const test=require('node:test'),assert=require('node:assert/strict'),fs=require('node:fs'),vm=require('node:vm');
 const script=fs.readFileSync(require('node:path').join(__dirname,'../src/media-bindings.js'),'utf8');
+test('Video.js VHS must own the current video and select a non-credentialed HLS source',()=>{
+    const {window,video,read}=setup();
+    let source={src:'/playlist?episode=5',type:'application/vnd.apple.mpegurl'};
+    let el=video;
+    const player={tech:()=>({el:()=>el}),currentSource:()=>source};
+    window.videojs={getPlayers:()=>({broken:null,feature:player})};
+    assert.equal(read()[0].url,'https://www.kanju.ai/playlist?episode=5');
+    el={};assert.equal(read().length,0);el=video;
+    for (const changes of [{keySystems:{}},{withCredentials:true},{type:'video/mp4'},{src:'http://cdn.example/x.m3u8'}]) {
+        const old=source;source={...old,...changes};assert.equal(read().length,0);source=old;
+    }
+    player.isDisposed=()=>true;assert.equal(read().length,0);
+});
 function setup(){
     class Hls {
         static Events={MEDIA_ATTACHED:'hlsMediaAttached'};

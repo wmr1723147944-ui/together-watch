@@ -11,8 +11,12 @@ async function run(){
     const media=fs.readFileSync(path.join(root,'.review-artifacts/desktop-smoke/inline-150s.mp4'));
     win=new BrowserWindow({show:false,width:900,height:500,webPreferences:{offscreen:true,backgroundThrottling:false,nodeIntegration:false,contextIsolation:true,partition:'episode-handoff-'+process.pid}});
     const wc=win.webContents,js=c=>wc.executeJavaScript(c);
+    const frames=require('./java-player-script.cjs')('frames');
     await wc.session.protocol.handle('https',request=>{
         const u=new URL(request.url);
+        const html=body=>new Response('<!doctype html><script>'+frames+'</script>'+body,{headers:{'Content-Type':'text/html'}});
+        if(u.host==='www.xingchenys.com')return html('<iframe width="700" height="400" src="https://www.pkavi.com/embed"></iframe>');
+        if(u.host==='www.pkavi.com' && u.pathname==='/embed')return html('<video style="width:640px;height:360px" preload="auto" muted src="/current.mp4"></video>');
         if(!['www.kanju.ai','www.pkavi.com','www.233dm.com','www.cupfox.in','yhdmoe.com'].includes(u.host))throw Error('Unexpected external request');
         if(u.pathname.endsWith('.mp4')){
             const range=/bytes=(\d+)-(\d*)/.exec(request.headers.get('range')||'');
@@ -73,6 +77,15 @@ async function run(){
             assert.equal(resolved.candidates[0].url,await js('document.querySelector("video").currentSrc'));
         }
     }
-    console.log('PASS real DOM/media: target button, delayed video switch, stable correct media, late last-episode restore, ambiguous markers.');
+    await win.loadURL('https://www.xingchenys.com/watch/123-2-6/');
+    const probe=require('./java-player-script.cjs')({source:'xingchen',item:'123',episode:'2-6'});
+    let found;
+    await until('verified cross-origin media fingerprint',async()=>{ found=await js(probe);return found.candidates?.length===1; });
+    const evidence=found.candidates[0];
+    assert.equal(evidence.url,'tw-frame:'+require('node:crypto').createHash('sha256').update(evidence.salt+'https://www.pkavi.com/current.mp4').digest('hex'));
+    assert.ok(!JSON.stringify(found).includes('current.mp4'),'no frame URL may reach the parent');
+    await js('document.querySelector("iframe").remove()');
+    assert.equal((await js(probe)).candidates.length,0,'detached frame cannot be selected');
+    console.log('PASS real DOM/media: target button, delayed video switch, stable correct media, late last-episode restore, ambiguous markers, embedded player fingerprint.');
 }
 app.whenReady().then(run).then(()=>{win?.destroy();app.exit(0);}).catch(e=>{console.error(e);win?.destroy();app.exit(1);});

@@ -13,7 +13,10 @@ public final class ScriptFixture {
         String adapters=read(root.resolve("static/js/catalog-adapters.js"));
         String guard=read(root.resolve("android-app/app/src/main/assets/episode-media-guard.js"));
         String scan=read(root.resolve("android-app/app/src/main/assets/media-discovery.js"));
-        String generated=WebPlayerScripts.mediaScan(adapters,guard,scan,args[1]);
+        String generated=args[1].equals("\"frames\"")
+            ? WebPlayerScripts.frameSetup(read(root.resolve("android-app/app/src/main/assets/frame-evidence.js")),
+                read(root.resolve("desktop-app/src/media-bindings.js")),scan)
+            : WebPlayerScripts.mediaScan(adapters,guard,scan,args[1]);
         System.out.print(Base64.getEncoder().encodeToString(generated.getBytes(StandardCharsets.UTF_8)));
     }
 }

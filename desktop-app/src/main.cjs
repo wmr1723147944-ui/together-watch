@@ -13,7 +13,7 @@ const {verificationMode}=require('./verification-mode.cjs');
 const {readPlayingMetadata}=require('./playing-metadata.cjs');
 const {script:CATALOG_SCRIPT,api:catalogAdapters}=require('./catalog-adapters.cjs');
 const { MediaCatalog, preferWeb, mediaKind, featureIds } = require('./media-catalog.cjs');
-const {MediaTransport,anonymousHeaders}=require('./media-transport.cjs');
+const {MediaTransport,anonymousHeaders,publicMediaUrl}=require('./media-transport.cjs');
 const {PageLoadRecovery}=require('./page-load-recovery.cjs');
 const {episodeConfirmation}=require('./episode-confirmation.cjs');
 const AGENT = fs.readFileSync(path.join(__dirname, 'danmaku-overlay.js'), 'utf8') + '\n' + fs.readFileSync(path.join(__dirname, 'player-agent.js'), 'utf8');
@@ -274,7 +274,7 @@ async function createDesktop({ server = policy.SERVER, testSource = '', visible 
         callback({});
     });
     videoPartition.webRequest.onBeforeSendHeaders((details,callback)=>{
-        if(requestBelongsToView(details,video) && requests.get(details.id)===videoGeneration && policy.publicHttps(details.url)){
+        if(requestBelongsToView(details,video) && requests.get(details.id)===videoGeneration && publicMediaUrl(details.url)){
             mediaHeaders.delete(details.url);mediaHeaders.set(details.url,anonymousHeaders(details.requestHeaders));
             if(mediaHeaders.size>256)mediaHeaders.delete(mediaHeaders.keys().next().value);
         }
@@ -298,7 +298,7 @@ async function createDesktop({ server = policy.SERVER, testSource = '', visible 
     }
     // Kanju has a separate per-episode guard and a top-frame-only fallback.
     function nestedPlayer() {
-        return ['xingchen','pkavi','233dm','cupfox','yhdmoe','blender'].includes(currentProgram?.source);
+        return ['xingchen','pkavi','233dm','cupfox','yhdmoe','huarw','blender'].includes(currentProgram?.source);
     }
     function supportsHandoff() {
         return nestedPlayer() || (currentProgram?.source==='kanju' && currentProgram.episode!=='page');
@@ -353,7 +353,7 @@ async function createDesktop({ server = policy.SERVER, testSource = '', visible 
                         // same page-only Hls observer there, without any native bridge.
                         const data = await timeout(frame.executeJavaScript(nested && frame!==wc.mainFrame
                             ? MEDIA_BINDINGS+'\n;'+code : code));
-                        return { data, page: frame.url === 'about:blank' ? wc.getURL() : frame.url };
+                        return { data, mainFrame:frame===wc.mainFrame, page: frame.url === 'about:blank' ? wc.getURL() : frame.url };
                     } catch { return null; }
                 }));
                 if (epoch !== videoGeneration || wc !== video?.webContents) return false;
@@ -362,17 +362,20 @@ async function createDesktop({ server = policy.SERVER, testSource = '', visible 
                 const mainIds = [], players = [], visibleIds=new Set();let blob='';
                 for (const result of results.filter(Boolean)) {
                     if (result.data?.protected || preferWeb(result.page)) { catalog.block(); break; }
+                    // Only the main document was checked against Kanju's active
+                    // episode. A separate promotion frame must not win or veto it.
+                    if (currentProgram?.source==='kanju' && !result.mainFrame) continue;
                     for (const item of (result.data?.candidates || []).slice(0, 200)) {
                         const entry = catalog.add(item.url, result.page, item.hls && item.main?'application/x-mpegurl':'', item);
                         if(entry && item.dom && (!supportsHandoff() || (item.current && item.main && sameEpisode && item.featureSize)))visibleIds.add(entry.id);
                         if (item.main && sameEpisode) {
-                            if (nested) players.push({...item, id:entry?.id || ''});
+                            if (supportsHandoff()) players.push({...item, id:entry?.id || ''});
                             else mainIds.push(entry?.id || '');
                         }
                         if(item.blobReady)blob=item.url;
                     }
                 }
-                if (nested) {
+                if (supportsHandoff()) {
                     mainIds.push(...featureIds(players));
                     // When a playing feature wins, do not leave its paused
                     // prefetch available as a second "line" for this episode.
@@ -441,7 +444,7 @@ async function createDesktop({ server = policy.SERVER, testSource = '', visible 
         try {
             await wc.loadURL(PLAYER_URL);
             if (epoch !== videoGeneration || builtin !== view) return { ok: false, error: '播放页已切换。' };
-            const localUrl=mediaTransport.start(item,{'User-Agent':video.webContents.getUserAgent(),...mediaHeaders.get(item.url)});
+            const localUrl=mediaTransport.start(item,{'User-Agent':video.webContents.getUserAgent(),...mediaHeaders.get(item.url)},mediaHeaders);
             await wc.executeJavaScript(`window.__twBuiltin.load(${JSON.stringify({ url: localUrl, kind: item.kind, position: item.position,
                 episodes:!!currentProgram && (!managed || !!managed.owner), canStep:canStepEpisode() })})`);
             toolsExpanded=false;layout();

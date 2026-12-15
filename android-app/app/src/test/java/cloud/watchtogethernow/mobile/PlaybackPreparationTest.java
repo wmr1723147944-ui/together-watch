@@ -4,6 +4,18 @@ import static org.junit.Assert.*;
 import org.junit.Test;
 
 public class PlaybackPreparationTest {
+    @Test public void latePlayerGetsOneBoundedWindowButCannotRestartAnExpiredAttempt() {
+        PlaybackPreparation p=new PlaybackPreparation();
+        p.start(0);p.advance(PlaybackPreparation.SCAN,1000);
+        p.observePlayer(2000);assertFalse(p.lateScan());
+        p.observePlayer(21000);assertTrue(p.active(26000));
+        p.observePlayer(41000);assertFalse(p.active(43000));
+        p.start(0);p.advance(PlaybackPreparation.CONFIRM,20000);
+        p.advance(PlaybackPreparation.SCAN,37000);p.observePlayer(57000);
+        assertTrue(p.active(59999));assertFalse(p.active(60000));
+        p.start(0);p.advance(PlaybackPreparation.SCAN,0);p.observePlayer(25000);
+        assertFalse(p.active(25000));
+    }
     @Test public void slowPageAndConfirmationStillLeaveRoomForTwoScans() {
         PlaybackPreparation p=new PlaybackPreparation();
         p.start(1000);
