@@ -7,6 +7,14 @@ function preferWeb(value) {
     try { const h = new URL(value).hostname.toLowerCase().replace(/\.$/, ''); return WEB_ONLY.some(x => h === x || h.endsWith('.' + x)); }
     catch { return true; }
 }
+// A web-only widget is neither evidence for nor against the main feature.
+// Never inspect its descendants (including inherited about:blank frames).
+function webOnlyChild(frame, root) {
+    for(let node=frame;node && node!==root;node=node.parent) {
+        if(node.url!=='about:blank' && preferWeb(node.url))return true;
+    }
+    return false;
+}
 function mediaKind(value, mime = '', attached = false) {
     if (!(attached ? publicMediaUrl(value) : publicHttps(value))) return '';
     const path = new URL(value).pathname.toLowerCase();
@@ -27,7 +35,7 @@ function featureIds(players) {
     const playing = visible.filter(p => p.active);
     if (playing.length !== 1) return [];
     const feature = playing[0];
-    if (!feature.id || !feature.decoded || feature.position <= 0 ||
+    if (!feature.id || feature.short || !feature.decoded || feature.position <= 0 ||
         visible.some(p => p.area > feature.area || (p.id !== feature.id && p.position > 0))) return [];
     return [feature.id];
 }
@@ -51,7 +59,8 @@ class MediaCatalog {
     block(reason = '检测到受保护内容，请保留原网页播放。') { this.protected = true; this.reason = reason; this.items.clear(); }
     add(value, page, mime = '', details = {}) {
         if (this.protected || preferWeb(page) || !publicHttps(page)) return null;
-        const decoded=details.dom && details.main && details.current && Number.isFinite(details.duration) && details.duration>=120;
+        const decoded=details.dom && details.main && details.current && Number.isFinite(details.duration)
+            && (details.duration>=120 || (details.short && details.decoded && details.duration>30 && details.position>0));
         if (!(decoded ? publicMediaUrl(value) : publicHttps(value))) return null;
         const url = new URL(value); url.hash = '';
         let item = this.items.get(url.href);
@@ -89,4 +98,4 @@ class MediaCatalog {
             label: `${active ? '正在播放 · ' : ''}${label}${duration ? ' · ' + Math.round(duration) + '秒' : ''}`}));
     }
 }
-module.exports = { MediaCatalog, mediaKind, preferWeb, featureIds };
+module.exports = { MediaCatalog, mediaKind, preferWeb, featureIds, webOnlyChild };

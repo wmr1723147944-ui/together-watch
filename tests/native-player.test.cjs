@@ -312,6 +312,16 @@ test('Android isolates the decoded feature from idle prefetch and a smaller prom
     assert.equal(discover([live,{...idle,mediaKeys:{}}]).candidates.length,0);
     assert.equal(discover([{...live,currentSrc:'blob:https://media.example/id'},idle]).longFormPlayers,2);
 });
+test('short Android episodes require playback evidence; a small, hidden or ad-tagged player cannot win',()=>{
+    const short=video({duration:119,videoWidth:960,currentTime:2});
+    assert.equal(discover([short]).candidates[0].feature,true);
+    for(const change of [{paused:true},{duration:30},{currentTime:0},{loop:true},{videoWidth:0},
+        {duration:600,closest:()=>({})},{duration:600,checkVisibility:()=>false}]){
+        assert.equal(discover([{...short,...change}]).longFormPlayers,0);
+    }
+    assert.equal(discover([short,video({currentSrc:'https://media.example/preload.mp4',paused:true,currentTime:0})]).longFormPlayers,2);
+    assert.equal(discover([{...short,duration:15},video({currentSrc:'https://media.example/preload.mp4',paused:true,currentTime:0})]).longFormPlayers,0);
+});
 test('discovery recognizes visible playback and ignores segments and unrelated URLs', () => {
     const result = discover([video()], ['https://media.example/part.ts', 'https://media.example/ad.js']);
     assert.equal(result.candidates.length, 1);
@@ -412,7 +422,7 @@ test('inaccessible frames do not break discovery', () => {
     assert.equal(discover([video()], [], [frame]).candidates.length, 1);
 });
 
-function mobileHarness() {
+function mobileHarness(clock=Date) {
     const elements = new Map(), sockets = [], intervals = [];
     const storage = new Map([['tw_client_key', 'mobile-test-client-key-1234']]);
     const element = id => {
@@ -440,7 +450,7 @@ function mobileHarness() {
         };
         sockets.push(socket); return socket;
     };
-    const context = { window, io, crypto: require('node:crypto').webcrypto,
+    const context = { window, io, Date:clock, crypto: require('node:crypto').webcrypto,
         localStorage: { getItem: key => storage.get(key) ?? null, setItem: (key, value) => storage.set(key, value) },
         document: { addEventListener: (_, callback) => { boot = callback; }, getElementById: element,
             createElement: () => ({ textContent: '', children: [], appendChild(child) { this.children.push(child); } }),
@@ -451,6 +461,20 @@ function mobileHarness() {
     boot();
     return { window, sockets, element, storage, bridge: window.TogetherWatchMobile };
 }
+
+test('suspending immediately after ready reports away once without another playback tick',()=>{
+    let now=10000;
+    const h=mobileHarness({now:()=>now}),socket=h.sockets[0];socket.connect();
+    const v={active:true,session:1,time:50,duration:600,ready:true,speed:1,playing:true};
+    h.bridge.receive(v);
+    const ctl=h.sockets[1];ctl.connect();h.bridge.receive(v);
+    ctl.handlers.room_state({revision:1,time:50,speed:1,playing:true});
+    now+=1100;h.bridge.receive(v);
+    const phases=()=>socket.emitted.filter(e=>e.name==='player_report').map(e=>e.data.phase);
+    assert.equal(phases().at(-1),'ready');
+    h.bridge.suspend();h.bridge.suspend();
+    assert.deepEqual(phases().slice(-2),['ready','away']);
+});
 
 test('room styling keeps chat text safe and clears connected indicator on failure', () => {
     const h = mobileHarness(), socket = h.sockets[0]; socket.connect();

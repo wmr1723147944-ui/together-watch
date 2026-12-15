@@ -163,11 +163,18 @@ test('compatibility fallback is limited to load/decode failures, never key or ac
     const t=setup();
     for(const data of [{type:'mediaError'},{type:'networkError'}]){
         t.api.load({url:'https://example.com/a.m3u8',kind:'hls'});
-        t.streams.at(-1).events.error(null,{fatal:true,...data});assert.equal(t.api.state().reusable,true);
+        const fail=()=>t.streams.at(-1).events.error(null,{fatal:true,...data});
+        fail();
+        if(data.type==='networkError'){
+            assert.equal(t.api.state().reusable,false);
+            const retry=[...t.timers].at(-1);t.timers.delete(retry);retry();fail();
+        }
+        assert.equal(t.api.state().reusable,true);
     }
-    for(const data of [{response:{code:404}},{details:'keyLoadError'},{details:'keySystemNoKeys'}]){
+    for(const data of [401,403,404,410,429].map(code=>({type:'networkError',response:{code}})).concat([{details:'keyLoadError'},{details:'keySystemNoKeys'}])){
         t.api.load({url:'https://example.com/a.m3u8',kind:'hls'});
         t.streams.at(-1).events.error(null,{fatal:true,...data});assert.equal(t.api.state().reusable,false);
+        assert.equal(t.timers.size,0);
     }
     t.api.load({url:'https://example.com/a.mp4',kind:'mp4'});assert.equal(t.api.state().reusable,false);
 });
@@ -205,5 +212,21 @@ test('startup timeout is bounded and callbacks from an old source cannot fail th
     const t=setup();t.api.load({url:'https://example.com/a.m3u8',kind:'hls'});
     const old=t.streams[0];t.api.load({url:'https://example.com/b.mp4',kind:'mp4'});
     old.events.error(null,{fatal:true,response:{code:404}});assert.equal(t.api.state().error,'');
+    [...t.timers][0]();assert.match(t.notice.textContent,/重试/);
+    const retry=[...t.timers].at(-1);t.timers.delete(retry);retry();
     [...t.timers][0]();assert.match(t.api.state().error,/20 秒/);assert.equal(t.video.paused,true);
+});
+test('MP4 and HLS recover before metadata once and keep the requested start position',()=>{
+    for(const kind of ['hls','mp4']){
+        const t=setup();
+        t.api.load({url:'https://example.com/episode',kind,position:73});
+        const drop=()=>{
+            if(kind==='hls')t.streams.at(-1).events.error(null,{fatal:true,type:'networkError',response:{code:503}});
+            else {t.video.error={code:2};t.listeners.error();}
+        };
+        drop();assert.equal(t.api.state().error,'');
+        const retry=[...t.timers].at(-1);t.timers.delete(retry);retry();
+        t.listeners.loadedmetadata();assert.equal(t.video.currentTime,73);
+        drop();assert.ok(t.api.state().error);assert.equal(t.timers.size,0);
+    }
 });

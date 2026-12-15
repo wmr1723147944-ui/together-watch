@@ -75,9 +75,18 @@ exports.run = async ({createDesktop, server, output, until}) => {
                 return new Response(response.body,{status:response.status,headers});
             });
             if (name==='builtin-alice') {
-                // This fixture intentionally blocks the source request. Supply only
-                // metadata for the paused main video; the isolated player decodes real bytes.
-                await client.state().video.webContents.executeJavaScript("const v=document.querySelector('video');Object.defineProperties(v,{duration:{get:()=>2400},readyState:{get:()=>1}});true");
+                // No automatic handoff from an errored player, even with metadata.
+                const source=client.state().video.webContents;
+                await until('source error',()=>source.executeJavaScript('!!document.querySelector("video").error'));
+                await source.executeJavaScript("const v=document.querySelector('video');Object.defineProperties(v,{duration:{get:()=>2400},readyState:{get:()=>1}});true");
+                await candidates(client);await candidates(client);
+                assert.equal(client.state().builtin,null);
+                // A recovered, paused player must work alongside an unrelated web-only widget.
+                await source.executeJavaScript(`new Promise(resolve=>{
+                    const f=document.createElement('iframe');f.onload=()=>resolve(true);
+                    f.src='https://v.qq.com/example';document.body.appendChild(f);
+                })`);
+                await source.executeJavaScript("Object.defineProperty(v,'error',{value:null});true");
             } else {
                 // Explicit media links need neither DOM metadata nor a visit to the original.
                 await client.action({type:'source',source:'https://media.example.com/movie.mp4'});

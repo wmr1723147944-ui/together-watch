@@ -54,19 +54,20 @@
     }
     // Reload only this local resource once. The room supplies a fresh clock
     // after loadedmetadata; never play a hidden tab or choose another URL.
-    function reconnect(stalled=false) {
+    function reconnect(stalled=false,timeout=false) {
         if (retryTimer) return true;
-        if (!source || failed || !started || retryUsed || networkNote || video.ended || window.__twMediaHold) return false;
+        if (!source || failed || retryUsed || networkNote || video.ended || window.__twMediaHold) return false;
         const id=loadId, observed=video.currentTime;
         retryUsed=true;
-        showLoading('连接中断，正在从当前进度重试…');
+        showLoading(started?'连接中断，正在从当前进度重试…':'视频暂未加载，正在重试本集（1/1）…');
         retryTimer=setTimeout(()=>{
+            if (id!==loadId || failed || !source) return;
             retryTimer=null;
-            if (id!==loadId || failed || !source || window.__twMediaHold) return;
-            if (stalled && (video.paused || video.currentTime!==observed)) {
+            if(networkNote){fail(networkNote);return;}
+            if (window.__twMediaHold || (timeout && hasFrame()) || (stalled && (video.paused || video.currentTime!==observed))) {
                 retryUsed=false; hideLoading(); return;
             }
-            load({...source, position:video.currentTime || lastTime},true);
+            load({...source, position:position || video.currentTime || lastTime},true);
         },1000);
         return true;
     }
@@ -119,7 +120,10 @@
         showLoading('正在加载公开媒体…');
         levels.replaceChildren(new Option('自动', '-1')); levels.disabled = true;
         levelRow.hidden=true;
-        watchdog = setTimeout(() => { if (id === loadId && !hasFrame()) fail('20 秒内没有解码出视频画面：可能是源站、网络或编码不兼容。', true); }, 20000);
+        watchdog = setTimeout(() => {
+            if (id!==loadId || failed || hasFrame()) return;
+            if(!reconnect(false,true))fail('等待画面超时（20 秒），请重试本集或换线路。',true);
+        }, 20000);
         if (item.kind === 'hls' && window.Hls?.isSupported()) {
             // Start conservatively; adapt upwards after measured throughput.
             hls = new Hls({ enableWorker: true, emeEnabled: false, maxBufferLength: 30, maxMaxBufferLength:30, startLevel: 0,
@@ -130,11 +134,16 @@
             hls.on(Hls.Events.ERROR, (_event, data) => {
                 if (id !== loadId || failed || !data.fatal) return;
                 const code = Number(data.response?.code) || 0;
-                const denied = code === 401 || code === 403 || code === 404 || /key|drm/i.test(data.details || '');
-                if (!denied && data.type==='networkError' && (!code || code===408 || code>=500) && reconnect()) return;
+                const denied = [401,403,404,410,429].includes(code) || /key|drm/i.test(data.details || '');
+                const transient=!denied && data.type==='networkError' && !/parsing|incompatible/i.test(data.details || '')
+                    && (!code || code===408 || code>=500 && code<600);
+                if (transient && reconnect()) return;
                 fail(code === 401 || code === 403 ? '源站拒绝内置播放（登录或访问权限限制）。'
-                    : code === 404 ? '视频地址已失效（404）。'
+                    : code === 404 || code === 410 ? '视频地址已失效（'+code+'），请重新识别本集。'
+                    : code === 429 ? '原站请求过于频繁（429），请稍后再试。'
                     : /key|drm/i.test(data.details || '') ? '加密视频未能加载，请使用原网页及自己的观看权限。'
+                    : transient && retryUsed ? '重试后还是连不上视频线路，请检查网络或换源。'
+                    : code===422 ? '这条线路没有返回有效的视频播放列表。'
                     : data.type === 'mediaError' ? '视频分片或编码无法在独立播放器中解码。'
                     : '视频请求未完成：可能是网络或源站跨域限制。', !denied);
             });
@@ -188,7 +197,9 @@
     video.addEventListener('error', () => {
         if (!video.getAttribute('src') || failed) return;
         if (video.error?.code===2 && reconnect()) return;
-        fail(video.error?.code === 3 ? '设备无法解码这段视频。' : '媒体加载失败：地址失效、访问权限、跨域或编码不兼容。', video.error?.code === 3);
+        fail(video.error?.code === 3 ? '设备无法解码这段视频。'
+            : video.error?.code===2 ? '视频连接中断，请检查网络或换线路。'
+            : '该视频地址或格式不可用，请重新识别本集。', [2,3].includes(video.error?.code));
     });
     levels.onchange = () => {
         if (!hls) return;
@@ -229,10 +240,18 @@
         previewSource:()=>!failed && !retryTimer && source && !window.__twMediaHold ? {url:source.url,kind:source.kind}:null,
         dismissPicture, togglePlayback, showControls, feedback,
         holding:active=>feedback(active?'⏩  2× 快进 · 松开同步进度':'',0),
-        noPublicAddress(resource) {
+        networkFailure(resource,code) {
             if(resource!==currentResource)return;
-            networkNote='已识别本集，但这台电脑没有解析到可用的公网 IPv4 地址，内置播放器不能连接这个片源。';
-            if(failed)fail(networkNote);
+            networkNote=({
+                PRIVATE_HOST:'这台电脑没有解析到可用的公网 IPv4 地址，请检查网络或使用原网页。',
+                PROTECTED_PLAYLIST:'该视频受保护，请使用原网页及自己的观看权限。',
+                HTTP_401:'源站要求登录，请先打开原网页。',
+                HTTP_403:'源站拒绝内置播放（403），请在原网页检查观看权限。',
+                HTTP_404:'视频地址已失效（404），请重新识别本集。',
+                HTTP_410:'视频地址已过期（410），请重新识别本集。',
+                HTTP_429:'原站请求过于频繁（429），请稍后再试。'
+            })[code] || '该线路包含不支持的地址，请换来源。';
+            if(failed || retryTimer)fail(networkNote);
         },
         fullscreen(enabled, crop) {
             const changed=fullscreen!==!!enabled;

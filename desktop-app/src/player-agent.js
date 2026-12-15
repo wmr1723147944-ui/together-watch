@@ -79,7 +79,9 @@
         }
     }
     function sample() {
-        if (!video?.isConnected || !area(video)) bind(videos(document).filter(v => area(v)).sort((a,b) => area(b)-area(a))[0] || null);
+        const inlineToken=document.documentElement?.getAttribute?.('data-tw-inline-mode');
+        if(inlineToken)bind(videos(document).find(v=>v.getAttribute('data-tw-inline')===inlineToken) || null);
+        else if (!video?.isConnected || !area(video)) bind(videos(document).filter(v => area(v)).sort((a,b) => area(b)-area(a))[0] || null);
         if (!video) return null;
         checkRate();
         if (holding && video.ended) endHold(true);

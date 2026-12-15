@@ -11,6 +11,7 @@ test('nested players: pick a decoded feature alongside an idle preload, never an
         assert.deepEqual(featureIds([idle,{...live,...change}]),[]);
     }
     assert.deepEqual(featureIds([live,{...idle,active:true}]),[]);
+    assert.deepEqual(featureIds([{...live,short:true},idle]),[]);
     assert.deepEqual(featureIds([live,{...idle,position:20}]),[]);
 });
 const page = 'https://video.example.com/episode/1';

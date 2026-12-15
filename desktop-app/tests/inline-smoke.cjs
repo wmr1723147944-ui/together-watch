@@ -16,7 +16,7 @@ exports.run=async({createDesktop,server,until})=>{
                 const r=await net.fetch(server+'/test-media.mp4');const headers=new Headers(r.headers);headers.set('access-control-allow-origin','*');
                 return new Response(r.body,{status:r.status,headers});
             }
-            if(u.hostname!=='www.kanju.ai' && u.hostname!=='kanju.ai')return new Response('',{status:404});
+            if(!['www.kanju.ai','kanju.ai','www.xingchenys.com'].includes(u.hostname))return new Response('',{status:404});
             const ep=u.searchParams.get('episode')||'av_ep1';
             return new Response(`<style>body{margin:0}video{width:100%;height:70vh}</style><div id="ad">unrelated site panel</div>
                 <video controls muted preload="auto"></video><button data-directory-episode="${ep}" class="movie-button-primary">第${ep.endsWith('1')?'1':'2'}集</button>
@@ -28,7 +28,8 @@ exports.run=async({createDesktop,server,until})=>{
         // The real original decoder has video data, but the anonymous transfer
         // receives an invalid playlist. Keep CORS enabled in production.
         await c.state().mediaSession.protocol.handle('https',()=>new Response('not a manifest',{headers:{'access-control-allow-origin':'*','content-type':'application/vnd.apple.mpegurl'}}));
-        assert.equal((await c.start({nickname:name,consent:true,...(room?{room}:{source:server+'/discover/play/kanju/av_fixture/ep-av_ep1'})})).ok,true);
+        const selection=name==='xingchen'?'xingchen/9129/6-6':'kanju/av_fixture/ep-av_ep1';
+        assert.equal((await c.start({nickname:name,consent:true,...(room?{room}:{source:server+'/discover/play/'+selection})})).ok,true);
         await until('fixture metadata',()=>c.state().video.webContents.executeJavaScript('document.querySelector("video")?.readyState>=2'));
         assert.ok(await c.state().video.webContents.executeJavaScript('document.querySelector("video").duration>=120'),'TW_SMOKE_MEDIA must be a real seekable MP4 of at least 120 seconds');
         try{await until(name+' automatically adopted',()=>c.state().inline && !!c.state().selected,35000);}
@@ -82,6 +83,11 @@ exports.run=async({createDesktop,server,until})=>{
         assert.equal(a.state().inline,false);assert.equal(a.state().video.getVisible(),true);
         try{await until('explicit original restores page',()=>aw.executeJavaScript('getComputedStyle(document.getElementById("ad")).visibility==="visible"'));}
         catch(error){console.log('RESTORE STATE',a.state().inline,await aw.executeJavaScript('({ad:getComputedStyle(document.getElementById("ad")).visibility,video:getComputedStyle(document.querySelector("video")).visibility,mark:document.querySelector("video").getAttribute("data-tw-inline"),sheets:document.styleSheets.length})'));throw error;}
-        console.log('INLINE PASS: actual decode and clock, blob adoption, failed HLS fallback, no page panels, two-peer seek/play/pause, fullscreen, episode follow, fail-closed replacement, explicit original restore.');
+        const x=await client('xingchen');
+        const xw=x.state().video.webContents;
+        await xw.executeJavaScript('document.body.insertAdjacentHTML("afterbegin",\'<dialog open>Login</dialog>\')');
+        await until('a new modal withdraws compatibility mode',()=>!x.state().inline);
+        assert.equal(x.state().video.getVisible(),false);
+        console.log('INLINE PASS: actual decode and clock, blob adoption, failed HLS fallback, no page panels, two-peer seek/play/pause, fullscreen, episode follow, fail-closed replacement, explicit original restore, Xingchen dialog.');
     }finally{for(const c of clients)if(!c.win.isDestroyed())c.close();}
 };

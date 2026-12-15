@@ -113,7 +113,11 @@ class MediaTransport {
             if(token!==this.token){response.body?.cancel();return new Response('Expired',{status:410});}
             const out={'Cache-Control':'no-store','X-Content-Type-Options':'nosniff'};
             for(const name of ['content-type','content-range','accept-ranges'])if(typeof response.headers[name]==='string')out[name]=response.headers[name];
-            if(response.status>=400){await response.body?.cancel();return new Response('Media request rejected',{status:response.status});}
+            if(response.status>=400){
+                if(resource.url===this.root && [401,403,404,410,429].includes(response.status))
+                    this.diagnostic({stage:resource.playlist?'playlist':'media',code:'HTTP_'+response.status},request.url);
+                await response.body?.cancel();return new Response('Media request rejected',{status:response.status});
+            }
             if(resource.playlist||/\.m3u8(?:\?|$)/i.test(response.url)||/mpegurl/i.test(out['content-type']||'')){
                 const text=await boundedText(response.body);
                 if(token!==this.token)return new Response('Expired',{status:410});
@@ -134,7 +138,8 @@ class MediaTransport {
                 'Non-public media host':'PRIVATE_HOST','Invalid media redirect':'UNSAFE_REDIRECT','Playlist too large':'PLAYLIST_TOO_LARGE','Media request timeout':'MEDIA_TIMEOUT'};
             const code=/^[A-Z0-9_]{1,60}$/.test(error.code||'')?error.code:reasons[error.message]||(error.name==='TypeError'?'TYPE_ERROR':'READ_FAILED');
             if(token===this.token)this.diagnostic({stage:resource.playlist?'playlist':'media',code},request.url);
-            cleanup();return new Response('Media transport failed',{status:502});
+            const status=code==='NOT_PLAYLIST'?422:['PROTECTED_PLAYLIST','UNSAFE_MEDIA_URL','UNSAFE_REDIRECT','PRIVATE_HOST'].includes(code)?403:502;
+            cleanup();return new Response('Media transport failed',{status});
         }
         finally{if(!streaming||abort.signal.aborted)cleanup();}
     }

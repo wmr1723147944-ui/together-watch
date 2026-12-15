@@ -614,6 +614,11 @@ class TogetherWatchTests(unittest.TestCase):
         self.assertEqual(reports[0]["username"], "朋友")
         self.assertEqual(reports[0]["time"], 30.5)
         self.assertNotIn("url", reports[0])
+        for phase in ("away", "away", "ready", "away"):
+            a.emit("player_report", {**payload, "phase": phase})
+        updates = [ev["args"][0] for ev in b.get_received() if ev["name"] == "peer_player"]
+        self.assertEqual([r["phase"] for r in updates], ["away"])
+        self.assertNotIn("time", updates[0])
         self.assertFalse(any(ev["name"]=="peer_player" for ev in c.get_received()))
         self.assertIsNone(application.current_room_state(room))
 

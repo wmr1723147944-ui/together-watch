@@ -16,19 +16,20 @@
                 || !/^[a-f0-9]{32}$/.test(e.data.salt) || !e.ports[0] || performance.now()-last<150) return;
             last=performance.now();
             const port=e.ports[0];
+            let response=null;
             try {
                 const data=scan();
-                if (data.protectedVideo) {port.postMessage({protectedVideo:true});return;}
-                const rows=data.candidates.filter(c=>c.featureSize && c.visible && c.attached && c.duration>=120);
+                if (data.protectedVideo) {response={protectedVideo:true};return;}
+                const rows=data.candidates.filter(c=>c.featureSize && c.visible && c.attached && c.feature);
                 if (data.longFormPlayers!==1 || rows.length!==1) return;
                 const {url,position,duration,mime}=rows[0];
                 const u=new URL(url); u.hash='';
                 if (u.protocol!=='https:' || u.username || u.password || excluded.test(u.hostname)) return;
                 const bytes=await crypto.subtle.digest('SHA-256',new TextEncoder().encode(e.data.salt+u.href));
                 const hash=Array.from(new Uint8Array(bytes),x=>x.toString(16).padStart(2,'0')).join('');
-                port.postMessage({hash,position,duration,hls:mime==='application/x-mpegURL'});
+                response={hash,position,duration,hls:mime==='application/x-mpegURL',short:duration<120};
             } catch (_) { /* Unsupported players stay in their own page. */ }
-            finally { port.close(); }
+            finally { port.postMessage(response);port.close(); }
         });
         return;
     }
@@ -49,19 +50,29 @@
             frame.addEventListener('load',()=>records.delete(frame),{once:true});
         }
         const now=performance.now();
-        if (now-record.issued>=300) {
+        // A second scan reads the last observation; it must not invalidate
+        // a slow reply that is still in flight for this exact document.
+        if (!record.pending && now-record.issued>=300) {
             record.issued=now;
             const channel=new MessageChannel(),port=channel.port1;
-            const timer=setTimeout(()=>port.close(),1100);
+            record.pending=port;
+            const timer=setTimeout(()=>{
+                port.close();
+                if(record.pending===port){record.pending=null;record.result=null;}
+            },1800);
             port.onmessage=({data})=>{
                 clearTimeout(timer);port.close();
-                if (record.issued!==now || !data) return;
+                if (record.pending!==port || records.get(frame)!==record || frame.src!==record.src) return;
+                record.pending=null;
+                if(!data || performance.now()-now>1800){record.result=null;return;}
                 record.result={hash:data.hash,position:data.position,duration:data.duration,hls:data.hls,
-                    protectedVideo:data.protectedVideo===true,salt:record.salt,at:now};
+                    short:data.short===true,protectedVideo:data.protectedVideo===true,salt:record.salt,at:now,received:performance.now()};
             };
             frame.contentWindow.postMessage({type:'tw:current-video',salt:record.salt},u.origin,[channel.port2]);
         }
         const row=record.result;
-        if (row && now-row.at<2600) return row;
+        // Compare request times at handoff, but age the cached response from
+        // delivery. Otherwise a slow round trip consumes its own useful life.
+        if (row && now-row.received<3300) return row;
     };
 })

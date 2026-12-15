@@ -24,7 +24,10 @@ test('production network callbacks complete safely after source teardown and rej
     const context={requestBelongsToView,requests,publicMediaUrl:require('../src/media-transport.cjs').publicMediaUrl,mediaHeaders:new Map(),policy:require('../src/policy.cjs'),anonymousHeaders:require('../src/media-transport.cjs').anonymousHeaders,videoGeneration:4,sourcePage:'https://example.com/watch',video:{webContents:{id:17,isDestroyed:()=>false}},
         catalog:{add:(...args)=>{added.push(args);return true;}},reportMedia(){},videoPartition:{webRequest:Object.fromEntries(
             ['onBeforeRequest','onBeforeSendHeaders','onResponseStarted','onCompleted','onErrorOccurred'].map(name=>[name,fn=>callbacks[name]=fn]))}};
+    context.webOnlyChild=require('../src/media-catalog.cjs').webOnlyChild;
     vm.runInNewContext(code.slice(code.indexOf('videoPartition.webRequest.onBeforeRequest'),code.indexOf('    function scanMedia()')),context);
+    callbacks.onBeforeRequest({id:99,webContentsId:17,frame:{url:'about:blank',parent:{url:'https://v.qq.com/widget'}}},()=>{});
+    assert.equal(requests.has(99),false);
     let completed=0;
     callbacks.onBeforeRequest({id:1,webContentsId:17},()=>completed++);
     context.video.webContents=undefined; // Native view survives its destroyed contents.

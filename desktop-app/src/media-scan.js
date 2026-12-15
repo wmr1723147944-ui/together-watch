@@ -15,7 +15,9 @@
             }
             if (video.mediaKeys || video.__twEncrypted) { result.protected = true; continue; }
             const r = video.getBoundingClientRect();
-            const visible = r.width > 100 && r.height > 70;
+            const visible = r.width>=240 && r.height>=130 && !video.ended && !video.error
+                && !video.closest?.('[data-ad="true"],[data-advertisement],.video-ad,.preroll,.vjs-ad-playing,.ima-ad-container')
+                && video.checkVisibility?.({opacityProperty:true,visibilityProperty:true})!==false;
             const sources = video.querySelectorAll('source[src]');
             const url = video.currentSrc || video.src;
             // The page is kept muted and out of sight while identifying the
@@ -24,11 +26,12 @@
             // choose a <source> ourselves, or interrupt an ongoing load.
             if (visible && video.readyState === 0 && video.preload === 'none' && !video.srcObject && !video.error && (url || sources.length))
                 video.preload = 'metadata';
-            const details = { dom: true, main: visible && video.readyState >= 1 && Number.isFinite(video.duration) && video.duration >= 120,
-                area:r.width*r.height, decoded:video.readyState>=2 && video.videoWidth>0,
-                featureSize:r.width>=240 && r.height>=130 && !video.ended && !video.error
-                    && video.checkVisibility?.({opacityProperty:true,visibilityProperty:true})!==false,
-                active: r.width > 80 && r.height > 45 && !video.paused && video.readyState >= 1,
+            const decoded=video.readyState>=2 && video.videoWidth>0 && !!video.currentSrc && !video.srcObject;
+            const short=visible && video.duration>30 && video.duration<120 && !video.paused && decoded && !video.loop
+                && video.currentTime>0 && video.currentTime<video.duration;
+            const details = { dom: true, main: visible && video.readyState >= 1 && Number.isFinite(video.duration) && (video.duration>=120 || short),
+                area:r.width*r.height, decoded, short, featureSize:visible,
+                active: visible && !video.paused && video.readyState >= 1,
                 position: video.currentTime || 0, duration: Number.isFinite(video.duration) ? video.duration : 0 };
             if (url) {
                 let bound='';

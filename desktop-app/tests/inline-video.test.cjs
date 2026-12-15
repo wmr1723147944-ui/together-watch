@@ -6,14 +6,24 @@ function setup(){
     const v={isConnected:true,currentSrc:'blob:https://www.kanju.ai/fixture',duration:2400,readyState:4,controls:false,
         getBoundingClientRect:()=>({width:800,height:450}),getAttribute:k=>attrs.get(k),setAttribute:(k,s)=>attrs.set(k,s),removeAttribute:k=>attrs.delete(k),
         addEventListener:(k,f)=>events.set(k,f),removeEventListener:k=>events.delete(k)};
-    let ready=true,modal=false,videos=[v];
-    const context=vm.createContext({window:{TogetherWatchCatalogAdapters:{episodeReady:(_d,ep)=>ready&&ep==='ep-1'}},document:{querySelector:()=>modal,querySelectorAll:()=>videos,
+    let ready=true,modal=false,videos=[v],audio=[],listener;
+    const context=vm.createContext({window:{TogetherWatchCatalogAdapters:{episodeReady:(_d,ep)=>ready&&ep==='ep-1'}},document:{
+        addEventListener:(name,fn)=>{listener=fn;},removeEventListener:()=>{listener=null;},
+        querySelector:()=>modal,querySelectorAll:q=>q==='video,audio'?[...videos,...audio]:videos,
         documentElement:{getAttribute:k=>root.get(k),setAttribute:(k,v)=>root.set(k,v),removeAttribute:k=>root.delete(k)}}});
     v.ownerDocument={defaultView:new EventTarget(),addEventListener(){},removeEventListener(){}};
     vm.runInContext(fs.readFileSync(path.join(__dirname,'../ui/picture-clicks.js'),'utf8'),context);
     const run=(mode,token='test',ep='ep-1')=>vm.runInContext(code+'('+JSON.stringify(mode)+','+JSON.stringify(token)+','+JSON.stringify(ep)+')',context);
-    return {v,run,events,root,selected:b=>{ready=b;},modal:b=>{modal=b;},multiple:()=>{videos=[v,{...v}];}};
+    return {v,run,events,root,selected:b=>{ready=b;},modal:b=>{modal=b;},multiple:()=>{videos=[v,{...v}];},
+        audio:a=>{audio=[a];},play:target=>listener?.({target})};
 }
+test('only the selected video can play audio until compatibility mode is released',()=>{
+    const t=setup(),other={tagName:'AUDIO',paused:false,pause(){this.paused=true;}};
+    t.audio(other);assert.equal(t.run('start'),false);
+    other.paused=true;assert.equal(t.run('start'),true);
+    other.paused=false;t.play(other);assert.equal(other.paused,true);
+    t.run('restore');other.paused=false;t.play(other);assert.equal(other.paused,false);
+});
 test('video-only compatibility keeps the original decoder and restores controls on exit',()=>{
     const t=setup();assert.equal(t.run('start'),true);assert.equal(t.v.controls,true);assert.equal(t.run('check'),true);
     assert.equal(t.run('check','stale'),false);t.run('restore','stale');assert.equal(t.run('check'),true);

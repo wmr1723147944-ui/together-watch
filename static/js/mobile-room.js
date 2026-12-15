@@ -63,7 +63,9 @@ document.addEventListener('DOMContentLoaded', () => {
         const now = Date.now();
         // Compare against the latest local frame, not the last report we sent.
         localReport = {phase, at:now, time:data?.time, speed:data?.speed, playing:data?.playing};
-        if (socket.connected && now-lastReport >= (phase === lastPhase ? 2500 : 1000)) {
+        // Suspend may be the last callback the OS lets us run.
+        const leaving=phase==='away' && lastPhase!=='away';
+        if (socket.connected && (leaving || now-lastReport >= (phase === lastPhase ? 2500 : 1000))) {
             const payload = {room, phase, program_revision: roomProgram?.revision || appliedProgramRevision};
             if (phase === 'ready') Object.assign(payload, {time:data.time, speed:data.speed, playing:data.playing});
             socket.emit('player_report',payload);

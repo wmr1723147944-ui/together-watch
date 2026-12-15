@@ -2796,7 +2796,9 @@ def player_report(data):
         if not program_matches(data, room_id):
             return
         now = time.monotonic()
-        if now - player_report_at.get(request.sid, -10) < 0.8:
+        previous_at, previous_phase = player_report_at.get(request.sid, (-10, None))
+        leaving = phase == "away" and previous_phase != "away"
+        if not leaving and now - previous_at < 0.8:
             return
         report = dict(id=request.sid, username=username, phase=phase,
                       program_revision=room_programs.get(room_id, {}).get("revision", 0))
@@ -2806,7 +2808,7 @@ def player_report(data):
                     or type(speed) not in (int, float) or not 0.25 <= speed <= 4):
                 return
             report.update(time=position, speed=speed, playing=data.get("playing") is True)
-        player_report_at[request.sid] = now
+        player_report_at[request.sid] = (now, phase)
     emit("peer_player", report, to=room_id, include_self=False)
 
 

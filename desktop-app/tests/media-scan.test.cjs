@@ -40,6 +40,14 @@ test('Xingchen feature evidence excludes small, hidden, ended and failed players
     assert.equal(scan().candidates[0].featureSize,true);
     for(const video of [{getBoundingClientRect:()=>({width:160,height:90})},
         {checkVisibility:()=>false},{ended:true},{error:{code:3}}]){
-        assert.equal(scan({video}).candidates[0].featureSize,false);
+        const c=scan({video}).candidates[0];
+        assert.equal(c.featureSize,false);assert.equal(c.main,false);assert.equal(c.blobReady,false);
+    }
+});
+test('a short episode needs a playing decoded feature, not a loop, preview, ad or prefetch',()=>{
+    const short={duration:119,currentTime:3,paused:false,videoWidth:960};
+    assert.equal(scan({video:short}).candidates[0].main,true);
+    for(const change of [{duration:30},{currentTime:0},{paused:true},{loop:true},{videoWidth:0},{closest:()=>({})}]){
+        assert.equal(scan({video:{...short,...change}}).candidates[0].main,false);
     }
 });
