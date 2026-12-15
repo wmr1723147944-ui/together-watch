@@ -656,7 +656,7 @@ public final class MainActivity extends ComponentActivity {
     private void prepareMutedPage() {
         // Let the selected site's normal startup run behind the gate only
         // when the entire WebView (including cross-origin frames) is muted.
-        // No synthesized clicks/play calls and no change to the finder.
+        // The picker and manual web playback do not use this policy.
         setPageMuted(videoWebView,true);
         boolean allow=foreground && sessionActive && !finding && guardEpisodeMedia()
             && preparation.active(android.os.SystemClock.elapsedRealtime())
@@ -1315,6 +1315,10 @@ public final class MainActivity extends ComponentActivity {
                     && (discovery.optInt("longFormPlayers")==0 || discovery.optBoolean("episodeSettled"))
                     && programSelection!=null && programSelection.source.matches("pkavi|233dm|huarw|xingchen|blender");
                 if(active.isEmpty() && discovery.optInt("longFormPlayers")<=1 &&
+                    !discovery.optBoolean("waitingSwitch") && !discovery.optBoolean("surfaceReady") &&
+                    (discovery.optBoolean("waitingStart") || discovery.optInt("inaccessibleFrames")==1))
+                    prepareWaitingVideo();
+                if(active.isEmpty() && discovery.optInt("longFormPlayers")<=1 &&
                     (embedded || discovery.optBoolean("surfaceReady")))
                     tryRoomSurface();
                 updatePlaybackGate();
@@ -1340,6 +1344,14 @@ public final class MainActivity extends ComponentActivity {
         });
     }
 
+    private void prepareWaitingVideo(){
+        if(!preparingBuiltin() || !guardEpisodeMedia() || !resolverPageReady || !currentProgramPage() ||
+            awaitingEpisode || protectedPage || nativeHandoffPage==videoPageGeneration || surfaceScript.isEmpty() ||
+            !preparation.active(android.os.SystemClock.elapsedRealtime()) ||
+            !WebViewFeature.isFeatureSupported(WebViewFeature.MUTE_AUDIO) || !WebViewCompat.isAudioMuted(videoWebView))return;
+        String p="{source:"+js(programSelection.source)+",item:"+js(programSelection.item)+",episode:"+js(programSelection.episode)+"}";
+        videoWebView.evaluateJavascript(surfaceScript+"window.__twSurface?.prepare("+p+")",null);
+    }
     private void clearSurface(){
         roomSurface=false;
         if(videoWebView!=null)videoWebView.evaluateJavascript("window.__twSurface?.stop()",null);

@@ -10,11 +10,14 @@ exports.run=async options=>{
         'cupfox/12/ep2','yhdmoe/12/EP2','blender/12345678-1234-1234-1234-123456789abc/video'
     ]) {
         await check(options,selection,false);
-        if(selection.startsWith('xingchen/'))await check(options,selection,false,true);
+        if(selection.startsWith('xingchen/')){
+            await check(options,selection,false,false,true);
+            await check(options,selection,false,true);
+        }
         if (/^(pkavi|xingchen)\//.test(selection)) await check(options,selection,true);
     }
 };
-async function check({createDesktop,server,until},selection,verify,assist=false){
+async function check({createDesktop,server,until},selection,verify,assist=false,lazy=false){
     const dir=process.env.TW_HLS_FIXTURE||path.resolve(__dirname,'../../.review-artifacts/handoff-hls');
     const resource=url=>{
         const name=path.basename(new URL(url).pathname);
@@ -66,7 +69,19 @@ async function check({createDesktop,server,until},selection,verify,assist=false)
                     }})};
                 ` : ''}
                 };
-                ${assist?'':'startEpisode();'}
+                ${lazy?`
+                    feature.autoplay=false;
+                    feature.muted=false;
+                    preload.hidden=true;
+                    window.waitingStream=new MediaSource();
+                    feature.src=URL.createObjectURL(waitingStream);
+                    feature.addEventListener('play',()=>{
+                        window.startedWithoutGesture=!navigator.userActivation.hasBeenActive;
+                        preload.hidden=false;
+                        feature.autoplay=true;
+                        startEpisode();
+                    },{once:true});
+                `:assist?'':'startEpisode();'}
                 </script>`);
             if(u.pathname==='/hls.js')return new Response(fs.readFileSync(path.resolve(__dirname,'../../static/vendor/hls-1.5.18.min.js')),{headers:{'content-type':'text/javascript'}});
             return resource(req.url.replace(/\/(?:promo|next)\.m3u8/,'/index.m3u8'));
@@ -83,6 +98,10 @@ async function check({createDesktop,server,until},selection,verify,assist=false)
             await source.loadURL(page);
         }
         const frame=()=>source.mainFrame.framesInSubtree.find(f=>f.url==='https://player.example.com/frame');
+        if(lazy){
+            await until('automatic start in a muted child without any click',()=>frame()?.executeJavaScript('window.startedWithoutGesture===true'),15000);
+            assert.ok(source.isAudioMuted() && !c.state().video.getVisible());
+        }
         if(assist){
             await until('web-start option',()=>c.win.webContents.executeJavaScript('!placeholder.hidden && !gateAssist.hidden'),15000);
             await c.win.webContents.executeJavaScript('gateAssist.click()');
@@ -120,6 +139,6 @@ async function check({createDesktop,server,until},selection,verify,assist=false)
             await c.action('resume-builtin');
             assert.ok(c.state().video.getVisible() && !source.isAudioMuted(),'wrong episode must not be adopted even at the same URL');
         }
-        console.log(selection,assist?'web-start':verify?'verification':'automatic','PASS: nested HLS, no prefetch handoff, source paused and room playing.');
+        console.log(selection,lazy?'automatic lazy start':assist?'web-start':verify?'verification':'automatic','PASS: nested HLS, no prefetch handoff, source paused and room playing.');
     }finally{c.close();}
 };

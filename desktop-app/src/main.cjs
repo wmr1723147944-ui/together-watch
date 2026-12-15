@@ -231,6 +231,24 @@ async function createDesktop({ server = policy.SERVER, testSource = '', visible 
         old.wc.removeInsertedCSS(old.css).catch(()=>{});
         old.wc.executeJavaScriptInIsolatedWorld(991,[{code:INLINE+"('restore',"+JSON.stringify(old.token)+")"}]).catch(()=>{});
     }
+    async function prepareWaitingVideo(wc,epoch){
+        const p=currentProgram;
+        const allowed=()=>epoch===videoGeneration && wc===liveContents(video) && currentProgram===p &&
+            !manualWeb && !autoAttempted && scanWindowStarted && Date.now()<resolveUntil && scanTime()>=1 &&
+            eligiblePage() && wc.isAudioMuted() && !wc.isLoadingMainFrame() && !wc.getOwnerBrowserWindow()?.isMinimized();
+        if(!allowed())return;
+        // Only the selected, muted document may ask the site's video to load.
+        // This is not a simulated user gesture or a switch to web playback.
+        if(nestedPlayer()){
+            const frames=wc.mainFrame.frames;
+            if(frames.length>32)return;
+            await Promise.all(frames.filter(f=>sourceAllowed(f.url) && !webOnlyChild(f,wc.mainFrame))
+                .map(f=>timeout(f.executeJavaScript(SURFACE+'true')).catch(()=>false)));
+        }
+        if(!allowed())return;
+        const code=CATALOG_SCRIPT+';'+SURFACE+'window.__twSurface?.prepare('+JSON.stringify(episodeProgram(p))+')';
+        await timeout(wc.executeJavaScript(code));
+    }
     async function useLoadedVideo(expectedBuiltin=null) {
         const wc=liveContents(video),p=currentProgram,epoch=videoGeneration;
         const allowed=()=>wc && !wc.isDestroyed() && wc===liveContents(video) && epoch===videoGeneration && builtin===expectedBuiltin && !manualWeb && !browsing && !pendingEpisode && !selectionFailed && !catalog.protected;
@@ -461,6 +479,8 @@ async function createDesktop({ server = policy.SERVER, testSource = '', visible 
                     : !mainIds.length && wc.mainFrame.framesInSubtree.length>1 ? '嵌入播放器还没提供可用线路。请在原网页点播放后重试。' : '';
                 surfaceScans=surface && !catalog.protected ? (surface===lastSurface?Math.min(2,surfaceScans+1):1) : 0;
                 lastSurface=surface;
+                if(sameEpisode && !playingPreview && players.length===0 && !results.some(r=>r?.data?.waitingSwitch))
+                    await prepareWaitingVideo(wc,epoch).catch(()=>{});
             }
             if (catalog.protected && builtin) { closeBuiltin(); layout(); }
             reportMedia(); return true;

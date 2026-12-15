@@ -45,7 +45,7 @@
             const short=video.duration>30 && video.duration<120 && active && decoded && !video.loop
                 && video.currentTime>0 && video.currentTime<video.duration;
             const feature=visible && video.readyState>=1 && Number.isFinite(video.duration) && (video.duration>=120 || short);
-            if(visible && video.paused && !video.currentTime && !decoded)waitingStart=true;
+            if(visible && video.paused && !video.currentTime && (!decoded || !feature))waitingStart=true;
             if(feature && decoded)decodedFeature=true;
             if(feature)longFormPlayers++;
             else if(active)playingPreview=true;
