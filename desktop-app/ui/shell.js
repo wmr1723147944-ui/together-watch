@@ -39,6 +39,7 @@ $('more').onclick = () => {
 $('leave').onclick = () => window.desktop.action('leave');
 $('finder-catalog').onclick = () => window.desktop.action('discover');
 $('gateOriginal').onclick = () => window.desktop.action('original');
+$('gateAssist').onclick = () => window.desktop.action('assist-play');
 $('resume-builtin').onclick = () => window.desktop.action('resume-builtin');
 $('gateRetry').onclick = () => window.desktop.action('retry-source');
 $('gateChange').onclick = () => window.desktop.action('discover');
@@ -81,6 +82,7 @@ window.desktop.onStatus(data => {
     if(typeof data.updateAvailable==='boolean')for(const id of ['checkUpdates','checkRoomUpdates'])$(id).textContent=data.updateAvailable?'有新版本 · 查看':'检查更新';
     if (typeof data.gate === 'boolean') { gate=data.gate; $('placeholder').hidden=!room || !gate; }
     if (data.gateText) $('gateText').textContent=data.gateText;
+    if (typeof data.canAssist === 'boolean') $('gateAssist').hidden=!data.canAssist;
     if (typeof data.manualWeb === 'boolean') manualWeb=data.manualWeb;
     if (typeof data.canResumeBuiltin === 'boolean') $('resume-builtin').hidden=!data.canResumeBuiltin;
     if (typeof data.builtin === 'boolean') builtin=data.builtin;

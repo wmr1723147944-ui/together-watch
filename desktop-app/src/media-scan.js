@@ -15,7 +15,10 @@
             }
             if (video.mediaKeys || video.__twEncrypted) { result.protected = true; continue; }
             const r = video.getBoundingClientRect();
-            const visible = r.width>=240 && r.height>=130 && !video.ended && !video.error
+            // An iframe can contain a fixed 640px player even when the
+            // embedding page gives the entire frame a 0px or 1px viewport.
+            const utilityFrame=window!==window.top && (window.innerWidth<=1 || window.innerHeight<=1);
+            const visible = !utilityFrame && r.width>=240 && r.height>=130 && !video.ended && !video.error
                 && !video.closest?.('[data-ad="true"],[data-advertisement],.video-ad,.preroll,.vjs-ad-playing,.ima-ad-container')
                 && video.checkVisibility?.({opacityProperty:true,visibilityProperty:true})!==false;
             const sources = video.querySelectorAll('source[src]');

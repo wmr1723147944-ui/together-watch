@@ -39,6 +39,26 @@ function featureIds(players) {
         visible.some(p => p.area > feature.area || (p.id !== feature.id && p.position > 0))) return [];
     return [feature.id];
 }
+// An opaque endpoint can already be playing in Chromium without providing
+// a transferable URL. Its identity stays local, never guess a file type.
+function compatibilitySource(players,ids) {
+    if(ids.length!==1 || ids[0]!=='' || players.length!==1)return '';
+    const p=players[0];
+    if(!p.dom || !p.main || !p.current || !p.featureSize || !p.decoded || p.hls)return '';
+    if(p.blobReady)return p.url;
+    if(!publicMediaUrl(p.url) || preferWeb(p.url) || /\.(ts|m4s|aac|key|mpd)$/i.test(new URL(p.url).pathname))return '';
+    return p.url;
+}
+// An explicit web-start assist needs more evidence than passive discovery:
+// never take over a pause, a preloaded frame or a stationary buffering video.
+function observePlayback(players, ids, previous) {
+    if(ids.length!==1 || !ids[0])return null;
+    const playing=players.filter(p=>p.main && p.current && p.featureSize && p.active);
+    if(playing.length!==1)return null;
+    const {id,decoded,position}=playing[0];
+    if(id!==ids[0] || !decoded || !Number.isFinite(position) || position<=0)return null;
+    return {id,position,advancing:previous?.id===id && position>previous.position};
+}
 class MediaCatalog {
     constructor() { this.reset(); }
     reset() { this.items = new Map(); this.protected = false; this.reason = ''; this.previousMain = ''; this.automaticId = ''; }
@@ -98,4 +118,4 @@ class MediaCatalog {
             label: `${active ? '正在播放 · ' : ''}${label}${duration ? ' · ' + Math.round(duration) + '秒' : ''}`}));
     }
 }
-module.exports = { MediaCatalog, mediaKind, preferWeb, featureIds, webOnlyChild };
+module.exports = { MediaCatalog, mediaKind, preferWeb, featureIds, webOnlyChild, observePlayback, compatibilitySource };

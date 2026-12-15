@@ -1,7 +1,31 @@
 'use strict';
 const test = require('node:test');
 const assert = require('node:assert/strict');
-const { MediaCatalog, mediaKind, preferWeb, featureIds } = require('../src/media-catalog.cjs');
+const { MediaCatalog, mediaKind, preferWeb, featureIds, observePlayback, compatibilitySource } = require('../src/media-catalog.cjs');
+test('only a single decoded public feature without a transferable address can use the existing decoder',()=>{
+    const film={url:'https://media.example.com/play.php?ep=5',id:'',dom:true,main:true,current:true,featureSize:true,decoded:true};
+    const source=(...players)=>compatibilitySource(players,featureIds(players));
+    assert.equal(source(film),film.url);
+    assert.equal(source(film,film),'');
+    for(const change of [{dom:false},{decoded:false},{id:'native'},{hls:true},{current:false},{url:'https://127.0.0.1/movie.php'},
+        {url:'https://iqiyi.com/play.php'},{url:'https://media.example.com/part.ts'}]){
+        assert.equal(source({...film,...change}),'');
+    }
+});
+test('web-start requires two advancing observations of the same single playing feature',()=>{
+    const film={id:'film',main:true,current:true,featureSize:true,active:true,decoded:true,position:6};
+    const first=observePlayback([film],['film']);
+    assert.equal(first.advancing,false);
+    assert.equal(observePlayback([film],['film'],first).advancing,false);
+    const moving={...film,position:7};
+    assert.equal(observePlayback([moving],['film'],first).advancing,true);
+    assert.equal(observePlayback([moving],['film'],{id:'other',position:3}).advancing,false);
+    for(const update of [{position:0},{active:false},{current:false},{decoded:false},{featureSize:false}]){
+        assert.equal(observePlayback([{...moving,...update}],['film'],first),null);
+    }
+    assert.equal(observePlayback([moving,film],['film'],first),null);
+    assert.equal(observePlayback([moving],[],first),null);
+});
 test('nested players: pick a decoded feature alongside an idle preload, never an ambiguous player',()=>{
     const live={id:'feature',main:true,current:true,featureSize:true,area:400000,active:true,decoded:true,position:5};
     const idle={...live,id:'next',active:false,position:0};

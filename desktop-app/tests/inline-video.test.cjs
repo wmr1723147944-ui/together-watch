@@ -6,17 +6,25 @@ function setup(){
     const v={isConnected:true,currentSrc:'blob:https://www.kanju.ai/fixture',duration:2400,readyState:4,controls:false,
         getBoundingClientRect:()=>({width:800,height:450}),getAttribute:k=>attrs.get(k),setAttribute:(k,s)=>attrs.set(k,s),removeAttribute:k=>attrs.delete(k),
         addEventListener:(k,f)=>events.set(k,f),removeEventListener:k=>events.delete(k)};
-    let ready=true,modal=false,videos=[v],audio=[],listener;
+    let ready=true,modal=false,videos=[v],audio=[],listener,frames=[];
     const context=vm.createContext({window:{TogetherWatchCatalogAdapters:{episodeReady:(_d,ep)=>ready&&ep==='ep-1'}},document:{
         addEventListener:(name,fn)=>{listener=fn;},removeEventListener:()=>{listener=null;},
-        querySelector:()=>modal,querySelectorAll:q=>q==='video,audio'?[...videos,...audio]:videos,
+        querySelector:()=>modal,querySelectorAll:q=>q==='video,audio'?[...videos,...audio]:q==='iframe,frame'?frames:videos,
         documentElement:{getAttribute:k=>root.get(k),setAttribute:(k,v)=>root.set(k,v),removeAttribute:k=>root.delete(k)}}});
     v.ownerDocument={defaultView:new EventTarget(),addEventListener(){},removeEventListener(){}};
     vm.runInContext(fs.readFileSync(path.join(__dirname,'../ui/picture-clicks.js'),'utf8'),context);
     const run=(mode,token='test',ep='ep-1')=>vm.runInContext(code+'('+JSON.stringify(mode)+','+JSON.stringify(token)+','+JSON.stringify(ep)+')',context);
     return {v,run,events,root,selected:b=>{ready=b;},modal:b=>{modal=b;},multiple:()=>{videos=[v,{...v}];},
-        audio:a=>{audio=[a];},play:target=>listener?.({target})};
+        frames,audio:a=>{audio=[a];},play:target=>listener?.({target})};
 }
+test('layout ignores utility frames but stops on a visible or ambiguous player',()=>{
+    const t=setup(),frame=size=>({tagName:'IFRAME',src:'https://player.example.com/video',getBoundingClientRect:()=>({width:size,height:size})});
+    t.frames.push(frame(0),frame(1));
+    assert.equal(t.run('frame'),'');assert.equal(t.run('start'),true);
+    t.frames.push(frame(400));
+    assert.equal(t.run('check'),false);assert.equal(t.run('frame'),t.frames[2].src);
+    t.frames.push(frame(300));assert.equal(t.run('frame'),false);
+});
 test('only the selected video can play audio until compatibility mode is released',()=>{
     const t=setup(),other={tagName:'AUDIO',paused:false,pause(){this.paused=true;}};
     t.audio(other);assert.equal(t.run('start'),false);

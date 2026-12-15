@@ -14,16 +14,19 @@ exports.run=async({createDesktop,server,until})=>{
             const u=new URL(request.url);
             if(u.hostname==='fixture.example.com'){
                 const r=await net.fetch(server+'/test-media.mp4');const headers=new Headers(r.headers);headers.set('access-control-allow-origin','*');
+                if(u.pathname==='/episode.php')headers.set('content-type','application/octet-stream');
                 return new Response(r.body,{status:r.status,headers});
             }
             if(name==='embedded' && u.hostname==='www.xingchenys.com')return new Response(
-                '<style>body{margin:0}</style><div id="ad">site panel</div><iframe width="640" height="360" src="https://player.example.com/film"></iframe>',
+                '<style>body{margin:0}</style><div id="ad">site panel</div><iframe hidden></iframe><iframe width="640" height="360" src="https://player.example.com/film"></iframe>',
                 {headers:{'content-type':'text/html'}});
             if(!['www.kanju.ai','kanju.ai','www.xingchenys.com','player.example.com'].includes(u.hostname))return new Response('',{status:404});
             const ep=u.searchParams.get('episode')||'av_ep1';
             return new Response(`<style>body{margin:0}video{width:100%;height:70vh}</style><div id="ad">unrelated site panel</div>
+                <iframe style="display:none"></iframe>
                 <video controls muted preload="auto"></video><button data-directory-episode="${ep}" class="movie-button-primary">第${ep.endsWith('1')?'1':'2'}集</button>
                 <script>(async()=>{const v=document.querySelector('video');
+                    ${name==='xingchen' ? 'v.src="https://fixture.example.com/episode.php";return;' : ''}
                     const blob=await(await fetch('https://fixture.example.com/clip.mp4')).blob();v.src=URL.createObjectURL(blob);
                     ${name==='hls' ? 'window.hls={media:v,url:"https://fixture.example.com/failed.m3u8"};' : ''}
                 })();</script>`,{headers:{'content-type':'text/html','access-control-allow-origin':'*'}});
@@ -41,6 +44,9 @@ exports.run=async({createDesktop,server,until})=>{
             for(const f of [wc.mainFrame,child()])
                 assert.equal(await f.executeJavaScript('getComputedStyle(document.getElementById("ad")).visibility'),'hidden');
             assert.ok(await child().executeJavaScript('document.querySelector("video").controls'));
+            await wc.executeJavaScript('document.querySelector("iframe[hidden]").src="about:blank#refresh"');
+            await delay(1100);
+            assert.ok(c.state().inline && c.state().selected?.frame===child(),'refreshing a hidden helper must not stop the player');
             await child().executeJavaScript('document.body.insertAdjacentHTML("afterbegin",\'<dialog open>Login</dialog>\')');
             await until('child modal revokes playback',()=>!c.state().inline && !c.state().video.getVisible());
             console.log('Embedded blob: decoded frame adopted, outer and inner panels hidden; modal revokes it.');

@@ -38,6 +38,10 @@ test('an unavailable optional binding does not swallow other evidence or the who
 });
 test('Xingchen feature evidence excludes small, hidden, ended and failed players',()=>{
     assert.equal(scan().candidates[0].featureSize,true);
+    for(const [innerWidth,innerHeight] of [[0,0],[1,360],[640,1]]){
+        const c=scan({window:{top:{},innerWidth,innerHeight},video:{paused:false}}).candidates[0];
+        assert.equal(c.main,false);assert.equal(c.active,false);
+    }
     for(const video of [{getBoundingClientRect:()=>({width:160,height:90})},
         {checkVisibility:()=>false},{ended:true},{error:{code:3}}]){
         const c=scan({video}).candidates[0];

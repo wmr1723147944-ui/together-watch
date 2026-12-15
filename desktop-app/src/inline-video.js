@@ -8,8 +8,17 @@
         return true;
     }
     if(mode==='check')return prev?.token===token && prev.valid();
+    function playerFrame(){
+        const frames=[...document.querySelectorAll('iframe,frame')].filter(el=>{
+            const r=el.getBoundingClientRect();
+            return r.width>1 && r.height>1;
+        });
+        if(!frames.length)return '';
+        return frames.length===1 && frames[0].tagName==='IFRAME' && frames[0].src || false;
+    }
+    if(mode==='frame')return playerFrame();
     function confirmed(){
-        if(document.querySelector('dialog[open],[aria-modal="true"],iframe'))return false;
+        if(document.querySelector('dialog[open],[aria-modal="true"]') || playerFrame()!=='')return false;
         const adapters=window.TogetherWatchCatalogAdapters;
         if(!program || program.source==='kanju'){
             if(!adapters?.episodeReady(document,episode))return false;

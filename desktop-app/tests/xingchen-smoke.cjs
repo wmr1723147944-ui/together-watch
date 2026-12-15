@@ -10,10 +10,11 @@ exports.run=async options=>{
         'cupfox/12/ep2','yhdmoe/12/EP2','blender/12345678-1234-1234-1234-123456789abc/video'
     ]) {
         await check(options,selection,false);
+        if(selection.startsWith('xingchen/'))await check(options,selection,false,true);
         if (/^(pkavi|xingchen)\//.test(selection)) await check(options,selection,true);
     }
 };
-async function check({createDesktop,server,until},selection,verify){
+async function check({createDesktop,server,until},selection,verify,assist=false){
     const dir=process.env.TW_HLS_FIXTURE||path.resolve(__dirname,'../../.review-artifacts/handoff-hls');
     const resource=url=>{
         const name=path.basename(new URL(url).pathname);
@@ -49,7 +50,7 @@ async function check({createDesktop,server,until},selection,verify){
                 <video muted id="preload"></video>
                 <script src="/hls.js"></script><script>
                 fetch('/trailer.m3u8');
-                (()=>{
+                window.startEpisode=()=>{
                 const engine=new Hls({enableWorker:false});
                 engine.loadSource('/index.m3u8');engine.attachMedia(feature);
                 const ad=new Hls({enableWorker:false});
@@ -64,7 +65,8 @@ async function check({createDesktop,server,until},selection,verify){
                         tech:()=>({el:()=>feature}),currentSource:()=>({src:'/index.m3u8',type:'application/x-mpegURL'})
                     }})};
                 ` : ''}
-                })();
+                };
+                ${assist?'':'startEpisode();'}
                 </script>`);
             if(u.pathname==='/hls.js')return new Response(fs.readFileSync(path.resolve(__dirname,'../../static/vendor/hls-1.5.18.min.js')),{headers:{'content-type':'text/javascript'}});
             return resource(req.url.replace(/\/(?:promo|next)\.m3u8/,'/index.m3u8'));
@@ -81,6 +83,12 @@ async function check({createDesktop,server,until},selection,verify){
             await source.loadURL(page);
         }
         const frame=()=>source.mainFrame.framesInSubtree.find(f=>f.url==='https://player.example.com/frame');
+        if(assist){
+            await until('web-start option',()=>c.win.webContents.executeJavaScript('!placeholder.hidden && !gateAssist.hidden'),15000);
+            await c.win.webContents.executeJavaScript('gateAssist.click()');
+            await until('same document visible',()=>c.state().video.getVisible() && !source.isAudioMuted());
+            await frame().executeJavaScript('startEpisode()',true);
+        }
         await until(selection+' source frame decodes',()=>frame()?.executeJavaScript('feature.readyState>=2 && feature.duration>=120 && promo.duration>=120 && preload.duration>=120 && preload.paused'));
         if(verify){
             await until('resume option',()=>c.win.webContents.executeJavaScript('!document.getElementById("resume-builtin").hidden'));
@@ -112,6 +120,6 @@ async function check({createDesktop,server,until},selection,verify){
             await c.action('resume-builtin');
             assert.ok(c.state().video.getVisible() && !source.isAudioMuted(),'wrong episode must not be adopted even at the same URL');
         }
-        console.log(selection,verify?'verification':'automatic','PASS: nested HLS, no prefetch handoff, source paused and room playing.');
+        console.log(selection,assist?'web-start':verify?'verification':'automatic','PASS: nested HLS, no prefetch handoff, source paused and room playing.');
     }finally{c.close();}
 };
