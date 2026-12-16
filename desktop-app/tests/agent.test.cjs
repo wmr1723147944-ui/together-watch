@@ -4,7 +4,7 @@ const assert = require('node:assert/strict');
 const vm = require('node:vm');
 const fs = require('node:fs');
 const source = fs.readFileSync(require('node:path').join(__dirname,'../src/player-agent.js'),'utf8');
-function harness(builtin=false) {
+function harness(builtin=false,inline=false) {
     const listeners = new Map(), docListeners = new Map(); let now=100000;
     const v = {isConnected:true,currentTime:0,duration:100,playbackRate:1,readyState:4,paused:true,ended:false,seeking:false,parentElement:null,
         getBoundingClientRect:()=>({left:0,top:0,right:800,bottom:450,width:800,height:450}),
@@ -12,6 +12,7 @@ function harness(builtin=false) {
         play(){this.paused=false; listeners.get('play')?.();return Promise.resolve();},pause(){this.paused=true;listeners.get('pause')?.();},
         getAttribute:()=>null,removeAttribute(){},style:{cssText:'',setProperty(){}}};
     const document={querySelectorAll:q=>q==='video'?[v]:[],addEventListener:(k,f)=>docListeners.set(k,f),removeEventListener:k=>docListeners.delete(k)};
+    if(inline){document.documentElement={getAttribute:()=>'film'};v.getAttribute=()=>'film';}
     const context=vm.createContext({window:{__twBuiltin:builtin},document,Date:{now:()=>now},Promise}); vm.runInContext(source,context);
     const agent=context.window.__twDesktopPlayer; agent.sample();
     return {v,agent,event:k=>listeners.get(k)?.(),intent:(name='pointerdown')=>docListeners.get(name)?.({isTrusted:true}),advance:n=>{now+=n;}};
@@ -56,6 +57,24 @@ test('sync: avoid redundant rate writes, preserve explicit remote rates and manu
             assert.equal(h.agent.sample().events[0].speed,.75);
         }
     }
+});
+test('site clock corrections never leak through a compatible peer, even right after a tap',()=>{
+    const h=harness(false,true);
+    h.agent.apply({type:'state',id:1,speed:1.25,playing:true,seek:false,time:0,issuedAt:100000});
+    h.advance(3000);h.intent();
+    h.v.preservesPitch=h.v.webkitPreservesPitch=false;
+    h.v.playbackRate=1.08;h.event('ratechange');
+    assert.equal(h.v.playbackRate,1.25);
+    assert.ok(h.v.preservesPitch && h.v.webkitPreservesPitch);
+    assert.equal(h.agent.sample().events.length,0);
+    h.v.playbackRate=.94;h.event('waiting');h.event('playing');
+    assert.equal(h.v.playbackRate,1.25);
+    h.v.playbackRate=1.06;
+    assert.equal(h.agent.sample().speed,1.25);
+    assert.equal(h.agent.beginHold(200,100),true);
+    h.v.readyState=2;
+    assert.equal(h.agent.sample().holding,false);
+    assert.equal(h.v.playbackRate,1.25);
 });
 test('remote playback changes never echo as local user controls',async()=>{
     const h=harness(); h.agent.apply({type:'state',id:1,time:20,speed:1,playing:true,seek:true,issuedAt:100000});
@@ -108,7 +127,8 @@ test('fullscreen adds usable controls then restores the source setting',()=>{
 });
 
 test('hold fast-forward preserves room speed then emits exactly one seek on release',()=>{
-    const h=harness();h.v.paused=false;h.v.currentTime=10;h.v.playbackRate=1.5;
+    const h=harness();h.v.paused=false;h.v.currentTime=10;
+    h.agent.apply({type:'state',id:1,speed:1.5,playing:true,seek:false,time:10,issuedAt:100000});
     assert.equal(h.agent.beginHold(200,100),true);assert.equal(h.v.playbackRate,2);
     h.intent();h.event('ratechange');h.v.currentTime=22;
     const during=h.agent.sample();assert.equal(during.speed,1.5);assert.equal(during.time,19);

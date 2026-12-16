@@ -35,6 +35,22 @@ final class NativePlayerController {
     private String error = "";
     private final DanmakuView danmaku;
     private final PlaybackHold hold = new PlaybackHold();
+    private float selectedSpeed = 1f;
+
+    // Only a menu choice or a room command changes the persistent speed.
+    // Avoid restarting the audio processor on every position correction.
+    static void applyTempo(Player target, float speed) {
+        PlaybackParameters current = target.getPlaybackParameters();
+        if (current.speed != speed || current.pitch != 1f)
+            target.setPlaybackParameters(new PlaybackParameters(speed, 1f));
+    }
+    private void chooseSpeed(float speed) {
+        if (!Float.isFinite(speed) || speed < .25f || speed > 4f || player == null) return;
+        endHold(false);
+        selectedSpeed = speed;
+        applyTempo(player, speed);
+        event("speed");
+    }
     private Consumer<Player> playerChanged = ignored -> {};
     private final FailureListener playbackFailure;
     private final android.os.Handler handler=new android.os.Handler(android.os.Looper.getMainLooper());
@@ -137,6 +153,7 @@ final class NativePlayerController {
     private void open(String url,PlaybackRequestHeaders.Snapshot headers,double initialPosition,boolean hls,boolean direct) {
         release();
         directOutput=direct;
+        selectedSpeed=1f;
         session++;
         error = "";
         appliedCommand = 0;
@@ -193,9 +210,11 @@ final class NativePlayerController {
                     handler.post(()->{
                         if(current!=player)return;
                         boolean playing=current.getPlayWhenReady(),wasSuspended=suspended;
-                        float volume=current.getVolume(),speed=current.getPlaybackParameters().speed;
+                        float volume=current.getVolume(),speed=selectedSpeed;
                         open(url,headers,current.getCurrentPosition()/1000.0,hls,true);
-                        player.setVolume(volume);player.setPlaybackSpeed(speed);
+                        player.setVolume(volume);
+                        selectedSpeed=speed;
+                        applyTempo(player, speed);
                         if(wasSuspended)pauseLocally();else player.setPlayWhenReady(playing);
                         listener.onStatus("此设备无法启用图像处理，已用原画继续本集");
                     });
@@ -218,15 +237,19 @@ final class NativePlayerController {
             @Override public void seekTo(long position) { super.seekTo(position); event("seek"); }
             @Override public void seekTo(int index, long position) { super.seekTo(index, position); event("seek"); }
             @Override public void setPlaybackParameters(PlaybackParameters parameters) {
-                super.setPlaybackParameters(parameters); event("speed");
+                if (player==current) chooseSpeed(parameters.speed);
             }
-            @Override public void setPlaybackSpeed(float speed) { super.setPlaybackSpeed(speed); event("speed"); }
+            @Override public void setPlaybackSpeed(float speed) { if (player==current) chooseSpeed(speed); }
         };
         // The display and controls must share the same wrapper on every open,
         // including decoder fallback. Before this point release() left the view empty.
         view.setPlayer(uiPlayer);
         playerChanged.accept(uiPlayer);
         MediaItem.Builder item=new MediaItem.Builder().setUri(url);
+        // Rolling playlists must not locally chase a live edge by speeding
+        // up or slowing down between room commands.
+        item.setLiveConfiguration(new MediaItem.LiveConfiguration.Builder()
+            .setMinPlaybackSpeed(1f).setMaxPlaybackSpeed(1f).build());
         if(hls)item.setMimeType(androidx.media3.common.MimeTypes.APPLICATION_M3U8);
         player.setMediaItem(item.build());
         if (Double.isFinite(initialPosition) && initialPosition > 0) player.seekTo((long) (initialPosition * 1000));
@@ -264,15 +287,15 @@ final class NativePlayerController {
     }
     boolean beginHold() {
         if (player == null || !player.isPlaying() || pendingState != null || events.length() > 0) return false;
-        if (!hold.begin(player.getCurrentPosition()/1000.0, player.getPlaybackParameters().speed)) return false;
-        player.setPlaybackSpeed((float)hold.boosted);
+        if (!hold.begin(player.getCurrentPosition()/1000.0, selectedSpeed)) return false;
+        applyTempo(player,(float)hold.boosted);
         return true;
     }
     void endHold(boolean commit) {
         if (!hold.active || player == null) { hold.reset(); return; }
         double roomTime=hold.roomTime(player.getCurrentPosition()/1000.0), speed=hold.speed;
         hold.reset();
-        player.setPlaybackSpeed((float)speed);
+        applyTempo(player,(float)speed);
         if (commit) event("seek");
         else player.seekTo((long)(roomTime*1000));
     }
@@ -306,7 +329,7 @@ final class NativePlayerController {
         if (events.length() >= 16) events = new JSONArray();
         JSONObject event = new JSONObject();
         put(event, "type", type); put(event, "time", player.getCurrentPosition() / 1000.0);
-        put(event, "speed", player.getPlaybackParameters().speed);
+        put(event, "speed", selectedSpeed);
         events.put(event);
     }
 
@@ -316,6 +339,7 @@ final class NativePlayerController {
         put(result, "session", session);
         if (player == null) return result;
         if (hold.active && !player.isPlaying()) endHold(player.getPlaybackState() == Player.STATE_ENDED);
+        if (!hold.active) applyTempo(player,selectedSpeed);
         double actualTime = player.getCurrentPosition()/1000.0;
         put(result, "time", hold.roomTime(actualTime));
         put(result, "holding", hold.active);
@@ -323,7 +347,7 @@ final class NativePlayerController {
         put(result, "visualSpeed", player.getPlaybackParameters().speed);
         long duration = player.getDuration();
         put(result, "duration", duration == C.TIME_UNSET ? 0 : Math.max(0, duration) / 1000.0);
-        put(result, "speed", hold.active ? hold.speed : player.getPlaybackParameters().speed);
+        put(result, "speed", selectedSpeed);
         put(result, "playing", player.getPlayWhenReady() && player.getPlaybackState() != Player.STATE_ENDED);
         put(result, "ready", firstFrame && (player.getPlaybackState() == Player.STATE_READY || player.getPlaybackState() == Player.STATE_ENDED));
         put(result, "seeking", pendingState != null);
@@ -360,7 +384,8 @@ final class NativePlayerController {
             if (duration != C.TIME_UNSET) position = Math.min(position, duration);
             player.seekTo(Math.max(0, position));
         }
-        player.setPlaybackSpeed((float) Math.max(0.25, Math.min(4, speed)));
+        selectedSpeed=(float) Math.max(0.25, Math.min(4, speed));
+        applyTempo(player,selectedSpeed);
         player.setPlayWhenReady(playing);
         appliedCommand = id;
     }

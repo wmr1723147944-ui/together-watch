@@ -126,7 +126,7 @@
         }, 20000);
         if (item.kind === 'hls' && window.Hls?.isSupported()) {
             // Start conservatively; adapt upwards after measured throughput.
-            hls = new Hls({ enableWorker: true, emeEnabled: false, maxBufferLength: 30, maxMaxBufferLength:30, startLevel: 0,
+            hls = new Hls({ enableWorker: true, emeEnabled: false, maxLiveSyncPlaybackRate:1, maxBufferLength: 30, maxMaxBufferLength:30, startLevel: 0,
                 xhrSetup(xhr) { xhr.withCredentials = false; } });
             if (Hls.Events.FRAG_BUFFERED) hls.on(Hls.Events.FRAG_BUFFERED,()=>{
                 if(id===loadId && !failed)adaptBuffer(hls);
@@ -226,8 +226,17 @@
         menu.hidePopover();
         return true;
     }
-    document.addEventListener('mousemove',pointerControls);document.addEventListener('pointerdown',pointerControls);
-    document.addEventListener('pointerup',pointerControls);
+    // Capture pointer input before picture gestures. Touch/pen input need
+    // not generate a compatibility mousemove after switching displays.
+    for(const name of ['pointermove','pointerdown','pointerup','mousemove'])
+        document.addEventListener(name,pointerControls,true);
+    window.addEventListener('focus',showControls);
+    document.addEventListener('fullscreenchange',()=>{
+        // A native video-only fullscreen is in the browser's top layer;
+        // our sibling footer cannot be painted over it.
+        video.controls=document.fullscreenElement===video;
+        showControls();
+    });
     document.addEventListener('mouseleave',hideControls);
     document.addEventListener('keydown',event=>{
         // Only keyboard navigation pins focused controls. Mouse-click focus

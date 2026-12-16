@@ -4,23 +4,32 @@
     let video = null, events = [], serial = 0, appliedCommand = 0, pending = null;
     let blocked = false, suppressUntil = 0, userUntil = 0, cleanup = [], focused = null;
     let holding = null, holdMuteUntil = 0;
-    // In the built-in player only the speed menu, a room command or a local
-    // hold should change the clock. Do not send decoder rate resets to peers.
+    // A decoder's temporary clock (including live catch-up) isn't a user
+    // speed selection. Never put that clock in room snapshots.
     const builtin = !!window.__twBuiltin;
     let selectedRate = 1;
+    const inlineToken = () => document.documentElement?.getAttribute?.('data-tw-inline-mode');
+    function manualRate() {
+        if (builtin || focused?.bar || Date.now() > userUntil) return false;
+        // In a cropped view the only remaining menu is the browser's own.
+        // A tap anywhere else is not permission to relay a site's catch-up rate.
+        return !inlineToken() || (video.controls && document.activeElement===video &&
+            [.25,.5,.75,1,1.25,1.5,1.75,2].includes(video.playbackRate));
+    }
     function preservePitch() {
-        if (video.preservesPitch === false) video.preservesPitch = true;
+        for (const key of ['preservesPitch','webkitPreservesPitch','mozPreservesPitch'])
+            if (video[key] === false) video[key] = true;
     }
     function setRate(rate) {
         preservePitch();
         if (video.playbackRate !== rate) video.playbackRate = rate;
     }
     function checkRate() {
-        if (builtin && !holding) setRate(selectedRate);
+        if (!holding && !manualRate()) setRate(selectedRate);
         else preservePitch();
     }
     function seekTo(time) {
-        if (!builtin || !video || !Number.isFinite(time) || !Number.isFinite(video.duration)) return false;
+        if (!(builtin || focused?.bar) || !video || !Number.isFinite(time) || !Number.isFinite(video.duration)) return false;
         endHold(false, false);
         pending = null;
         const target = Math.max(0, Math.min(time, video.duration));
@@ -33,7 +42,7 @@
         return true;
     }
     function chooseSpeed(rate) {
-        if (!builtin || !video || !Number.isFinite(rate) || rate < .25 || rate > 4) return false;
+        if (!(builtin || focused?.bar) || !video || !Number.isFinite(rate) || rate < .25 || rate > 4) return false;
         endHold(false);
         if (rate !== selectedRate) {
             selectedRate = rate;
@@ -56,33 +65,45 @@
         for (const remove of cleanup) remove();
         cleanup = []; video = next; serial++; events = []; pending = null; appliedCommand = 0;
         if (!video) return;
-        selectedRate = video.playbackRate;
-        preservePitch();
+        userUntil = holdMuteUntil = 0;
+        selectedRate = 1;
+        checkRate();
         window.__twDanmakuOverlay?.clear();
         const listen = (target, name, fn) => { target.addEventListener(name, fn, true); cleanup.push(() => target.removeEventListener(name, fn, true)); };
         const intent = event => { if (event.isTrusted) userUntil = Date.now() + 1400; };
         for (const name of ['pointerdown', 'pointerup', 'keydown', 'keyup']) listen(document, name, intent);
-        listen(video, 'loadedmetadata', () => { endHold(false, false); checkRate(); serial++; pending = null; events = []; });
+        listen(video, 'loadedmetadata', () => { endHold(false, false); userUntil=0; checkRate(); serial++; pending = null; events = []; });
+        for (const name of ['playing','canplay','waiting']) listen(video, name, checkRate);
         for (const [name, type] of [['play','play'],['pause','pause'],['seeked','seek'],['ratechange','speed']]) {
             listen(video, name, () => {
                 checkRate();
-                if (builtin && (type === 'speed' || type === 'seek')) return;
+                if (type === 'speed' && (!manualRate() || video.playbackRate === selectedRate)) return;
+                if ((builtin || focused?.bar) && type === 'seek') return;
                 if (holding || (Date.now() < holdMuteUntil && (type === 'speed' || type === 'seek'))) return;
                 if (Date.now() > userUntil && (pending || Date.now() < suppressUntil)) return;
                 // Ignore source-script buffering/advert autoplay. Explicit page
                 // controls (trusted pointer/key intent) still synchronize.
                 if (Date.now() > userUntil) return;
                 pending = null; blocked = false;
-                events.push({ type, time: video.currentTime, speed: video.playbackRate });
+                if (type === 'speed') {
+                    const rate = video.playbackRate;
+                    if (!Number.isFinite(rate) || rate < .25 || rate > 4) return;
+                    selectedRate = rate; // Manual original-page speed menu only.
+                }
+                events.push({ type, time: video.currentTime, speed: selectedRate });
                 if (events.length > 16) events.shift();
             });
         }
     }
+    function bindInline(mark) {
+        bind(videos(document).find(v=>v.getAttribute('data-tw-inline')===mark) || null);
+    }
     function sample() {
-        const inlineToken=document.documentElement?.getAttribute?.('data-tw-inline-mode');
-        if(inlineToken)bind(videos(document).find(v=>v.getAttribute('data-tw-inline')===inlineToken) || null);
+        const mark=inlineToken();
+        if(mark)bindInline(mark);
         else if (!video?.isConnected || !area(video)) bind(videos(document).filter(v => area(v)).sort((a,b) => area(b)-area(a))[0] || null);
         if (!video) return null;
+        if(mark && !focused?.bar && !video.controls) video.controls=true;
         checkRate();
         if (holding && video.ended) endHold(true);
         else if (holding && (video.paused || video.readyState < 3 || Math.abs(video.playbackRate-holding.boosted)>.01)) endHold(false);
@@ -91,7 +112,7 @@
             if (Math.abs(video.currentTime - expected) < 1.5 || Date.now() - pending.at > 15000) pending = null;
         }
         const result = { serial, area: area(video), time: holdTime(), duration: Number.isFinite(video.duration) ? video.duration : 0,
-            speed: holding ? holding.speed : video.playbackRate, playing: !video.paused && !video.ended,
+            speed: selectedRate, playing: !video.paused && !video.ended,
             holding: !!holding, visualTime: video.currentTime, visualSpeed: video.playbackRate,
             ready: video.readyState >= 3, seeking: video.seeking || !!pending,
             appliedCommand, blocked, events };
@@ -129,7 +150,7 @@
     }
     function beginHold(x, y, fullscreen = false) {
         if (!canHold(x,y,fullscreen)) return false;
-        holding={start:video.currentTime,speed:video.playbackRate,boosted:Math.max(2,video.playbackRate)};
+        holding={start:video.currentTime,speed:selectedRate,boosted:Math.max(2,selectedRate)};
         userUntil=0;holdMuteUntil=Date.now()+500;
         setRate(holding.boosted);
         if (builtin) window.__twBuiltin.holding?.(true);
@@ -144,7 +165,94 @@
         if (commit) events.push({type:'seek',time:video.currentTime,speed});
         else if (restorePosition) video.currentTime=time;
     }
-    function focus(enabled, crop) {
+    // App fullscreen keeps the original decoder in place. Site toolbars
+    // outside the video are cropped; some sites also disable native controls.
+    // Keep our row separate from page styles, scripts and room credentials.
+    function fullscreenBar(v) {
+        const host = document.createElement('div');
+        host.setAttribute('data-tw-playback-bar','');
+        host.style.cssText='all:initial!important;display:block!important;position:fixed!important;inset:auto 0 0!important;z-index:2147483647!important;visibility:visible!important;pointer-events:none!important';
+        const root=host.attachShadow({mode:'open'});
+        const row=document.createElement('div');
+        row.style.cssText='display:flex;align-items:center;gap:12px;box-sizing:border-box;padding:26px max(16px,env(safe-area-inset-right)) max(10px,env(safe-area-inset-bottom)) max(16px,env(safe-area-inset-left));background:linear-gradient(transparent,#000c);color:white;font:14px system-ui;pointer-events:auto;color-scheme:dark';
+        root.appendChild(row);
+        function add(tag,label,css) {
+            const el=document.createElement(tag);
+            el.setAttribute('aria-label',label);
+            el.style.cssText='font:inherit;color:inherit;cursor:pointer;border:0;border-radius:8px;background:#2229;height:40px;min-width:0;accent-color:#dbbbff;'+css;
+            row.appendChild(el);
+            return el;
+        }
+        const play=add('button','播放','width:54px');
+        const time=add('span','播放时间','height:auto;white-space:nowrap;background:none;cursor:default;font-variant-numeric:tabular-nums');
+        const seek=add('input','播放进度','flex:1;width:0;margin:0');
+        seek.type='range';seek.min='0';seek.step='0.1';
+        const speed=add('select','播放倍速','width:68px');
+        const mute=add('button','静音','width:54px');
+        const volume=add('input','音量','width:clamp(56px,9vw,110px);margin:0');
+        volume.type='range';volume.min='0';volume.max='1';volume.step='0.01';
+        const clock=t=>Math.floor(t/60)+':'+String(Math.floor(t%60)).padStart(2,'0');
+        function option(rate){
+            const el=document.createElement('option');
+            el.value=String(rate);el.textContent=rate+'×';speed.appendChild(el);
+        }
+        for(const rate of [.5,.75,1,1.25,1.5,1.75,2])option(rate);
+        let timer,dragging=false,pressed=false;
+        function render() {
+            const duration=Number.isFinite(v.duration)?v.duration:0;
+            play.textContent=v.paused?'播放':'暂停';play.setAttribute('aria-label',play.textContent);
+            mute.textContent=v.muted || !v.volume?'开声':'静音';mute.setAttribute('aria-label',mute.textContent);
+            volume.value=String(v.muted?0:v.volume);
+            volume.style.display=window.innerWidth<560?'none':'block';
+            seek.disabled=!duration;
+            if(!dragging){seek.max=String(duration);seek.value=String(v.currentTime);}
+            time.textContent=clock(dragging?Number(seek.value):v.currentTime)+' / '+clock(duration);
+            if(!Array.from(speed.options).some(o=>Number(o.value)===selectedRate))option(selectedRate);
+            speed.value=String(selectedRate);
+        }
+        function wake(){
+            clearTimeout(timer);
+            if(row.hidden)render();
+            row.hidden=false;row.style.display='flex';
+            timer=setTimeout(()=>{
+                if(pressed || dragging || root.activeElement?.matches(':focus-visible'))return;
+                row.hidden=true;row.style.display='none';
+            },2600);
+        }
+        play.onclick=()=>{if(v.paused)v.play().catch(()=>{blocked=true;});else v.pause();wake();};
+        mute.onclick=()=>{
+            if(!v.volume){v.volume=.5;v.muted=false;}
+            else v.muted=!v.muted;
+            wake();
+        };
+        volume.oninput=()=>{v.volume=Number(volume.value);v.muted=false;wake();};
+        speed.onchange=()=>{chooseSpeed(Number(speed.value));wake();};
+        seek.oninput=()=>{dragging=true;render();};
+        seek.onchange=()=>{dragging=false;seekTo(Number(seek.value));wake();};
+        row.onpointerdown=()=>{pressed=true;};
+        row.onfocusin=row.onfocusout=wake;
+        const release=event=>{
+            if(event.type==='pointercancel')dragging=false;
+            pressed=false;wake();
+        };
+        const listeners=[
+            [document,'pointermove',wake],[document,'mousemove',wake],[document,'pointerdown',wake],
+            [document,'pointerup',release],[document,'pointercancel',release],[document,'keydown',wake],
+            [v,'timeupdate',render],[v,'play',render],[v,'pause',render],[v,'ratechange',render],[v,'volumechange',render]
+        ];
+        document.documentElement.appendChild(host);
+        for(const [el,name,fn] of listeners)el.addEventListener(name,fn,true);
+        v.controls=false;
+        render();wake();
+        return {wake,remove(){
+            for(const [el,name,fn] of listeners)el.removeEventListener(name,fn,true);
+            host.remove();
+            clearTimeout(timer);
+        }};
+    }
+    function focus(enabled, crop, fullscreen=false) {
+        // Android can enter fullscreen before its first timing poll.
+        if(enabled && inlineToken())bindInline(inlineToken());
         if (!video) return false;
         if (enabled && !focused) {
             focused = { video, videoStyle: video.getAttribute('style'), controls: video.controls, ancestors: [] };
@@ -159,10 +267,20 @@
                 node.style.setProperty('overflow', 'visible', 'important');
                 node = node.parentElement;
             }
-            video.style.cssText += ';position:fixed!important;inset:0!important;width:100vw!important;height:100vh!important;max-width:none!important;max-height:none!important;z-index:2147483647!important;background:black!important';
+            video.style.cssText += ';position:fixed!important;inset:0!important;width:100vw!important;height:100vh!important;max-width:none!important;max-height:none!important;z-index:2147483647!important;background:black!important;pointer-events:auto!important';
         }
-        if (enabled) video.style.setProperty('object-fit', crop ? 'cover' : 'contain', 'important');
+        if (enabled) {
+            video.style.setProperty('object-fit', crop ? 'cover' : 'contain', 'important');
+            if(fullscreen && !document.fullscreenElement) {
+                focused.bar ??= fullscreenBar(video);
+                focused.bar.wake();
+            } else {
+                focused.bar?.remove();focused.bar=null;
+                video.controls=true;
+            }
+        }
         else if (focused) {
+            focused.bar?.remove();
             const restore = (node, value) => { if (value === null) node.removeAttribute('style'); else node.setAttribute('style', value); };
             restore(focused.video, focused.videoStyle);
             focused.video.controls = focused.controls;

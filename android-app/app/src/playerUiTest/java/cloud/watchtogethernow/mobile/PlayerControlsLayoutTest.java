@@ -143,6 +143,37 @@ public class PlayerControlsLayoutTest {
         assertTrue(fullscreen);
     }
 
+    @Test public void fullscreenTapWakesEntireRowAfterRepeatedTimeouts() {
+        controls.setFullscreenButtonState(true);
+        landscapeInsets(120,0);
+        for(int i=0;i<2;i++){
+            controls.hide();
+            layout(2362,1080);
+            assertFalse(controls.isShowing());
+            tap(1180,540);
+            layout(2362,1080);
+            assertTrue(controls.isShowing());
+            for(String label:new String[]{"退出全屏","播放进度","画质增强","暂停","弹","倍速","选集","锁屏"})bounds(label);
+        }
+    }
+
+    @Test public void pitchIsRepairedAndUnchangedSpeedIsNotReapplied() {
+        PlaybackParameters[] current={new PlaybackParameters(1.25f,.9f)};
+        int[] writes={0};
+        Player target=(Player)Proxy.newProxyInstance(Player.class.getClassLoader(),new Class[]{Player.class},
+            (proxy,method,args)->switch(method.getName()){
+                case "getPlaybackParameters" -> current[0];
+                case "setPlaybackParameters" -> {current[0]=(PlaybackParameters)args[0];writes[0]++;yield null;}
+                default -> throw new AssertionError(method.getName());
+            });
+        for(float rate:new float[]{1.25f,1.25f,2f,1.25f,1.25f}){
+            NativePlayerController.applyTempo(target,rate);
+            assertEquals(rate,current[0].speed,0);
+            assertEquals(1f,current[0].pitch,0);
+        }
+        assertEquals(3,writes[0]);
+    }
+
     @Test public void rotateResizeAndRestoreWithoutLosingActions() {
         layout(1080,1038);
         controls.setFullscreenButtonState(true);

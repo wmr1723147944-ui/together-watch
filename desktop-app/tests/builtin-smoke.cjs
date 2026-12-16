@@ -309,6 +309,10 @@ exports.run = async ({createDesktop, server, output, until}) => {
         await aw.executeJavaScript("document.getElementById('picture').focus()");
         await delay(2800);
         assert.equal(await aw.executeJavaScript('getComputedStyle(document.querySelector("footer")).opacity'),'0','mouse focus must not pin fullscreen controls');
+        await aw.executeJavaScript("video.addEventListener('mousemove', e=>e.stopPropagation(), {once:true});true");
+        await aw.debugger.sendCommand('Input.dispatchMouseEvent',{type:'mouseMoved',x:320,y:210});
+        await until('fullscreen movement wakes dismissed controls',()=>aw.executeJavaScript('getComputedStyle(document.querySelector("footer")).opacity==="1"'));
+        await checkBar('toolbar-full-wake');
         assert.ok(await aw.executeJavaScript('document.documentElement.scrollHeight<=innerHeight+1 && document.documentElement.scrollWidth<=innerWidth+1'),'no fullscreen scrollbar');
         await aw.debugger.sendCommand('Input.dispatchKeyEvent',{type:'keyDown',key:'Tab',code:'Tab',windowsVirtualKeyCode:9});
         await aw.debugger.sendCommand('Input.dispatchKeyEvent',{type:'keyUp',key:'Tab',code:'Tab',windowsVirtualKeyCode:9});

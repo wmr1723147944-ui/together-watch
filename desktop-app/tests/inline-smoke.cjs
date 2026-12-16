@@ -93,7 +93,26 @@ exports.run=async({createDesktop,server,until})=>{
         }
         await control(b,'const v=document.querySelector("video");v.currentTime=17;v.pause()');
         await until('compatible reverse seek/pause',()=>aw.executeJavaScript('Math.abs(document.querySelector("video").currentTime-17)<1 && document.querySelector("video").paused'));
-        await a.toggleFullscreen(true);assert.equal(a.state().full,true);await a.toggleFullscreen(false);
+        await aw.executeJavaScript(`document.querySelector('style').textContent+='video::-webkit-media-controls{display:none!important}';true`);
+        await a.toggleFullscreen(true);assert.equal(a.state().full,true);
+        const row='document.querySelector("[data-tw-playback-bar]")?.shadowRoot.querySelector("div")';
+        await until('compatibility fullscreen toolbar',()=>aw.executeJavaScript(row+'?.offsetHeight>0'));
+        await until('compatibility toolbar auto-hides',()=>aw.executeJavaScript(row+'?.offsetHeight===0'));
+        await aw.debugger.sendCommand('Input.dispatchMouseEvent',{type:'mouseMoved',x:110,y:120});
+        await until('mouse wakes compatibility toolbar',()=>aw.executeJavaScript(row+'?.offsetHeight>0'));
+        const button=await aw.executeJavaScript(`(()=>{const el=${row}.querySelector('button');
+            const r=el.getBoundingClientRect(),x=r.left+r.width/2,y=r.top+r.height/2;
+            return {x,y,hit:el.getRootNode().elementFromPoint(x,y)===el};})()`);
+        assert.ok(button.hit,'play button is above the picture and accepts clicks');
+        for(const type of ['mousePressed','mouseReleased'])
+            await aw.debugger.sendCommand('Input.dispatchMouseEvent',{type,button:'left',x:button.x,y:button.y,clickCount:1});
+        await until('compatibility toolbar starts peer',()=>bw.executeJavaScript('!document.querySelector("video").paused'));
+        await aw.executeJavaScript('const movie=document.querySelector("video");movie.preservesPitch=false;movie.playbackRate=1.08;true');
+        await until('reject source clock change',()=>aw.executeJavaScript('movie.preservesPitch && movie.playbackRate===1'));
+        await delay(3200);
+        assert.equal(await bw.executeJavaScript('document.querySelector("video").playbackRate'),1);
+        await a.toggleFullscreen(false);
+        assert.ok(await aw.executeJavaScript('!document.querySelector("[data-tw-playback-bar]") && movie.controls'));
         await a.action({type:'source',source:server+'/discover/play/kanju/av_fixture/ep-av_ep2'});
         await until('compatible guest follows episode',()=>b.state().inline && bw.getURL().includes('episode=av_ep2'),35000);
         assert.equal(a.state().current.room,room);assert.equal(b.state().current.room,room);

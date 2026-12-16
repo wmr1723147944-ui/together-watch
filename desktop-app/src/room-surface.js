@@ -55,6 +55,7 @@
             scope+' [data-tw-inline="'+mark+'"]{visibility:visible!important;pointer-events:auto!important;position:fixed!important;inset:0!important;'+
             'margin:0!important;padding:0!important;border:0!important;width:100vw!important;height:100vh!important;max-width:none!important;max-height:none!important;'+
             'z-index:2147483647!important;background:black!important;object-fit:contain!important}'+
+            scope+' video[data-tw-inline="'+mark+'"][controls]::-webkit-media-controls{display:flex!important;visibility:visible!important;pointer-events:auto!important}'+
             scope+' canvas[data-tw-overlay="'+mark+'"]{visibility:visible!important}';
         (document.head||root).appendChild(style);
         if(!style.sheet){style.remove();return false;}
@@ -74,6 +75,7 @@
             (video ? !el.mediaKeys && !el.__twEncrypted && !el.error && !el.srcObject && el.currentSrc===src : el.src===src)
             && framesInLayout().length===(video?0:1);
         surface={el,valid,clear(){
+            if(video)window.__twDesktopPlayer?.focus?.(false,false);
             document.removeEventListener('play',pauseOther,true);
             for(const event of events)el.removeEventListener(event,invalidate);
             if(invalid)el.style.setProperty('visibility',priorVisibility,priority);
@@ -137,6 +139,7 @@
                 if(!surface || !surface.valid() || !last || id!==data.id)return;
                 const agent=window.__twDesktopPlayer;
                 if(data.type==='sample')port.postMessage({type:'sample',id,value:agent.sample()});
+                if(data.type==='fullscreen')agent.focus(data.enabled===true,false,true);
                 if(data.type==='park')agent.park();
                 if(data.type==='apply'){
                     const c=data.command;
@@ -223,6 +226,11 @@
         return true;
     }
     window.__twSurface={prepare,probe,valid,stop,get remote(){return !!surface && !!link;},
+        fullscreen(enabled){
+            if(!valid())return;
+            if(link)link.port.postMessage({type:'fullscreen',id:identity,enabled:enabled===true});
+            else window.__twDesktopPlayer?.focus(enabled===true,false,true);
+        },
         mayAssist(p){return !surface && !blocked() && matches(p);},
         sample(){
             if(!link || !valid())return null;

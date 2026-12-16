@@ -219,6 +219,8 @@ async function createDesktop({ server = policy.SERVER, testSource = '', visible 
             pendingSurface.executeJavaScript('window.__twSurface?.stop()').catch(()=>{});
         pendingSurface=null;
         const old=inline;if(!old)return;
+        if(selected && !selected.frame.isDestroyed())
+            selected.frame.executeJavaScript('window.__twDesktopPlayer?.focus(false,false)').catch(()=>{});
         inline=null;selected=null;
         video?.setVisible(false);
         if(old.wc.isDestroyed())return;
@@ -290,6 +292,7 @@ async function createDesktop({ server = policy.SERVER, testSource = '', visible 
             root+' body *,'+root+' body *::before,'+root+' body *::after{visibility:hidden!important;pointer-events:none!important}',
             root+' *:has('+mark+'){transform:none!important;contain:none!important;overflow:visible!important}',
             root+' '+mark+'{visibility:visible!important;pointer-events:auto!important;position:fixed!important;inset:0!important;width:100vw!important;height:100vh!important;max-width:none!important;max-height:none!important;z-index:2147483647!important;object-fit:contain!important;background:black!important}',
+            root+' '+mark+'[controls]::-webkit-media-controls{display:flex!important;visibility:visible!important;pointer-events:auto!important}',
             root+' canvas[data-tw-overlay="'+token+'"]{visibility:visible!important}'
         ].join('\n'),{cssOrigin:'user'});
         let adopted=false;
@@ -690,7 +693,9 @@ async function createDesktop({ server = policy.SERVER, testSource = '', visible 
         }
         if (!selected) return;
         try {
-            await timeout(selected.frame.executeJavaScript(`window.__twDesktopPlayer?.focus(${Boolean(enabled)},${crop})`));
+            await timeout(selected.frame.executeJavaScript(`window.__twDesktopPlayer?.focus(${Boolean(enabled)},${crop},${full})`));
+            // The verified inline surface already sizes the entire frame path.
+            if(inline)return;
             // Expand the iframe chain as well as its video, without rewriting
             // cross-origin security headers or moving content between sites.
             let child = selected.frame;

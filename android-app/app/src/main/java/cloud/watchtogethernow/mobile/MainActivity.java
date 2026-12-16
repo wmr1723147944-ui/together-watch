@@ -1356,6 +1356,7 @@ public final class MainActivity extends ComponentActivity {
         videoWebView.evaluateJavascript(surfaceScript+"window.__twSurface?.prepare("+p+")",null);
     }
     private void clearSurface(){
+        if(fullscreenView!=null && fullscreenView==videoWebView)hideFullscreenVideo();
         roomSurface=false;
         if(videoWebView!=null)videoWebView.evaluateJavascript("window.__twSurface?.stop()",null);
     }
@@ -1770,6 +1771,7 @@ public final class MainActivity extends ComponentActivity {
         public void onPageStarted(WebView view, String url, Bitmap favicon) {
             super.onPageStarted(view, url, favicon);
             if(roomSurface){
+                if(fullscreenView==videoWebView)hideFullscreenVideo();
                 roomSurface=false;preferWebThisPage=false;
                 readyWebSamples=0;mediaCandidates.clear();
                 preparation.start(android.os.SystemClock.elapsedRealtime());
@@ -2184,6 +2186,17 @@ public final class MainActivity extends ComponentActivity {
                 if(nativePlayer.gestureToggle(tapSession))playerControls.show();
                 return true;
             }
+            // The view may have been reattached or covered during rotation.
+            // Wake it on this tap, without also delivering a delayed click
+            // which would immediately toggle it off again.
+            if(tap && nativeFullscreen && holdNativeMode && doubleTapSession==tapSession
+                && !playerControls.isShowing()
+                && Math.hypot(event.getRawX()-holdX,event.getRawY()-holdY)<=ViewConfiguration.get(this).getScaledTouchSlop()){
+                MotionEvent cancel=MotionEvent.obtain(event);cancel.setAction(MotionEvent.ACTION_CANCEL);
+                super.dispatchTouchEvent(cancel);cancel.recycle();
+                playerControls.show();
+                return true;
+            }
             boolean handled=super.dispatchTouchEvent(event);
             if(tap && fullscreenView!=null) {
                 if(fullscreenControls!=null && fullscreenControls.getVisibility()==View.VISIBLE)hideFullscreenUi.run();
@@ -2303,7 +2316,7 @@ public final class MainActivity extends ComponentActivity {
         finishPlayerHold(false);
         exitNativeFullscreen();
         if (fullscreenView != null) {
-            callback.onCustomViewHidden();
+            if(callback!=null)callback.onCustomViewHidden();
             return;
         }
         fullscreenView = view;
@@ -2311,12 +2324,14 @@ public final class MainActivity extends ComponentActivity {
         fullscreenCallback = callback;
         mainContent.setVisibility(View.GONE);
         setupPanel.setVisibility(View.GONE);
+        if(view==videoWebView)videoContainer.removeView(view);
         fullscreenContainer.addView(view, new FrameLayout.LayoutParams(
             ViewGroup.LayoutParams.MATCH_PARENT,
             ViewGroup.LayoutParams.MATCH_PARENT
         ));
         fullscreenContainer.setVisibility(View.VISIBLE);
         enterImmersive();
+        if(view==videoWebView)videoWebView.evaluateJavascript("window.__twSurface?.fullscreen(true)",null);
         webFullscreenDanmaku=new DanmakuView(this,()->danmakuTime+(danmakuPlaying?Math.min(1.5,(android.os.SystemClock.elapsedRealtime()-danmakuSampleAt)/1000.0)*danmakuSpeed:0),()->0);
         fullscreenContainer.addView(webFullscreenDanmaku,new FrameLayout.LayoutParams(-1,-1));
         webFullscreenDanmaku.update(lastDanmakuPacket);
@@ -2327,6 +2342,10 @@ public final class MainActivity extends ComponentActivity {
         if (fullscreenView == null) return;
         finishPlayerHold(false);
         fullscreenContainer.removeView(fullscreenView);
+        if(fullscreenView==videoWebView){
+            videoWebView.evaluateJavascript("window.__twSurface?.fullscreen(false)",null);
+            videoContainer.addView(videoWebView,0,new FrameLayout.LayoutParams(-1,-1));
+        }
         if(webFullscreenDanmaku!=null){webFullscreenDanmaku.update(null);fullscreenContainer.removeView(webFullscreenDanmaku);webFullscreenDanmaku=null;}
         removeFullscreenControls();
         fullscreenContainer.setVisibility(View.GONE);
@@ -2340,6 +2359,12 @@ public final class MainActivity extends ComponentActivity {
 
     private void enterWebFullscreen() {
         if(!preferWebThisPage)return;
+        // A verified surface is already video-only, including when the
+        // decoder lives in a child frame. Keep the controls with that frame.
+        if(roomSurface){
+            if(fullscreenView==null)showFullscreenVideo(videoWebView,null);
+            return;
+        }
         // This requests the page's real video fullscreen, not a larger WebView
         // containing menus, adverts and empty page margins.
         videoWebView.evaluateJavascript("(function(){const v=Array.from(document.querySelectorAll('video')).sort((a,b)=>b.clientWidth*b.clientHeight-a.clientWidth*a.clientHeight)[0];if(!v||!v.requestFullscreen)return false;v.requestFullscreen().catch(()=>{});return true;})()", result -> {
@@ -2462,7 +2487,10 @@ public final class MainActivity extends ComponentActivity {
     @Override public void onWindowFocusChanged(boolean focused) {
         super.onWindowFocusChanged(focused);
         if(!focused) { finishPlayerHold(false);mainHandler.removeCallbacks(hideFullscreenUi);hideFullscreenUi.run(); }
-        if (focused && (nativeFullscreen || fullscreenView != null)) { applyImmersive(true);showFullscreenControls(); }
+        if (focused && (nativeFullscreen || fullscreenView != null)) {
+            applyImmersive(true);
+            if(nativeFullscreen)playerControls.show();else showFullscreenControls();
+        }
     }
 
     private void openExternal(String url) {

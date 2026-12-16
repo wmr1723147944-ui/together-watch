@@ -198,6 +198,7 @@ final class PlayerControls extends FrameLayout {
         show();
     }
     boolean isLocked(){ return locked; }
+    boolean isShowing(){ return showing && isShown(); }
 
     void setEpisodes(boolean step,boolean choose,boolean enabled) {
         canStep=step;
@@ -331,7 +332,10 @@ final class PlayerControls extends FrameLayout {
     }
     private TextView label(int size) {
         TextView text=new TextView(getContext());
-        text.setSingleLine();
+        // A horizontally scrolling single-line TextView can keep a stale
+        // scroll offset when the hidden row is measured again after a turn.
+        text.setMaxLines(1);
+        text.setEllipsize(TextUtils.TruncateAt.END);
         text.setTextSize(size);
         text.setTextColor(0xffffffff);
         text.setGravity(Gravity.CENTER);

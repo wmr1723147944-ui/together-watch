@@ -133,6 +133,14 @@ async function run(){
     let timing;
     await until('room receives a timing sample',async()=>{timing=await js(sample);return timing?.active && timing.ready;});
     assert.ok(!JSON.stringify(timing).includes('blob:'));
+    const bar='document.querySelector("[data-tw-playback-bar]")?.shadowRoot.querySelector("div")';
+    await js('window.__twSurface.fullscreen(true)');
+    await until('Android embedded controls',()=>child(bar+'?.offsetHeight>0'));
+    await until('Android controls expire',async()=>{await js(sample);return child(bar+'?.offsetHeight===0');});
+    await child('document.querySelector("video").dispatchEvent(new PointerEvent("pointerup",{pointerType:"touch",bubbles:true}))');
+    assert.ok(await child(bar+'?.offsetHeight>0'),'tap wakes the entire controls row');
+    await js('window.__twSurface.fullscreen(false)');
+    await until('return to embedded controls',()=>child('!document.querySelector("[data-tw-playback-bar]") && document.querySelector("video").controls'));
     const state={session:timing.session,id:1,type:'state',seek:true,time:25,playing:false,speed:1,issuedAt:Date.now()};
     await js('window.__twAndroidPage.apply('+JSON.stringify(state)+')');
     await until('room pause and seek hit the selected decoder',()=>child('document.querySelector("video").paused && Math.abs(document.querySelector("video").currentTime-25)<0.5'));
