@@ -15,12 +15,30 @@ function fixture(){
     vm.runInNewContext(script+'(()=>{})',{window,top:window,document,location,URL});
     return {window,video,rows,start:(p=program)=>window.__twSurface.prepare(p),calls:()=>calls};
 }
-test('muted preparation requests playback once; denial stays a manual fallback',()=>{
+test('muted preparation requests playback once; denial stays a manual fallback',async()=>{
     const f=fixture();
     assert.equal(f.start({...program,episode:'other'}),false);
     assert.equal(f.start(),true);
     assert.equal(f.start(),false);
+    await Promise.resolve();
+    assert.equal(f.window.__twSurface.prepare(program,true),false);
     assert.equal(f.calls(),1);
+});
+test('automatic reveal can recover one interrupted load, never a user pause',async()=>{
+    const f=fixture(),reveal=()=>f.window.__twSurface.prepare(program,true);
+    let attempts=0;
+    f.video.play=()=>{attempts++;return Promise.reject({name:'AbortError'});};
+    assert.equal(f.start(),true);
+    await Promise.resolve();
+    assert.equal(f.start(),false);
+    assert.equal(reveal(),true);
+    await Promise.resolve();
+    assert.equal(reveal(),false);
+    assert.equal(attempts,2);
+    const g=fixture();
+    g.window.navigator={userActivation:{hasBeenActive:true}};
+    assert.equal(g.window.__twSurface.prepare(program,true),false);
+    assert.equal(g.calls(),0);
 });
 test('automatic web handoff requires the selected episode with no blocking dialog',()=>{
     const f=fixture();

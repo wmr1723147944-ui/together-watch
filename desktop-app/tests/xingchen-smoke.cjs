@@ -32,6 +32,10 @@ async function check({createDesktop,server,until},selection,verify,assist=false,
     };
     const c=await createDesktop({server,visible:false,testMediaFetch});
     try {
+        const shell=c.win.webContents, errors=[];
+        if(assist)shell.on('console-message',(_event,detail)=>{
+            if(['warning','error'].includes(detail.level))errors.push(detail.message);
+        });
         const link=server+'/discover/play/'+selection;
         const {page}=policy.playSelection(link,server);
         await c.start({nickname:'fixture',consent:true,room:'source-fixture',source:server+'/discover'});
@@ -69,19 +73,22 @@ async function check({createDesktop,server,until},selection,verify,assist=false,
                     }})};
                 ` : ''}
                 };
-                ${lazy?`
+                ${lazy || assist?`
                     feature.autoplay=false;
                     feature.muted=false;
                     preload.hidden=true;
-                    window.waitingStream=new MediaSource();
-                    feature.src=URL.createObjectURL(waitingStream);
+                    window.attachStream=()=>{
+                        window.waitingStream=new MediaSource();
+                        feature.src=URL.createObjectURL(waitingStream);
+                    };
                     feature.addEventListener('play',()=>{
                         window.startedWithoutGesture=!navigator.userActivation.hasBeenActive;
                         preload.hidden=false;
                         feature.autoplay=true;
                         startEpisode();
                     },{once:true});
-                `:assist?'':'startEpisode();'}
+                    ${lazy?'attachStream();':''}
+                `:'startEpisode();'}
                 </script>`);
             if(u.pathname==='/hls.js')return new Response(fs.readFileSync(path.resolve(__dirname,'../../static/vendor/hls-1.5.18.min.js')),{headers:{'content-type':'text/javascript'}});
             return resource(req.url.replace(/\/(?:promo|next)\.m3u8/,'/index.m3u8'));
@@ -103,13 +110,23 @@ async function check({createDesktop,server,until},selection,verify,assist=false,
             assert.ok(source.isAudioMuted() && !c.state().video.getVisible());
         }
         if(assist){
+            assert.equal(shell.getURL(),policy.APP_ORIGIN+'/index.html');
+            assert.ok(c.win.getTitle().endsWith(require('../package.json').version));
+            await until('automatic gate visible',()=>shell.executeJavaScript('!placeholder.hidden && !!gateText.innerText'));
+            assert.equal(await shell.executeJavaScript('!!document.getElementById("gateAssist")'),false);
+            if(process.env.TW_SMOKE_CAPTURE==='1'){
+                const dir=fs.mkdtempSync(path.join(require('node:os').tmpdir(),'tw-gate-'));
+                const file=path.join(dir,'gate.png');
+                fs.writeFileSync(file,(await shell.capturePage()).toPNG());
+                console.log('Gate screenshot:',file);
+            }
             await until('same document becomes visible without pressing any button',()=>c.state().video.getVisible() && !source.isAudioMuted(),15000);
-            assert.equal(await c.win.webContents.executeJavaScript('!!document.getElementById("gateAssist")'),false);
             assert.equal(pageLoads,1);
             // The site supplies the stream late, after its player is visible.
             // Neither the shell nor the web player receives a user gesture.
-            await frame().executeJavaScript('startEpisode()');
-            assert.equal(await frame().executeJavaScript('navigator.userActivation.hasBeenActive'),false);
+            await frame().executeJavaScript('attachStream()');
+            await until('a late paused player starts without clicking the page',()=>frame()?.executeJavaScript('window.startedWithoutGesture===true'),10000);
+            assert.equal(pageLoads,1);
         }
         await until(selection+' source frame decodes',()=>frame()?.executeJavaScript('feature.readyState>=2 && feature.duration>=120 && promo.duration>=120 && preload.duration>=120 && preload.paused'));
         if(verify){
@@ -127,6 +144,10 @@ async function check({createDesktop,server,until},selection,verify,assist=false,
         wc.debugger.attach('1.3');
         await wc.debugger.sendCommand('Emulation.setFocusEmulationEnabled',{enabled:true});
         await until('room starts decoded feature without a second click',()=>wc.executeJavaScript('!video.paused && video.currentTime>0.5 && window.__twBuiltin.state().ready'));
+        if(assist){
+            assert.equal(await shell.executeJavaScript('placeholder.hidden'),true);
+            assert.deepEqual(errors,[]);
+        }
         assert.equal(transfers[0],'https://player.example.com/index.m3u8');
         assert.ok(transfers.every(url=>!/trailer|promo|next/.test(url)));
         assert.doesNotMatch(await c.win.webContents.executeJavaScript('mediaChoices.textContent'),/trailer|promo|next/);

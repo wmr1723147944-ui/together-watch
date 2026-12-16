@@ -89,12 +89,12 @@
         return true;
     }
 
-    // Called only while the app is waiting behind its muted playback gate.
-    // A site may wait for the first play request before fetching metadata.
-    // Never click page controls, seek or resume something the viewer paused.
-    let primed=false;
-    function startWaitingVideo(){
-        if(primed || surface || window.__twMediaHold || blocked() || framesInLayout().length)return false;
+    // Some pages replace the pending stream while the hidden view is loading.
+    // Allow one fresh attempt after an interrupted load, never after a denial.
+    let primed=false,interrupted=false;
+    function startWaitingVideo(revealed){
+        if((primed && !(revealed && interrupted)) || surface || window.__twMediaHold ||
+            (revealed && window.navigator?.userActivation?.hasBeenActive) || blocked() || framesInLayout().length)return false;
         const videos=Array.from(document.querySelectorAll('video')).filter(large);
         const v=videos[0];
         if(videos.length!==1 || !v.paused || v.currentTime!==0 || v.ended || v.error || v.loop ||
@@ -106,8 +106,8 @@
         try {
             const url=new URL(src.replace(/^blob:/,''));
             if(url.username || url.password || excluded.test(url.hostname))return false;
-            primed=true;
-            v.play().catch(()=>{});
+            primed=true;interrupted=false;
+            v.play().catch(e=>{interrupted=!revealed && e?.name==='AbortError';});
             return true;
         } catch {return false;}
     }
@@ -117,7 +117,7 @@
         window.addEventListener('message',event=>{
             if(event.source!==parent || event.origin!==owner)return;
             if(event.data?.type==='tw:prepare-video'){
-                if(innerWidth>=240 && innerHeight>=130)startWaitingVideo();
+                if(innerWidth>=240 && innerHeight>=130)startWaitingVideo(event.data.revealed===true);
                 return;
             }
             if(event.data?.type!=='tw:surface' || !event.ports[0])return;
@@ -180,17 +180,18 @@
         frame.contentWindow.postMessage({type:'tw:surface'},u.origin,[port2]);
         return true;
     }
-    function prepare(p){
-        if(surface || !matches(p) || blocked() || window.__twMediaHold)return false;
+    function prepare(p,revealed=false){
+        if(surface || !matches(p) || blocked() || window.__twMediaHold ||
+            (revealed && window.navigator?.userActivation?.hasBeenActive))return false;
         const frames=framesInLayout();
-        if(!frames.length)return startWaitingVideo();
+        if(!frames.length)return startWaitingVideo(revealed);
         const frame=frames[0];
         if(!owners.test(location.origin) || frames.length!==1 || !large(frame) || advert(frame) ||
             competing(null) || Array.from(document.querySelectorAll('video')).some(large))return false;
         try{
             const url=new URL(frame.src);
             if(url.protocol!=='https:' || url.username || url.password || excluded.test(url.hostname))return false;
-            frame.contentWindow.postMessage({type:'tw:prepare-video'},url.origin);
+            frame.contentWindow.postMessage({type:'tw:prepare-video',revealed},url.origin);
             return true;
         }catch{return false;}
     }

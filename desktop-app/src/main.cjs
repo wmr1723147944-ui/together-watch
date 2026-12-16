@@ -40,7 +40,21 @@ const enhancementModes = new Set(['off','efficiency','quality','ultra']);
 protocol.registerSchemesAsPrivileged([{ scheme: 'tw-app', privileges: { standard: true, secure: true, supportFetchAPI: true, stream:true } }]);
 app.enableSandbox();
 if (SMOKE || PACKAGE_CHECK) app.setPath('userData', path.join(app.getPath('temp'), `tw-desktop-check-${process.pid}`));
-else if (!app.requestSingleInstanceLock()) app.exit(0);
+else {
+    // An older tray instance can own the lock and silently restore its own
+    // window. Older builds don't understand second-instance version data.
+    const marker=path.join(app.getPath('userData'),'running-version.txt');
+    if(!app.requestSingleInstanceLock()){
+        let version='';
+        try {version=fs.readFileSync(marker,'utf8');} catch {}
+        if(version!==app.getVersion())dialog.showErrorBox('一起看 · 另一个版本正在运行',
+            '这次打开的 '+app.getVersion()+' 没有启动。请先退出正在运行的一起看。若右下角托盘还有图标，右键选择「彻底退出」，再打开本版本。');
+        app.exit(0);
+    }else{
+        try {fs.writeFileSync(marker,app.getVersion(),'utf8');} catch {}
+        app.once('will-quit',()=>{try {fs.unlinkSync(marker);} catch {}});
+    }
+}
 
 const securePreferences = extra => ({ sandbox: true, contextIsolation: true, nodeIntegration: false,
     webSecurity: true, allowRunningInsecureContent: false, webviewTag: false, ...extra });
@@ -63,10 +77,11 @@ function installAssets(ses, mediaTransport=null) {
 
 async function createDesktop({ server = policy.SERVER, testSource = '', visible = true, testUpdates = false, testMediaFetch = null } = {}) {
     if (!SMOKE && server !== policy.SERVER) throw new Error('Untrusted server');
-    const win = new BrowserWindow({ title: '一起看 · Windows', width: 1360, height: 850, minWidth: 980, minHeight: 680,
+    const win = new BrowserWindow({ title: '一起看 · Windows '+app.getVersion(), width: 1360, height: 850, minWidth: 980, minHeight: 680,
         backgroundColor: '#111020', show: visible, autoHideMenuBar: true, icon: path.join(__dirname, '../assets/app.ico'),
         webPreferences: securePreferences({ preload: path.join(__dirname, 'preload.cjs') }) });
     win.setMenu(null);
+    win.on('page-title-updated',event=>event.preventDefault());
     // Retain host rights when returning to setup in this window session. Never
     // place the capability in invitations, renderers or source-site views.
     const ownedRooms = new Map();
@@ -233,14 +248,16 @@ async function createDesktop({ server = policy.SERVER, testSource = '', visible 
         old.wc.removeInsertedCSS(old.css).catch(()=>{});
         old.wc.executeJavaScriptInIsolatedWorld(991,[{code:INLINE+"('restore',"+JSON.stringify(old.token)+")"}]).catch(()=>{});
     }
-    async function prepareWaitingVideo(wc,epoch){
+    async function prepareWaitingVideo(wc,epoch,session){
         const p=currentProgram;
+        // Some sites create the video only once the automatic handoff makes
+        // their page visible. Never start an explicitly opened original page.
         const allowed=()=>epoch===videoGeneration && wc===liveContents(video) && currentProgram===p &&
-            !manualWeb && !autoAttempted && scanWindowStarted && Date.now()<resolveUntil && scanTime()>=1 &&
-            eligiblePage() && wc.isAudioMuted() && !wc.isLoadingMainFrame() && !wc.getOwnerBrowserWindow()?.isMinimized();
+            !autoAttempted && !episodeView && !verification.parked && !wc.isLoadingMainFrame() &&
+            !win.isMinimized() && (!visible || win.isVisible()) &&
+            (session ? assisting(session) && video.getVisible() && Date.now()<session.startUntil && !session.started
+                : !manualWeb && scanWindowStarted && Date.now()<resolveUntil && scanTime()>=1 && eligiblePage() && wc.isAudioMuted());
         if(!allowed())return;
-        // Only the selected, muted document may ask the site's video to load.
-        // This is not a simulated user gesture or a switch to web playback.
         if(nestedPlayer()){
             const frames=wc.mainFrame.frames;
             if(frames.length>32)return;
@@ -248,7 +265,7 @@ async function createDesktop({ server = policy.SERVER, testSource = '', visible 
                 .map(f=>timeout(f.executeJavaScript(SURFACE+'true')).catch(()=>false)));
         }
         if(!allowed())return;
-        const code=CATALOG_SCRIPT+';'+SURFACE+'window.__twSurface?.prepare('+JSON.stringify(episodeProgram(p))+')';
+        const code=CATALOG_SCRIPT+';'+SURFACE+'window.__twSurface?.prepare('+JSON.stringify(episodeProgram(p))+','+!!session+')';
         await timeout(wc.executeJavaScript(code));
     }
     async function useLoadedVideo(expectedBuiltin=null) {
@@ -481,6 +498,7 @@ async function createDesktop({ server = policy.SERVER, testSource = '', visible 
                 const surface=compatibilitySource(players,mainIds);
                 if(assisting(session)){
                     session.playback=observePlayback(players,mainIds,session.playback);
+                    if(players.some(p=>p.active || p.position>0))session.started=true;
                 }
                 scanHint=players.length>1 && !mainIds.length ? '检测到多个视频，请在原网页播放正片后点「接回内置播放」。'
                     : surface ? '网页已解码正片，正在尝试兼容播放。也可手动打开原网页。'
@@ -488,8 +506,8 @@ async function createDesktop({ server = policy.SERVER, testSource = '', visible 
                     : !mainIds.length && wc.mainFrame.framesInSubtree.length>1 ? '嵌入播放器还没提供可用线路。请在原网页点播放后重试。' : '';
                 surfaceScans=surface && !catalog.protected ? (surface===lastSurface?Math.min(2,surfaceScans+1):1) : 0;
                 lastSurface=surface;
-                if(sameEpisode && !playingPreview && players.length===0 && !results.some(r=>r?.data?.waitingSwitch))
-                    await prepareWaitingVideo(wc,epoch).catch(()=>{});
+                if(sameEpisode && !playingPreview && (players.length===0 || (session && players.length===1)) && !results.some(r=>r?.data?.waitingSwitch))
+                    await prepareWaitingVideo(wc,epoch,session).catch(()=>{});
             }
             if (catalog.protected && builtin) { closeBuiltin(); layout(); }
             reportMedia(); return true;
@@ -1291,6 +1309,7 @@ async function createDesktop({ server = policy.SERVER, testSource = '', visible 
                 for (const value of (Array.isArray(reply?.commands) ? reply.commands : []).slice(0, 4)) {
                     if (!stillCurrent() || !selected) return;
                     const command = policy.playbackCommand(value, playerSession);
+                    if(assist && command?.type==='state' && !command.playing)assist.started=true;
                     if (command) await timeout(selected.frame.executeJavaScript(`window.__twDesktopPlayer?.apply(${JSON.stringify(command)})`));
                 }
                 if (!browsing) status(sample.error || (!sample.ready?'播放器已打开，等待首帧…':full ? '全屏：Esc / F11 返回，Ctrl+Z 切换铺满' : builtin ? '内置播放 · 播放器已连接' : inline?'房间播放 · 仅显示本集视频':assist?'网页点播 · 正片开始后尝试自动接回':'网页播放 · 播放器已连接'));
@@ -1524,7 +1543,7 @@ async function createDesktop({ server = policy.SERVER, testSource = '', visible 
             const epoch=generation, page=requestedPage, finderEpoch=finderGeneration;
             await parkFinder(discoveryView); if(epoch!==generation || page!==requestedPage || finderEpoch!==finderGeneration || !video)return;
             if(help && (sourceEpoch!==videoGeneration || !canAssist()))return;
-            assist=help?{epoch:sourceEpoch,program:currentProgram,until:Date.now()+90000}:null;
+            assist=help?{epoch:sourceEpoch,program:currentProgram,until:Date.now()+90000,startUntil:Date.now()+12000,started:false}:null;
             if(help){catalog.observeMain([]);lastScan=0;toolsExpanded=false;}
             restorePlayback();
             leaveInline();manualWeb=true; closeBuiltin(); video.webContents.setAudioMuted(false); cinema=false;
@@ -1534,7 +1553,7 @@ async function createDesktop({ server = policy.SERVER, testSource = '', visible 
                 const ticket=pageLoad.begin(page),wc=video.webContents;
                 wc.loadURL(page).catch(error=>{if(ticket===pageLoad.current&&wc===liveContents(video)){pageLoad.fail(page,Number(error.errno)||-2);layout();}});
             }
-            await focusPlayer(false); layout(); status(help?'正在自动接回本集。若网页暂停，可点一下播放。':'已手动打开原网页。'); }
+            await focusPlayer(false); layout(); status(help?'正在尝试自动播放，确认正片后会接回内置播放器。':'已手动打开原网页。'); }
         else if (value === 'discover') await showDiscovery();
         else if (value === 'return-video') await returnToPlayback();
         else if (value === 'cinema') { if (browsing) await returnToPlayback(); if (browsing || !current) return; cinema = !cinema; layout(); await focusPlayer(full || cinema); status(cinema ? '影院模式：只显示视频，可用原生控制条' : '网页模式：可在原站登录、选集或调整设置'); }
@@ -1630,6 +1649,8 @@ app.whenReady().then(async () => {
             const client = await createDesktop({ visible: false });
             const ready = await client.win.webContents.executeJavaScript('typeof window.desktop?.start === "function" && !!document.getElementById("startForm")');
             if (!ready) throw new Error('packaged shell unavailable');
+            if(!client.win.getTitle().endsWith(app.getVersion()) || await client.win.webContents.executeJavaScript('!!document.getElementById("gateAssist")'))
+                throw new Error('packaged shell version or automatic handoff mismatch');
             const iconReady = await client.win.webContents.executeJavaScript('document.querySelector(".brand img")?.naturalWidth > 0');
             if (!iconReady || !fs.existsSync(path.join(__dirname, '../assets/app.ico'))) throw new Error('packaged app icon unavailable');
             const player = new WebContentsView({ webPreferences: securePreferences({session:client.state().mediaSession}) });
