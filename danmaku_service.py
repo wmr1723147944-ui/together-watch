@@ -1,6 +1,7 @@
-"""Optional, bounded access to the official Dandanplay API; no client secrets."""
+"""Bounded access to one operator-configured danmaku provider; no client secrets."""
 import base64
 import hashlib
+import hmac
 import json
 import os
 import re
@@ -20,32 +21,75 @@ class DanmakuError(Exception):
     pass
 
 
+def _custom_base():
+    # Only deployment configuration chooses the destination. The prefix can
+    # include a provider-specific path, so it must never reach the room page.
+    base = os.environ.get("DANMAKU_API_BASE", "").strip()
+    if not base:
+        return ""
+    try:
+        u = urlparse(base)
+        local = u.hostname in ("127.0.0.1", "::1", "localhost")
+        if (not u.hostname or u.username is not None or u.password is not None
+                or u.port == 0 or u.params or u.query or u.fragment
+                or re.search(r"[\\\s?#]", base) or len(base) > 2048
+                or not (u.scheme == "https" or (local and u.scheme == "http"))):
+            raise ValueError()
+    except ValueError:
+        raise DanmakuError("自定义弹幕服务地址配置不正确。") from None
+    return base.rstrip("/")
+
+
 def configured():
-    return bool(os.environ.get("DANDANPLAY_APP_ID", "").strip()
-                and os.environ.get("DANDANPLAY_APP_SECRET", "").strip())
+    try:
+        return bool(_custom_base() or (os.environ.get("DANDANPLAY_APP_ID", "").strip()
+                                       and os.environ.get("DANDANPLAY_APP_SECRET", "").strip()))
+    except DanmakuError:
+        return False
+
+
+def status():
+    custom = bool(os.environ.get("DANMAKU_API_BASE", "").strip())
+    # Selections saved for different libraries must not share numeric IDs.
+    scope = "official"
+    if custom:
+        secret = os.environ.get("SECRET_KEY", "").encode()
+        scope = hmac.new(secret, os.environ["DANMAKU_API_BASE"].strip().rstrip("/").encode(),
+                         hashlib.sha256).hexdigest()[:24]
+    return {"available": configured(), "custom": custom, "scope": scope,
+            "provider": "自定义弹幕服务" if custom else "弹弹play开放弹幕网络"}
 
 
 def _get(path, params):
+    base = _custom_base()
     app_id = os.environ.get("DANDANPLAY_APP_ID", "").strip()
     secret = os.environ.get("DANDANPLAY_APP_SECRET", "").strip()
-    if not app_id or not secret:
+    token = os.environ.get("DANMAKU_API_TOKEN", "").strip() if base else ""
+    if not base and (not app_id or not secret):
         raise DanmakuError("管理员尚未配置公共弹幕服务；好友弹幕仍可使用。")
-    key = (app_id, path, tuple(sorted(params.items())))
+    key = (base, hashlib.sha256(token.encode()).digest() if base else app_id, path, tuple(sorted(params.items())))
     with _lock:
         cached = _cache.get(key)
         if cached and cached[0] > time.monotonic():
             _cache.move_to_end(key)
             return cached[1]
-    stamp = str(int(time.time()))
-    signature = base64.b64encode(hashlib.sha256((app_id + stamp + path + secret).encode()).digest()).decode()
-    try:
+    headers = {"Accept": "application/json", "Accept-Encoding": "gzip"}
+    if base:
+        url = base + path.removeprefix("/api/v2")
+        if token:
+            headers["Authorization"] = "Bearer " + token
+    else:
         url = "https://api.dandanplay.net" + path
-        headers = {"X-AppId": app_id, "X-Timestamp": stamp, "X-Signature": signature,
-                   "Accept": "application/json", "Accept-Encoding": "gzip"}
+        stamp = str(int(time.time()))
+        signature = base64.b64encode(hashlib.sha256((app_id + stamp + path + secret).encode()).digest()).decode()
+        headers.update({"X-AppId": app_id, "X-Timestamp": stamp, "X-Signature": signature})
+    try:
         for hop in range(3):
             with requests.get(url, params=params if hop == 0 else None, headers=headers,
                               timeout=(4, 8), allow_redirects=False, stream=True) as response:
                 if response.status_code in (301, 302, 303, 307, 308):
+                    if base:
+                        raise DanmakuError("自定义弹幕服务发生跳转，请配置最终接口地址。")
                     target = urljoin(url, response.headers.get("Location", ""))
                     parsed = urlparse(target)
                     if (hop == 2 or len(target) > 8192 or not path.startswith('/api/v2/comment/') or parsed.scheme != 'https'
@@ -77,11 +121,14 @@ def _get(path, params):
     return data
 
 
-def search(query):
+def search(query, episode_number=""):
     query = " ".join(str(query).split())[:80]
     if len(query) < 2:
         return []
-    data = _get("/api/v2/search/episodes", {"anime": query, "v2": "true"})
+    params = {"anime": query, "v2": "true"}
+    if episode_number and re.fullmatch(r"[1-9][0-9]{0,4}", episode_number):
+        params["episode"] = episode_number
+    data = _get("/api/v2/search/episodes", params)
     rows = []
     animes = data.get("animes") or []
     if not isinstance(animes, list):
@@ -92,13 +139,18 @@ def search(query):
         episodes = anime.get("episodes") or []
         if not isinstance(episodes, list):
             continue
-        for episode in episodes[:300]:
+        for episode in episodes[:500]:
             if not isinstance(episode, dict):
                 continue
             ident = str(episode.get("episodeId", ""))
             if re.fullmatch(r"[1-9][0-9]{0,18}", ident):
-                rows.append({"id": ident, "title": str(anime.get("animeTitle", ""))[:120],
-                             "episode": str(episode.get("episodeTitle", ""))[:80]})
+                row = {"id": ident, "title": str(anime.get("animeTitle") or "")[:120],
+                       "episode": str(episode.get("episodeTitle") or "")[:80]}
+                number = str(episode.get("episodeNumber", ""))
+                if re.fullmatch(r"0*[1-9][0-9]{0,4}", number) and len(number) <= 6:
+                    row["number"] = int(number)
+                    row["episode"] = row["episode"] or f"第{int(number)}集"
+                rows.append(row)
             if len(rows) >= 500:
                 return rows
     return rows

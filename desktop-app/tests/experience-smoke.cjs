@@ -10,7 +10,8 @@ let server,windows=[];
 async function until(test,label){for(let i=0;i<120;i++){if(await test())return;await delay(100);}throw Error('timeout: '+label);}
 app.whenReady().then(async()=>{
     const listener=net.createServer();await new Promise(r=>listener.listen(0,'127.0.0.1',r));const port=listener.address().port;await new Promise(r=>listener.close(r));
-    const origin='http://127.0.0.1:'+port, output=path.join(root,'.review-artifacts','history-danmaku');fs.mkdirSync(output,{recursive:true});
+    const origin='http://127.0.0.1:'+port, output=fs.mkdtempSync(path.join(app.getPath('temp'),'tw-danmaku-'));
+    console.log('Room checks:',origin,output);
     server=spawn(process.env.TW_PYTHON||'D:/python3.14/python.exe',['-c',"import runpy;runpy.run_path('tests/experience_test_server.py',run_name='__main__')"],{cwd:root,windowsHide:true,env:{...process.env,PORT:String(port),DISCOVERY_SEARCH_ENABLED:'1'},stdio:['ignore','pipe','pipe']});
     let logs='';server.stdout.on('data',b=>logs=(logs+b).slice(-4000));server.stderr.on('data',b=>logs=(logs+b).slice(-4000));
     try{
@@ -22,14 +23,16 @@ app.whenReady().then(async()=>{
         async function client(index,owner,time){
             const ses=session.fromPartition('experience-'+process.pid+'-'+index);
             ses.webRequest.onBeforeRequest((details,callback)=>callback({cancel:!details.url.startsWith(origin)&&!details.url.startsWith(origin.replace('http:','ws:'))&&!details.url.startsWith('data:')}));
-            const win=new BrowserWindow({show:false,width:420,height:850,webPreferences:{sandbox:true,contextIsolation:true,session:ses,backgroundThrottling:false}});windows.push(win);
-            win.webContents.on('console-message',(_e,level,message)=>{if(level>=3 && !/Content Security|ERR_BLOCKED_BY_CLIENT|favicon/.test(message))errors.push(message);});
+            const win=new BrowserWindow({show:false,useContentSize:true,width:owner?420:360,height:owner?850:420,webPreferences:{sandbox:true,contextIsolation:true,session:ses,backgroundThrottling:false}});windows.push(win);
+            win.webContents.on('console-message',(_e,detail)=>{if(['warning','error'].includes(detail.level) && !/Content Security|ERR_BLOCKED_BY_CLIENT|favicon/.test(detail.message))errors.push(detail.message);});
             await win.loadURL(origin+'/terms');
             await win.webContents.executeJavaScript(`localStorage.setItem('tw_legal_notice_version','2026-07-28');localStorage.setItem('tw_username','测试成员${index}');`);
             await win.loadURL(origin+'/mobile-room/'+room.room);
             await until(()=>win.webContents.executeJavaScript('!!window.TogetherWatchMobile?.program()'),'program');
+            assert.equal(win.webContents.getTitle(),'一起看 · 房间');
+            assert.equal(win.webContents.getURL(),origin+'/mobile-room/'+room.room);
             await win.webContents.executeJavaScript(`(()=>{
-                const p=${JSON.stringify(p)},h=TogetherWatchHistory.store;h.remember(p,{title:'集成测试影片',label:'第1集'});h.record(p,{ready:true,time:${time},duration:600});h.prepare(p);
+                const p=${JSON.stringify(p)},h=TogetherWatchHistory.store;if(${owner})h.remember(p,{title:'集成测试影片',label:'第1集'});h.record(p,{ready:true,time:${time},duration:600});h.prepare(p);
                 TogetherWatchMobile.applyProgram(${room.revision});
                 window.fixture={active:true,session:1,time:0,duration:600,speed:1,playing:false,ready:true,seeking:false,appliedCommand:0,events:[]};
                 window.fixtureTick=setInterval(()=>{TogetherWatchMobile.context({owner:${owner}});TogetherWatchMobile.receive({...fixture});fixture.events=[];
@@ -45,6 +48,16 @@ app.whenReady().then(async()=>{
         await until(async()=>{const t=await guest.webContents.executeJavaScript('fixture.time');return t>=84&&t<100;},'guest follows host not own 400s history');
         await host.webContents.executeJavaScript("fixture.events=[{type:'seek',time:85,speed:1}];fixture.time=85;fixture.playing=false;");
         await delay(500);
+        await guest.webContents.executeJavaScript(`fixture.history_context={program:${JSON.stringify(p)},title:'集成测试影片',label:'线路 13 · 第01集'}`);
+        for(const client of [host,guest]){
+            const wc=client.webContents;
+            await until(()=>wc.executeJavaScript("lastOverlay.items.some(r=>r.text==='公共弹幕测试')"),'automatic public overlay');
+            await wc.executeJavaScript("document.querySelector('.lounge-settings summary').click();document.querySelector('.danmaku-options summary').click();new Promise(resolve=>requestAnimationFrame(()=>requestAnimationFrame(resolve)))");
+            assert.ok(await wc.executeJavaScript("danmakuAuto.checked && publicDanmakuEnabled.checked && publicDanmakuStatus.innerText.includes('第1话') && publicDanmakuStatus.getBoundingClientRect().height>0 && document.body.scrollWidth<=innerWidth"));
+            console.log('Room viewport:',await wc.executeJavaScript('[innerWidth,innerHeight]'));
+            await delay(300);
+            fs.writeFileSync(path.join(output,client===host?'windows.png':'mobile.png'),(await wc.capturePage()).toPNG());
+        }
         await host.webContents.executeJavaScript("document.getElementById('messageMode').value='danmaku';document.getElementById('chatInput').value='好友弹幕测试';document.getElementById('sendBtn').click();");
         await until(()=>guest.webContents.executeJavaScript("document.getElementById('chatContainer').textContent.includes('好友弹幕测试')"),'peer receives friend comment');
         assert.ok(await guest.webContents.executeJavaScript("lastOverlay.items.some(r=>r.text==='好友弹幕测试')"));
@@ -61,6 +74,11 @@ app.whenReady().then(async()=>{
         await fetch(origin+'/api/watch-rooms/'+room.room+'/program',{method:'PUT',headers:{'Content-Type':'application/json','Authorization':'Bearer '+room.owner},body:JSON.stringify({selection:{...p,episode:'ep2'}})});
         await until(()=>guest.webContents.executeJavaScript('TogetherWatchMobile.program().revision===2'),'episode changed');
         assert.equal(await guest.webContents.executeJavaScript('TogetherWatchMobile.drain().overlay.items.length'),0);
+        await guest.webContents.executeJavaScript(`
+            TogetherWatchMobile.applyProgram(2);
+            Object.assign(fixture,{session:2,time:85,program_revision:2,history_context:{
+                program:TogetherWatchMobile.program().program,title:'集成测试影片',label:'第02集'}});`);
+        await until(()=>guest.webContents.executeJavaScript("lastOverlay.items.some(r=>r.text==='第二集弹幕') && !lastOverlay.items.some(r=>r.text==='公共弹幕测试')"),'switch automatically matches second episode');
         await host.webContents.executeJavaScript('clearInterval(fixtureTick)');
         // Reuse the same first-party partition, just as the desktop catalogue now does.
         await host.loadURL(origin+'/discover');
@@ -98,6 +116,13 @@ app.whenReady().then(async()=>{
         fs.writeFileSync(path.join(output,'danmaku-canvas.png'),(await canvasWin.webContents.capturePage()).toPNG());
         assert.deepEqual(errors,[]);
         console.log('PASS: owner resume, guest progress safety, real room danmaku, public fixture matching, switches, seek, episode reset, history UI, canvas rendering');
-    }catch(e){console.error(e);console.error(logs);process.exitCode=1;}
+    }catch(e){
+        console.error(e);
+        for(const win of windows)if(!win.isDestroyed())console.error(await win.webContents.executeJavaScript(`({
+            time:window.fixture?.time,status:document.getElementById('publicDanmakuStatus')?.textContent,
+            overlay:window.lastOverlay,room:window.TogetherWatchMobile?.program()?.revision
+        })`).catch(()=>null));
+        console.error(logs);process.exitCode=1;
+    }
     finally{for(const w of windows)if(!w.isDestroyed())w.destroy();server?.kill();app.exit(process.exitCode||0);}
 });

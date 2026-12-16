@@ -12,6 +12,8 @@ function harness(){
         TogetherWatchDanmaku:{Timeline:class{set(){}at(){return[];}}},
         document:{getElementById(id){if(!elements.has(id))elements.set(id,{value:'',replaceChildren(){}});return elements.get(id);}},
         addEventListener:(key,fn)=>events.set(key,fn),removeEventListener:key=>events.delete(key)};
+    context.TogetherWatchDanmakuMatch=require('../static/js/danmaku-match.js');
+    vm.runInNewContext(fs.readFileSync(require.resolve('../static/js/room-danmaku.js'),'utf8'),context);
     vm.runInNewContext(fs.readFileSync(require.resolve('../static/js/room-experience.js'),'utf8'),context);
     const experience=context.createRoomExperience({socket,room:'test',addMessage:s=>messages.push(s),seek:t=>{seeks.push(t);return true;}});
     experience.program({revision:1,program:p});experience.context({owner:true});handlers.presence({count:1});

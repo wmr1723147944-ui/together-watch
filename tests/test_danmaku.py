@@ -9,6 +9,9 @@ import danmaku_service as service
 
 class DanmakuTests(unittest.TestCase):
     def setUp(self):
+        config = patch.dict(os.environ, DANMAKU_API_BASE="", DANMAKU_API_TOKEN="")
+        config.start()
+        self.addCleanup(config.stop)
         application.rate_buckets.clear()
         service._cache.clear()
         self.sockets = []
@@ -78,6 +81,71 @@ class DanmakuTests(unittest.TestCase):
         for item in ['room-experience.js','watch-history.js','danmaku-core.js','messageMode']:self.assertIn(item,page)
         self.assertNotIn('APP_SECRET',page)
         self.assertIn('watchHistoryDialog',self.client.get('/discover').text)
+
+    def test_custom_server_without_developer_account_and_private_token(self):
+        env = dict(DANMAKU_API_BASE='https://dm.example.org/private-prefix/api/v2/',
+                   DANMAKU_API_TOKEN='custom-token', DANDANPLAY_APP_ID='', DANDANPLAY_APP_SECRET='')
+        response = MagicMock(status_code=200)
+        response.__enter__.return_value = response
+        episode = {'episodeId': 998877665544332211, 'episodeNumber': '210', 'private': 'ignored'}
+        response.iter_content.return_value = [json.dumps({'animes': [
+            {'animeTitle': '测试年番', 'episodes': [episode]}]}).encode()]
+        with patch.dict(os.environ, env), patch.object(service.requests, 'get', return_value=response) as get:
+            status = self.client.get('/api/danmaku/status').json
+            self.assertTrue(status['available'] and status['custom'])
+            self.assertNotIn('private-prefix', str(status))
+            self.assertNotIn('custom-token', str(status))
+            rows = self.client.get('/api/danmaku/search?q=测试年番&episode=210&url=https://other.example').json
+            self.assertEqual(rows['results'], [{'id': str(episode['episodeId']), 'title': '测试年番',
+                                               'episode': '第210集', 'number': 210}])
+            args, options = get.call_args
+            self.assertEqual(args[0], env['DANMAKU_API_BASE']+'search/episodes')
+            self.assertEqual(options['params'], {'anime':'测试年番', 'v2':'true', 'episode':'210'})
+            self.assertEqual(options['headers']['Authorization'], 'Bearer custom-token')
+            self.assertNotIn('X-AppId', options['headers'])
+            self.assertFalse(options['allow_redirects'])
+
+    def test_custom_provider_cache_and_secrets_are_isolated(self):
+        response = MagicMock(status_code=200)
+        response.__enter__.return_value = response
+        response.iter_content.return_value = [b'{"comments":[{"p":"1,1,0","m":"test"}]}']
+        with patch.dict(os.environ, DANDANPLAY_APP_ID='app', DANDANPLAY_APP_SECRET='secret'), \
+                patch.object(service.requests, 'get', return_value=response) as get:
+            service.comments('123')
+            for i in (1, 2):
+                os.environ['DANMAKU_API_BASE'] = f'https://dm{i}.example.org/api/v2'
+                service.comments('123')
+                service.comments('123')
+                self.assertEqual(get.call_count, i+1)
+                self.assertEqual(get.call_args.args[0], f'https://dm{i}.example.org/api/v2/comment/123')
+                for header in ('Authorization', 'X-AppId', 'X-Signature'):
+                    self.assertNotIn(header, get.call_args.kwargs['headers'])
+
+    def test_invalid_config_redirect_timeout_and_oversize_do_not_leak_secrets_or_fall_back(self):
+        with patch.dict(os.environ, DANDANPLAY_APP_ID='app', DANDANPLAY_APP_SECRET='secret',
+                        DANMAKU_API_TOKEN='private-token'), patch.object(service.requests, 'get') as get:
+            for base in ['http://public.example/api', '/', 'https://u:p@dm.example', 'https://host:invalid',
+                         'https://dm.example/?token=abc', 'https://dm.example/#abc']:
+                os.environ['DANMAKU_API_BASE'] = base
+                self.assertFalse(service.configured())
+                with self.assertRaises(service.DanmakuError):
+                    service.comments('456')
+            get.assert_not_called()
+            os.environ['DANMAKU_API_BASE'] = 'https://dm.example/private-token'
+            r = get.return_value.__enter__.return_value
+            r.status_code = 302
+            r.headers = {'Location':'https://cas.dandanplay.net/api/comment/456'}
+            with self.assertRaises(service.DanmakuError):
+                service.comments('456')
+            get.assert_called_once()
+            r.status_code = 200
+            r.iter_content.return_value = [b' ' * (service.MAX_BYTES + 1)]
+            with self.assertRaises(service.DanmakuError):
+                service.comments('456')
+            get.side_effect = service.requests.Timeout('private-token')
+            reply = self.client.get('/api/danmaku/comments/456')
+            self.assertEqual(reply.status_code, 503)
+            self.assertNotIn('private-token', reply.text)
 
     def test_official_cdn_redirect_strips_credentials_and_blocks_foreign_targets(self):
         redirect=MagicMock();redirect.status_code=302;redirect.__enter__.return_value=redirect

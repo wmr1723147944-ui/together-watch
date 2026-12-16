@@ -3358,14 +3358,14 @@ def handle_companion_layout(data):
 
 @app.get("/api/danmaku/status")
 def danmaku_status():
-    return jsonify({"available": danmaku_service.configured(), "provider": "弹弹play开放弹幕网络"})
+    return jsonify(danmaku_service.status())
 
 
 @app.get("/api/danmaku/search")
 @rate_limit("danmaku-search", limit=12, window_seconds=60)
 def danmaku_search():
     try:
-        return jsonify({"results": danmaku_service.search(request.args.get("q", ""))})
+        return jsonify({"results": danmaku_service.search(request.args.get("q", ""), request.args.get("episode", ""))})
     except danmaku_service.DanmakuError as exc:
         return jsonify({"error": str(exc)}), 503
 

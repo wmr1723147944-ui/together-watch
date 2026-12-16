@@ -1,0 +1,91 @@
+'use strict';
+const {test}=require('node:test'),assert=require('node:assert/strict');
+const fs=require('node:fs'),vm=require('node:vm');
+const match=require('../static/js/danmaku-match.js');
+const script=fs.readFileSync(require.resolve('../static/js/room-danmaku.js'),'utf8');
+const p={source:'xingchen',item:'22',episode:'13-7'};
+const title='测试剧 第二季',meta={title,label:'线路 13 · 第07集'};
+const row={title:'测试剧 S02',episode:'第七话 新的开始',id:'99'};
+test('episode labels are independent from line, slug and season',()=>{
+    const target=match.identify(p,meta);
+    assert.deepEqual(target,{query:title,number:7});
+    assert.equal(match.identify(p).number,7);
+    assert.equal(match.identify({source:'kanju',episode:'ep-13456'}).number,null);
+    assert.equal(match.identify({source:'huarw',episode:'788-5-3'}).number,null);
+    assert.equal(match.identify({source:'cupfox',episode:'ep27'}).number,27);
+    assert.equal(match.identify(p,{label:'原站选集 · 210',title:'斗破苍穹 年番'}).number,210);
+    assert.equal(match.episodeNumber('第二十一话'),21);
+    assert.equal(match.episodeNumber('EP０７'),7);
+    assert.equal(match.episodeNumber('第7集-第8集'),null);
+    for(const label of ['第7.5集','EP12.5','第7集 特别篇','预告','2024年','更新到第7集','第1-7话'])
+        assert.equal(match.episodeNumber(label),null,label);
+    assert.equal(match.pick(target,[{...row,title:'测试剧 第1季'},row]),row);
+    assert.equal(match.pick(target,[row,{...row,id:'100'}]),null);
+    assert.equal(match.pick(target,[{...row,number:2}]),null);
+    assert.equal(match.pick(target,[{...row,episode:'新的开始',number:7}]).id,'99');
+    assert.equal(match.pick(target,[{...row,episode:'特别篇',number:7}]),null);
+    assert.equal(match.pick(target,[{...row,title:'测试剧'}]),null);
+    assert.equal(match.pick(target,[{...row,title:'测试剧 第二季 剧场版'}]),null);
+});
+function harness(){
+    const storage=new Map(),calls=[],shown=[],elements={};
+    const el=id=>elements[id]??={value:'',options:[],replaceChildren(){this.options=[];},append(o){this.options.push(o);}};
+    const context={AbortController,setTimeout,clearTimeout,
+        document:{getElementById:el,createElement:()=>({})},TogetherWatchDanmakuMatch:match,
+        localStorage:{getItem:k=>storage.get(k)??null,setItem:(k,v)=>storage.set(k,v)},
+        fetch:(url,opts)=>new Promise(resolve=>calls.push({url,opts,reply:data=>resolve({ok:true,json:async()=>data})}))};
+    vm.runInNewContext(script,context);
+    const library=context.createRoomDanmaku(rows=>shown.push(rows));
+    const reply=async(i,data)=>{calls[i].reply(data);await new Promise(resolve=>setImmediate(resolve));};
+    return {library,reply,calls,shown,storage,el};
+}
+const status={available:true,custom:true,scope:'fixture',provider:'自定义弹幕服务'};
+test('late metadata triggers one lookup, a late reply cannot cross an episode boundary',async()=>{
+    const {library,reply,calls,shown}=harness();
+    library.select('one',p);
+    await reply(0,status);
+    assert.equal(calls.length,1);
+    library.update(null,meta);library.update(null,meta);
+    assert.equal(calls.length,2);
+    assert.ok(calls[1].url.endsWith('&episode=7'));
+    await reply(1,{results:[row]});
+    assert.equal(calls[2].url,'/api/danmaku/comments/99');
+    library.select('two',{...p,episode:'13-8'},{title,label:'第8集'});
+    assert.equal(calls[2].opts.signal.aborted,true);
+    await reply(2,{comments:[{text:'上一集'}]});
+    assert.equal(shown.length,0);
+    await reply(3,{results:[{...row,id:'100',episode:'第8话'}]});
+    await reply(4,{comments:[{text:'本集'}]});
+    assert.equal(shown.length,1);assert.equal(shown[0][0].text,'本集');
+    library.destroy();
+});
+test('ambiguity requires manual selection, selections stay inside their library',async()=>{
+    const {library,reply,calls,storage,el}=harness();
+    storage.set('tw_danmaku_matches_v1',JSON.stringify({one:{id:'111',label:'other'}}));
+    await reply(0,status);
+    library.select('one',p,meta);
+    await reply(1,{results:[row,{...row,id:'100'}]});
+    const picker=el('danmakuEpisode');
+    assert.equal(calls.length,2);assert.equal(picker.options.length,2);
+    picker.value='100';picker.selectedOptions=picker.options.slice(1);
+    el('danmakuUse').onclick();
+    await reply(2,{comments:[{text:'选定版本'}]});
+    library.select('one',p,meta);
+    assert.equal(calls[3].url,'/api/danmaku/comments/100');
+    library.destroy();
+});
+test('unconfigured service, disabled auto switch and stale fallback requests stay quiet',async()=>{
+    const {library,reply,calls}=harness();
+    library.select('one',p,meta);await reply(0,{available:false});
+    assert.equal(calls.length,1);
+    const d=harness();d.storage.set('tw_danmaku_auto_v1','off');
+    await d.reply(0,status);d.library.select('one',p,meta);
+    assert.equal(d.calls.length,1);
+    const auto=d.el('danmakuAuto');
+    auto.checked=true;auto.onchange();
+    assert.equal(d.calls.length,2);
+    auto.checked=false;auto.onchange();
+    await d.reply(1,{results:[row]});
+    assert.equal(d.calls.length,2);
+    d.library.destroy();
+});
