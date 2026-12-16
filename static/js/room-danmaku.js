@@ -29,10 +29,10 @@
             picker.replaceChildren();use.disabled=true;
             picker.hidden=use.hidden=true;
         }
-        async function request(url,accept){
+        async function request(url,accept,fallback){
             cancel();
             const controller=active=new AbortController();
-            const timer=root.setTimeout(()=>controller.abort(),15000);
+            const timer=root.setTimeout(()=>controller.abort(),service?.aggregate?20000:15000);
             controller.signal.addEventListener('abort',()=>root.clearTimeout(timer),{once:true});
             try{
                 const response=await root.fetch(url,{signal:controller.signal,cache:'no-store'});
@@ -41,21 +41,26 @@
                 if(!response.ok)throw Error(data.error || '弹幕服务暂不可用');
                 accept(data);
             }catch(e){
-                if(!closed && active===controller)
+                if(!closed && active===controller){
+                    if(fallback){fallback();return;}
                     notice(e.name==='AbortError'?'弹幕查询超时，可手动查找。':'弹幕加载失败，可手动查找，不影响播放。');
+                }
             }finally{
                 root.clearTimeout(timer);
                 if(active===controller)active=null;
             }
         }
-        function load(id,label,save=false){
+        const describe=row=>[row.title,row.year,row.category,row.platform,row.episode].filter(Boolean).join(' · ');
+        function load(id,label,save=false,rest=[]){
+            const fallback=rest.length?()=>load(rest[0].id,describe(rest[0]),false,rest.slice(1)):null;
             notice('正在加载 '+label+' 的弹幕…');
             request('/api/danmaku/comments/'+encodeURIComponent(id),data=>{
                 const rows=Array.isArray(data.comments)?data.comments.slice(0,10000):[];
+                if(!rows.length && fallback){fallback();return;}
                 setRows(rows);
-                if(save && rows.length)remember(id,label);
+                if(save && rows.length && !service.aggregate)remember(id,label);
                 notice(label+' · '+(rows.length?rows.length+' 条弹幕':'暂无弹幕，可手动查找其他版本'));
-            });
+            },fallback);
         }
         function search(name,target){
             clearPicker();
@@ -63,11 +68,11 @@
             const url='/api/danmaku/search?q='+encodeURIComponent(name.slice(0,80))+(target?'&episode='+target.number:'');
             request(url,data=>{
                 const rows=(data.results||[]).slice(0,500).filter(row=>/^[1-9][0-9]{0,18}$/.test(row.id));
-                const match=target && matcher.pick(target,rows);
-                if(match){load(match.id,match.title+' · '+match.episode);return;}
+                const [match,...rest]=target?matcher.candidates(target,rows,service.aggregate):[];
+                if(match){load(match.id,describe(match),false,rest);return;}
                 for(const row of rows){
                     const option=doc.createElement('option');
-                    option.value=row.id;option.textContent=row.title+' · '+row.episode;
+                    option.value=row.id;option.textContent=describe(row);
                     picker.append(option);
                 }
                 picker.hidden=use.hidden=use.disabled=!rows.length;
@@ -76,7 +81,7 @@
         }
         function match(){
             if(!service?.available || !key || manual || attempted || closed)return;
-            const saved=mappings()[key];
+            const saved=service.aggregate?null:mappings()[key];
             if((autoEnabled || !service.custom) && /^[1-9][0-9]{0,18}$/.test(saved?.id)){
                 attempted=true;load(saved.id,saved.label);return;
             }

@@ -9,7 +9,7 @@ import danmaku_service as service
 
 class DanmakuTests(unittest.TestCase):
     def setUp(self):
-        config = patch.dict(os.environ, DANMAKU_API_BASE="", DANMAKU_API_TOKEN="")
+        config = patch.dict(os.environ, DANMAKU_API_BASE="", DANMAKU_API_TOKEN="", DANMAKU_PROVIDER="")
         config.start()
         self.addCleanup(config.stop)
         application.rate_buckets.clear()
@@ -104,6 +104,44 @@ class DanmakuTests(unittest.TestCase):
             self.assertEqual(options['headers']['Authorization'], 'Bearer custom-token')
             self.assertNotIn('X-AppId', options['headers'])
             self.assertFalse(options['allow_redirects'])
+
+    def test_danmu_api_path_auth_metadata_and_transient_ids(self):
+        env = dict(DANMAKU_PROVIDER='danmu_api', DANMAKU_API_BASE='http://danmu-api:9321/api/v2',
+                   DANMAKU_API_TOKEN='test-only', DANDANPLAY_APP_ID='unused', DANDANPLAY_APP_SECRET='unused')
+        response = MagicMock(status_code=200)
+        response.__enter__.return_value = response
+        with patch.dict(os.environ, env), patch.object(service.requests, 'get', return_value=response) as get:
+            status = self.client.get('/api/danmaku/status').json
+            self.assertTrue(status['available'] and status['aggregate'])
+            self.assertNotIn('test-only', str(status))
+            for ident in (10002, 10025):
+                response.iter_content.return_value = [json.dumps({'animes': [{
+                    'animeTitle':'测试剧 第2季(2022)【动漫】from tencent',
+                    'episodes':[{'episodeId':ident,'episodeTitle':'【qq】 第210集 重逢','url':'private'}]
+                }]}).encode()]
+                rows = self.client.get('/api/danmaku/search?q=测试剧&episode=210').json['results']
+                self.assertEqual(rows, [dict(id=str(ident), title='测试剧 第2季', year='2022',
+                                             category='动漫', platform='tencent', episode='第210集 重逢')])
+                self.assertEqual(get.call_args.args[0], 'http://danmu-api:9321/test-only/api/v2/search/episodes')
+                self.assertEqual(get.call_args.kwargs['params'], {'anime':'测试剧','episode':'210'})
+                self.assertNotIn('Authorization', get.call_args.kwargs['headers'])
+                self.assertNotIn('X-AppId', get.call_args.kwargs['headers'])
+            response.iter_content.return_value = [b'{"comments":[{"p":"12.5,1,0","m":"ok"}]}']
+            self.assertEqual(service.comments('10025')[0]['time'], 12.5)
+            self.assertEqual(get.call_args.kwargs['params'], {'format':'json'})
+
+    def test_danmu_api_rejects_missing_config_or_other_cleartext_hosts(self):
+        with patch.dict(os.environ, DANMAKU_PROVIDER='danmu_api', DANDANPLAY_APP_ID='unused',
+                        DANDANPLAY_APP_SECRET='unused'), patch.object(service.requests, 'get') as get:
+            for base, token in [('', 'secret'), ('http://danmu-api:9321/api/v2', ''),
+                                ('http://danmu-api:9321/other', 'secret'),
+                                ('http://danmu-api:9321/api/v2', '../invalid'),
+                                ('http://other:9321/api/v2', 'secret')]:
+                os.environ.update(DANMAKU_API_BASE=base, DANMAKU_API_TOKEN=token)
+                self.assertFalse(service.status()['available'])
+                with self.assertRaises(service.DanmakuError):
+                    service.search('测试')
+            get.assert_not_called()
 
     def test_custom_provider_cache_and_secrets_are_isolated(self):
         response = MagicMock(status_code=200)

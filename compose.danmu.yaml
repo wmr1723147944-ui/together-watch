@@ -1,0 +1,40 @@
+# Optional: use together with compose.yaml. Never publish the provider's control panel.
+services:
+  app:
+    depends_on:
+      danmu-api:
+        condition: service_started
+    environment:
+      DANMAKU_PROVIDER: danmu_api
+      DANMAKU_API_BASE: http://danmu-api:9321/api/v2
+      DANMAKU_API_TOKEN: ${TW_DANMU_TOKEN:?请设置独立的 TW_DANMU_TOKEN}
+    networks:
+      - danmu
+
+  danmu-api:
+    build:
+      context: https://github.com/huangxd-/danmu_api.git#a97dc44fc9002182b53dfd49f8758bbb09dddbfb
+    restart: unless-stopped
+    environment:
+      TOKEN: ${TW_DANMU_TOKEN:?请设置独立的 TW_DANMU_TOKEN}
+      SOURCE_ORDER: ${TW_DANMU_SOURCES:?请指定自己可用的弹幕来源}
+      TENCENT_CONCURRENCY: "2"
+      DANMU_LIMIT: "2"
+      LOG_LEVEL: error
+      RATE_LIMIT_MAX_REQUESTS: "30"
+      FAVORITE_REQUIRE_ADMIN: "true"
+    networks:
+      - danmu
+    volumes:
+      - danmu_cache:/app/.cache
+    logging:
+      driver: json-file
+      options:
+        max-size: "5m"
+        max-file: "2"
+
+networks:
+  danmu:
+
+volumes:
+  danmu_cache:

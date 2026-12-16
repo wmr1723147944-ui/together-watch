@@ -31,8 +31,14 @@ class Library(BaseHTTPRequestHandler):
         self.wfile.write(json.dumps(data).encode())
 
 
-library = ThreadingHTTPServer(("127.0.0.1", 0), Library)
-threading.Thread(target=library.serve_forever, daemon=True).start()
-os.environ["DANMAKU_API_BASE"] = f"http://127.0.0.1:{library.server_port}/test/api/v2"
+if os.environ.get("TW_TEST_DANMU_PORT"):
+    port = int(os.environ["TW_TEST_DANMU_PORT"])
+    os.environ["DANMAKU_PROVIDER"] = "danmu_api"
+    os.environ["DANMAKU_API_BASE"] = f"http://127.0.0.1:{port}/api/v2"
+else:
+    os.environ["DANMAKU_PROVIDER"] = ""
+    library = ThreadingHTTPServer(("127.0.0.1", 0), Library)
+    threading.Thread(target=library.serve_forever, daemon=True).start()
+    os.environ["DANMAKU_API_BASE"] = f"http://127.0.0.1:{library.server_port}/test/api/v2"
 os.environ["DANMAKU_API_TOKEN"] = "test-only"
 application.socketio.run(application.app, host='127.0.0.1', port=int(os.environ['PORT']), allow_unsafe_werkzeug=True)

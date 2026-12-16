@@ -23,6 +23,7 @@ ngrok.yml
 README.docx
 DEPLOYMENT.md
 compose.yaml
+compose.danmu.yaml
 deploy
 *.log
 新建 文本文档.txt

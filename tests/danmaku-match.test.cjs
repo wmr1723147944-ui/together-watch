@@ -40,6 +40,39 @@ function harness(){
     return {library,reply,calls,shown,storage,el};
 }
 const status={available:true,custom:true,scope:'fixture',provider:'自定义弹幕服务'};
+const aggregate={...status,aggregate:true,provider:'聚合弹幕'};
+test('danmu_api keeps year and season, never trusts the index of a filtered episode',()=>{
+    const a={...row,platform:'tencent',category:'动漫',year:'2022'};
+    const b={...a,id:'100',platform:'bilibili',category:'番剧'};
+    const target=match.identify(p,{...meta,title:'测试剧 第二季（2022）'});
+    assert.deepEqual(match.candidates(target,[{...a,year:'2012',id:'44'},b,a],true),[b,a]);
+    assert.deepEqual(match.candidates(match.identify(p,meta),[a,{...b,year:'2012'}],true),[]);
+    assert.deepEqual(match.candidates(target,[a,{...a,id:'110'}],true),[]);
+    assert.deepEqual(match.candidates(target,[{...a,title:'测试剧 第1季'},{...b,episode:'预告片'}],true),[]);
+    const annual={query:'测试年番',number:210};
+    const hit={...a,title:'测试年番 第1季',episode:'第210集'};
+    assert.deepEqual(match.candidates(annual,[hit,{...hit,id:'25',title:'测试年番 第2季'}],true),[hit]);
+    const live=match.identify({source:'kanju',episode:'ep-public-id'},
+        {title:'斗破苍穹 年番',label:'原站选集 · 第210集',year:'2022'});
+    const qq={...a,title:'斗破苍穹年番',episode:'斗破苍穹年番 第210话',category:'3D动漫'};
+    assert.deepEqual(match.candidates(live,[qq],true),[qq]);
+    for(const episode of ['另一部剧 第210话','斗破苍穹年番 第209话','斗破苍穹年番 第210话 预告'])
+        assert.deepEqual(match.candidates(live,[{...qq,episode}],true),[]);
+});
+test('danmu_api advances past empty providers and never reuses transient IDs',async()=>{
+    const {library,reply,calls,shown,storage}=harness();
+    storage.set('tw_danmaku_matches_fixture',JSON.stringify({one:{id:'999',label:'旧缓存'}}));
+    await reply(0,aggregate);
+    library.select('one',p,meta);
+    const a={...row,platform:'tencent',category:'动漫',year:'2022'};
+    await reply(1,{results:[a,{...a,id:'100',platform:'bilibili'}]});
+    assert.equal(calls[2].url,'/api/danmaku/comments/99');
+    await reply(2,{comments:[]});
+    assert.equal(calls[3].url,'/api/danmaku/comments/100');
+    await reply(3,{comments:[{text:'第二个来源'}]});
+    assert.equal(shown[0][0].text,'第二个来源');
+    library.destroy();
+});
 test('late metadata triggers one lookup, a late reply cannot cross an episode boundary',async()=>{
     const {library,reply,calls,shown}=harness();
     library.select('one',p);
