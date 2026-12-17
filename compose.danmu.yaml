@@ -15,17 +15,20 @@ services:
     build:
       context: https://github.com/huangxd-/danmu_api.git#a97dc44fc9002182b53dfd49f8758bbb09dddbfb
     restart: unless-stopped
+    command: ["node", "danmu-timeouts.mjs"]
     environment:
       TOKEN: ${TW_DANMU_TOKEN:?请设置独立的 TW_DANMU_TOKEN}
-      SOURCE_ORDER: ${TW_DANMU_SOURCES:?请指定自己可用的弹幕来源}
+      SOURCE_ORDER: ${TW_DANMU_SOURCES:-tencent,animeko,bahamut}
       TENCENT_CONCURRENCY: "2"
-      DANMU_LIMIT: "2"
+      VOD_REQUEST_TIMEOUT: "5000"
+      DANMU_LIMIT: "8"
       LOG_LEVEL: error
       RATE_LIMIT_MAX_REQUESTS: "30"
       FAVORITE_REQUIRE_ADMIN: "true"
     networks:
       - danmu
     volumes:
+      - ./deploy/danmu-timeouts.mjs:/app/danmu-timeouts.mjs:ro
       - danmu_cache:/app/.cache
     logging:
       driver: json-file

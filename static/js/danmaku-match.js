@@ -13,6 +13,30 @@
         return name.length<2 || name.length>80 || /:\/\/|[?&]\w+=|观看记录$/.test(name)?'':name;
     }
     const extra=/预告|花絮|番外|特别篇|特別篇|总集篇|特典|OVA|OAD|SP\d|上篇|下篇/i;
+    // Season 4 is catalogued as 1–19, series episodes 67–85 or two arcs (11 + 8).
+    // Only translate numbers with an explicit, known edition, never by row index.
+    function fourthSeason(value){
+        const key=filmKey(title(value));
+        const hit=/^(?:re)?[从從]零[开開]始的[异異]世界生活第4[季期](?:([丧喪]失|夺还|奪還)[篇編编])?$/.exec(key);
+        if(!hit)return null;
+        return !hit[1]?'season':hit[1].endsWith('失')?'loss':'return';
+    }
+    function seasonEpisode(edition,n){
+        if(!Number.isInteger(n) || n<1)return null;
+        if(n>=67 && n<=85)n-=66;
+        else if(edition==='return' && n<=8)n+=11;
+        if(n>19 || (edition==='loss' && n>11) || (edition==='return' && n<12))return null;
+        return n;
+    }
+    function seasonIndex(query){
+        // Ask for the complete index: the provider's episode filter runs
+        // before matching and would discard the absolute and split-arc IDs.
+        return fourthSeason(query)?'Re:从零开始的异世界生活 第四季':'';
+    }
+    function fallbackQuery(query){
+        const base=query.replace(/\s*(?:第\s*[一二三四五六七八九十两\d]+\s*[季部]|(?:season\s*|s)\d{1,3})$/i,'').trim();
+        return base!==query && base.length>=2?base:'';
+    }
     function episodeNumber(value,seriesTitle=''){
         let label=text(value).normalize('NFKC').replace(/\s+/g,'')
             .replace(/^(?:线路\d+|原站选集|原站默认线路)[·:|-]?/,'');
@@ -51,28 +75,33 @@
     function candidates({query,number,year},rows,aggregate=false){
         if(!query || !number || rows.length>=500)return [];
         const key=filmKey(query),hits=new Map();
+        const editionKey=aggregate && fourthSeason(query);
+        const target=editionKey?seasonEpisode(editionKey,number):number;
+        if(!target)return [];
         const series=k=>aggregate?k.replace(/第1季$/,''):k;
         for(const row of rows){
-            if(!key || series(filmKey(title(row.title)))!==series(key))continue;
+            const variant=editionKey && fourthSeason(row.title);
+            if(!key || (editionKey?!variant:series(filmKey(title(row.title)))!==series(key)))continue;
             if(aggregate && ((year && row.year && year!==row.year) || /电影|剧场|特别篇|OVA|OAD/i.test(row.category)))continue;
             // Compatible libraries sometimes return only a subtitle in episodeTitle.
             // Never override a numbered, fractional, combined or special episode.
             let n=episodeNumber(row.episode,row.title);
             if(n===null && !extra.test(row.episode) && !/[0-9０-９]|第.+[集话話]/.test(row.episode))
                 n=row.number;
-            if(n===number && (row.number==null || row.number===number))hits.set(row.id,row);
+            const convert=v=>variant?seasonEpisode(variant,v):v;
+            if(convert(n)===target && (row.number==null || convert(row.number)===target))hits.set(row.id,row);
         }
         let matches=[...hits.values()];
         if(!aggregate || matches.length<2)return matches.length===1?matches:[];
         if(year && matches.some(r=>r.year===year))matches=matches.filter(r=>r.year===year);
         // Trust the configured source order only for the same edition. Two
         // results on one platform may be distinct cuts or similarly named works.
-        const edition=r=>[r.year,/动画|动漫|番剧|国创/.test(r.category)?'anime':r.category].join('/');
+        const edition=r=>[r.year,/动画|动漫|番剧|国创|動畫|動漫|番劇|國創/.test(r.category)?'anime':r.category].join('/');
         if(matches.length>1 && (!matches.every(r=>r.year && r.platform && r.category) ||
             new Set(matches.map(edition)).size!==1 ||
             new Set(matches.map(r=>r.platform)).size!==matches.length))return [];
         return matches.slice(0,3);
     }
     const pick=(target,rows)=>candidates(target,rows)[0]||null;
-    return {identify,pick,candidates,episodeNumber};
+    return {identify,pick,candidates,episodeNumber,fallbackQuery,seasonIndex};
 });

@@ -9,8 +9,8 @@ function harness(){
     const socket={connected:false,on:(name,fn)=>handlers[name]=fn,emit(){}};
     const context={Date:{now:()=>clock},localStorage:storage,AbortController,
         fetch:()=>new Promise(()=>{}),TogetherWatchHistory:{...H,store},
-        TogetherWatchDanmaku:{Timeline:class{set(){}at(){return[];}}},
-        document:{getElementById(id){if(!elements.has(id))elements.set(id,{value:'',replaceChildren(){}});return elements.get(id);}},
+        TogetherWatchDanmaku:require('../static/js/danmaku-core.js'),
+        document:{getElementById(id){if(!elements.has(id))elements.set(id,{value:'',nextElementSibling:{},setAttribute(){},replaceChildren(){}});return elements.get(id);}},
         addEventListener:(key,fn)=>events.set(key,fn),removeEventListener:key=>events.delete(key)};
     context.TogetherWatchDanmakuMatch=require('../static/js/danmaku-match.js');
     vm.runInNewContext(fs.readFileSync(require.resolve('../static/js/room-danmaku.js'),'utf8'),context);

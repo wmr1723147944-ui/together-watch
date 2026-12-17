@@ -1302,7 +1302,7 @@ async function createDesktop({ server = policy.SERVER, testSource = '', visible 
                 if (!stillCurrent()) return;
                 sample.playback_phase=sample.error?'source_failed':!sample.ready?'awaiting_frame':builtin?'builtin':inline?'inline':'web';
                 status({playbackPhase:sample.playback_phase});
-                const reply = await timeout(roomView.webContents.executeJavaScript(`window.TogetherWatchMobile.context?.(${JSON.stringify({owner:!!managed?.owner})});window.TogetherWatchMobile.receive(${JSON.stringify(sample)});window.TogetherWatchMobile.drain()`));
+                const reply = await timeout(roomView.webContents.executeJavaScript(`window.TogetherWatchMobile.context?.(${JSON.stringify({owner:!!managed?.owner,danmakuStyle:true})});window.TogetherWatchMobile.receive(${JSON.stringify(sample)});window.TogetherWatchMobile.drain()`));
                 if (!stillCurrent()) return;
                 const overlay = policy.danmakuOverlay(reply?.overlay,playerSession);
                 if (overlay) await timeout(selected.frame.executeJavaScript(`window.__twDesktopPlayer?.overlay(${JSON.stringify(overlay)})`));

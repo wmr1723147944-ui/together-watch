@@ -41,6 +41,39 @@ function harness(){
 }
 const status={available:true,custom:true,scope:'fixture',provider:'自定义弹幕服务'};
 const aggregate={...status,aggregate:true,provider:'聚合弹幕'};
+test('fourth season distinguishes arc, season and absolute Re:Zero episode numbers',()=>{
+    const target={query:'从零开始的异世界生活第四季',number:14,year:'2026'};
+    const hit={id:'24',title:'Re：從零開始的異世界生活 第四季 奪還篇',episode:'第80話',year:'2026'};
+    const candidates=entries=>match.candidates(target,entries,true);
+    assert.deepEqual(candidates([hit]),[hit]);
+    assert.equal(candidates([{...hit,episode:'第3集'}]).length,1);
+    assert.equal(candidates([{...hit,episode:'第14话',title:'Re:从零开始的异世界生活 第4季'}]).length,1);
+    assert.equal(candidates([{...hit,episode:'第80话',number:5}]).length,0);
+    for(const title of ['从零开始的异世界生活第三季','Re:从零开始的异世界生活 第四季 丧失篇','从零开始的异世界生活 新编集版']){
+        assert.equal(candidates([{...hit,title}]).length,0);
+    }
+    for(const episode of ['第81话','第80话 预告','第3话 特别篇','第3集-第4集'])assert.equal(candidates([{...hit,episode}]).length,0);
+});
+test('split season queries its complete index and a new selection cancels pending comments',async()=>{
+    const {library,reply,calls}=harness();
+    await reply(0,aggregate);
+    library.select('one',p,{title:'从零开始的异世界生活 第四季',label:'第14集'});
+    assert.equal(decodeURIComponent(calls[1].url),'/api/danmaku/search?q=Re:从零开始的异世界生活 第四季');
+    await reply(1,{results:[{id:'64',title:'Re:从零开始的异世界生活 第四季 夺还篇',episode:'第80话'}]});
+    assert.equal(calls[2].url,'/api/danmaku/comments/64');
+    library.select('two',p,meta);assert.ok(calls[2].opts.signal.aborted);
+    library.destroy();
+});
+test('a failed numbered query can broaden the title but not the selected season',async()=>{
+    const {library,reply,calls}=harness();
+    await reply(0,aggregate);
+    library.select('one',p,meta);
+    await reply(1,{results:[]});
+    assert.equal(decodeURIComponent(calls[2].url),'/api/danmaku/search?q=测试剧');
+    await reply(2,{results:[{...row,title:'测试剧 第1季'}, {...row,id:'100'}]});
+    assert.equal(calls[3].url,'/api/danmaku/comments/100');
+    library.destroy();
+});
 test('danmu_api keeps year and season, never trusts the index of a filtered episode',()=>{
     const a={...row,platform:'tencent',category:'动漫',year:'2022'};
     const b={...a,id:'100',platform:'bilibili',category:'番剧'};
@@ -71,6 +104,24 @@ test('danmu_api advances past empty providers and never reuses transient IDs',as
     assert.equal(calls[3].url,'/api/danmaku/comments/100');
     await reply(3,{comments:[{text:'第二个来源'}]});
     assert.equal(shown[0][0].text,'第二个来源');
+    library.destroy();
+});
+test('a combined search keeps the three editions separate and falls through to the last working source',async()=>{
+    const {library,reply,calls,shown,el}=harness();
+    const rows=['tencent','animeko','bahamut'].map((platform,i)=>({...row,platform,id:String(201+i),
+        category:['动漫','TV动画','動畫'][i],year:'2026'}));
+    await reply(0,aggregate);
+    library.select('one',p,meta);
+    await reply(1,{results:rows});
+    await reply(2,{comments:[]});
+    await reply(3,{comments:[]});
+    await reply(4,{comments:[{text:'最后一个来源'}]});
+    assert.deepEqual(calls.slice(2).map(c=>c.url),['201','202','203'].map(id=>'/api/danmaku/comments/'+id));
+    assert.equal(shown.length,1);
+    assert.match(el('publicDanmakuStatus').textContent,/巴哈姆特动画疯/);
+    el('danmakuSearch').onclick();
+    await reply(5,{results:rows});
+    assert.deepEqual(el('danmakuEpisode').options.map(o=>o.textContent.split(' · ')[0]),['腾讯视频','Animeko','巴哈姆特动画疯']);
     library.destroy();
 });
 test('late metadata triggers one lookup, a late reply cannot cross an episode boundary',async()=>{

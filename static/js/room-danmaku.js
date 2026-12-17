@@ -32,7 +32,7 @@
         async function request(url,accept,fallback){
             cancel();
             const controller=active=new AbortController();
-            const timer=root.setTimeout(()=>controller.abort(),service?.aggregate?20000:15000);
+            const timer=root.setTimeout(()=>controller.abort(),service?.aggregate?30000:15000);
             controller.signal.addEventListener('abort',()=>root.clearTimeout(timer),{once:true});
             try{
                 const response=await root.fetch(url,{signal:controller.signal,cache:'no-store'});
@@ -50,7 +50,8 @@
                 if(active===controller)active=null;
             }
         }
-        const describe=row=>[row.title,row.year,row.category,row.platform,row.episode].filter(Boolean).join(' · ');
+        const platforms=new Map([['tencent','腾讯视频'],['animeko','Animeko'],['bahamut','巴哈姆特动画疯']]);
+        const describe=row=>[platforms.get(row.platform)||row.platform,row.title,row.year,row.category,row.episode].filter(Boolean).join(' · ');
         function load(id,label,save=false,rest=[]){
             const fallback=rest.length?()=>load(rest[0].id,describe(rest[0]),false,rest.slice(1)):null;
             notice('正在加载 '+label+' 的弹幕…');
@@ -59,24 +60,29 @@
                 if(!rows.length && fallback){fallback();return;}
                 setRows(rows);
                 if(save && rows.length && !service.aggregate)remember(id,label);
-                notice(label+' · '+(rows.length?rows.length+' 条弹幕':'暂无弹幕，可手动查找其他版本'));
+                notice(rows.length?('已加载 '+rows.length+' 条弹幕 · '+label):label+' · 暂无弹幕，可手动查找其他版本');
             },fallback);
         }
-        function search(name,target){
+        function search(name,target,broad=false){
             clearPicker();
             notice(target?'正在匹配 '+name+' 第'+target.number+'集…':'正在查找作品和集数…');
-            const url='/api/danmaku/search?q='+encodeURIComponent(name.slice(0,80))+(target?'&episode='+target.number:'');
+            const index=service.aggregate && matcher.seasonIndex(name);
+            const url='/api/danmaku/search?q='+encodeURIComponent((index||name).slice(0,80))+(target&&!broad&&!index?'&episode='+target.number:'');
             request(url,data=>{
                 const rows=(data.results||[]).slice(0,500).filter(row=>/^[1-9][0-9]{0,18}$/.test(row.id));
                 const [match,...rest]=target?matcher.candidates(target,rows,service.aggregate):[];
                 if(match){load(match.id,describe(match),false,rest);return;}
+                // A provider may index the full series or a split season, not the
+                // displayed episode number. Recheck the original target strictly.
+                const retry=target && service.aggregate && !broad && !index && matcher.fallbackQuery(name);
+                if(retry && retry!==name){search(retry,target,true);return;}
                 for(const row of rows){
                     const option=doc.createElement('option');
                     option.value=row.id;option.textContent=describe(row);
                     picker.append(option);
                 }
                 picker.hidden=use.hidden=use.disabled=!rows.length;
-                notice(rows.length?'请核对季度和集数，再加载所选弹幕。':'没有匹配结果，可换片名再查。');
+                notice(rows.length?(target?'没能确认本集，请核对季度和集数后选择。':'请核对季度和集数，再加载所选弹幕。'):'当前来源没有匹配结果，可换片名再查。');
             });
         }
         function match(){

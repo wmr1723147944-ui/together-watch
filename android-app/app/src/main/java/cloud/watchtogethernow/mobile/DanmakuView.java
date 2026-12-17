@@ -16,12 +16,19 @@ final class DanmakuView extends View {
     private final DoubleSupplier position,aspect;
     private JSONArray items=new JSONArray();
     private boolean enabled;
+    private float fontSize=22,area=.5f;
+    private int alpha=217;
     DanmakuView(Context context,DoubleSupplier position,DoubleSupplier aspect){
         super(context);this.position=position;this.aspect=aspect;
         setImportantForAccessibility(IMPORTANT_FOR_ACCESSIBILITY_NO);setClickable(false);setFocusable(false);
     }
     void update(JSONObject packet){
         enabled=packet!=null&&packet.optBoolean("enabled");items=packet==null?null:packet.optJSONArray("items");
+        if(enabled){
+            fontSize=(float)packet.optDouble("size",22);
+            area=(float)packet.optDouble("area",50)/100;
+            alpha=(int)Math.round(255*packet.optDouble("opacity",.85));
+        }
         invalidate();
     }
     @Override protected void onDraw(Canvas canvas){
@@ -30,17 +37,30 @@ final class DanmakuView extends View {
         double ratio=aspect.getAsDouble();
         if(ratio>0){if(width/height>ratio){float w=(float)(height*ratio);left=(width-w)/2;width=w;}
             else{float h=(float)(width/ratio);top=(height-h)/2;height=h;}}
-        float size=Math.max(13,Math.min(22*getResources().getDisplayMetrics().scaledDensity,height/14));
+        float band=height*area;
+        if(width<=0||band<=0)return;
+        float density=getResources().getDisplayMetrics().density;
+        float size=Math.min(band/1.35f,Math.max(9*density,fontSize*Math.min(density,height/308f)));
+        int rows=Math.max(1,Math.min(12,(int)(band/(size*1.35f))));
         paint.setTextSize(size);paint.setTypeface(android.graphics.Typeface.DEFAULT_BOLD);
-        paint.setShadowLayer(3,1,1,Color.BLACK);double time=position.getAsDouble();
-        canvas.save();canvas.clipRect(left,top,left+width,top+height);
+        float baseline=-(paint.ascent()+paint.descent())/2;
+        paint.setShadowLayer(3,1,1,Color.argb(alpha,0,0,0));double time=position.getAsDouble();
+        canvas.save();canvas.clipRect(left,top,left+width,top+band);
         boolean active=false;
-        for(int i=0;i<items.length();i++){
+        int used=0;
+        // Same priority and geometry as the HTML5 canvas overlay.
+        for(int pass=0;pass<2;pass++)for(int i=0;i<items.length();i++){
             JSONObject item=items.optJSONObject(i);if(item==null)continue;
+            boolean friend="room".equals(item.optString("kind"));
+            if(friend!=(pass==0))continue;
             double age=time-item.optDouble("time");if(age<0||age>=8)continue;active=true;
+            int lane=item.optInt("lane");
+            if(friend && lane>=rows)lane=Math.max(0,rows-1-(11-lane)%2);
+            if(lane>=rows || (used&(1<<lane))!=0)continue;
+            used|=1<<lane;
             String text=item.optString("text");float x=left+width-(width+paint.measureText(text))*(float)(age/8);
-            float y=top+8+size+item.optInt("lane")*(size+8);
-            paint.setColor("room".equals(item.optString("kind"))?0xff9feaff:Color.WHITE);paint.setAlpha(217);
+            float y=top+(lane+.5f)*band/rows+baseline;
+            paint.setColor(friend?0xff9feaff:Color.WHITE);paint.setAlpha(alpha);
             canvas.drawText(text,x,y,paint);
         }
         canvas.restore();if(active)postInvalidateDelayed(32);

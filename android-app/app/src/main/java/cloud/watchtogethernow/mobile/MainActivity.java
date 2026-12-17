@@ -1147,7 +1147,7 @@ public final class MainActivity extends ComponentActivity {
                 preferWebThisPage && !awaitingEpisode && !videoLoading?"web":"identifying");
         }catch(Exception ignored){}
         boolean apply=revision>0 && appliedProgramRevision!=revision && !awaitingEpisode && !finding && programSelection!=null && sample.optBoolean("active");
-        String script="(function(){const b=window.TogetherWatchMobile;if(!b)return null;b.context?.({owner:"+(!ownerKey.isEmpty())+"});"
+        String script="(function(){const b=window.TogetherWatchMobile;if(!b)return null;b.context?.({danmakuStyle:true,owner:"+(!ownerKey.isEmpty())+"});"
             +(apply?"b.applyProgram("+revision+");":"")+"b.receive("+sample+");"
             // Also works with the deployed room script: a connected chat must
             // not keep saying "opening the episode" after detection has failed.
@@ -2545,6 +2545,17 @@ public final class MainActivity extends ComponentActivity {
                 // The recommendation home is the end of navigation, even if a room was retained.
                 if("\"home\"".equals(handled))leaveHome();
                 else reportError("页面还未准备好，请稍后再按返回。");
+            });
+            return;
+        }
+        if(sessionActive && trustedRoomPage()){
+            final int epoch=flowGeneration;
+            backPending=true;
+            roomWebView.evaluateJavascript("(()=>{const d=document.querySelector('#accountDialog[open]')||document.querySelector('#roomSettings[open]');"
+                +"if(!d)return false;d.close();return true;})()",handled->{
+                backPending=false;
+                if(!destroyed && epoch==flowGeneration && foreground && !finding && !nativeFullscreen && fullscreenView==null
+                    && !"true".equals(handled))showPreviousFinder();
             });
             return;
         }

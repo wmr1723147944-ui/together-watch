@@ -22,12 +22,18 @@ exports.run=async({client,peer,server,output,until})=>{
         for(const [width,height] of [[390,420],[320,360],[400,786]]){
             win.setContentSize(width,height);await delay(150);
             for(const open of [false,true]){
-                await wc.executeJavaScript('document.querySelector(".lounge-settings").open='+open+';document.querySelector(".danmaku-options").open='+open);
+                await wc.executeJavaScript(open?'openRoomSettings.click()':'closeRoomSettings.click()');
                 const bounds=await wc.executeJavaScript('({width:innerWidth,scroll:document.documentElement.scrollWidth,form:document.getElementById("chatForm").getBoundingClientRect().toJSON(),height:innerHeight,chat:document.getElementById("chatContainer").getBoundingClientRect().height})');
                 assert.ok(bounds.scroll<=bounds.width,'no horizontal overflow');
                 assert.ok(bounds.form.bottom<=bounds.height+1 && bounds.chat>=48,'chat input remains on screen with settings open');
                 await delay(180);fs.writeFileSync(path.join(output,'room-rail-'+width+'-'+(open?'settings':'chat')+'.png'),(await wc.capturePage()).toPNG());
                 if(open){
+                    assert.ok(await wc.executeJavaScript(`(()=>{
+                        const list=roomSettings.querySelector('.lounge-preferences');
+                        list.scrollTop=list.scrollHeight;
+                        return roomSettings.open && list.scrollWidth<=list.clientWidth && closeRoomSettings.getBoundingClientRect().top>=0
+                            && list.querySelector('.lounge-account').getBoundingClientRect().bottom<=innerHeight+1;
+                    })()`),'entire panel is scrollable without losing the close button');
                     await wc.executeJavaScript('document.getElementById("callDock").classList.remove("hidden")');
                     const voice=await wc.executeJavaScript('({bottom:document.getElementById("chatForm").getBoundingClientRect().bottom,height:innerHeight})');
                     assert.ok(voice.bottom<=voice.height+1,'voice and settings must not push the composer off screen: '+JSON.stringify({width,...voice}));

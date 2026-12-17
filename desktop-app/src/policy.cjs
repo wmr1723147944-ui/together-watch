@@ -65,8 +65,11 @@ function playbackCommand(raw, session) {
 }
 function danmakuOverlay(raw, session) {
     if (!raw || raw.session !== session || !Array.isArray(raw.items)) return null;
-    return {enabled:raw.enabled===true,opacity:.85,size:22,items:raw.items.slice(0,6)
-        .filter(r=>r && typeof r.text==='string' && Number.isFinite(r.time) && r.time>=0 && r.time<=604800 && Number.isInteger(r.lane) && r.lane>=0 && r.lane<6)
+    const bound=(n,min,max,fallback)=>Number.isFinite(n)?Math.max(min,Math.min(max,n)):fallback;
+    const limit=Number.isFinite(raw.area)?12:6;
+    return {enabled:raw.enabled===true,opacity:bound(raw.opacity,.1,1,.85),
+        size:bound(raw.size,14,34,22),area:bound(raw.area,25,100,50),items:raw.items.slice(0,limit)
+        .filter(r=>r && typeof r.text==='string' && Number.isFinite(r.time) && r.time>=0 && r.time<=604800 && Number.isInteger(r.lane) && r.lane>=0 && r.lane<limit)
         .map(r=>({text:r.text.slice(0,80),time:r.time,lane:r.lane,kind:r.kind==='room'?'room':'public'}))};
 }
 function panelBounds(width, height, full, expanded = false) {

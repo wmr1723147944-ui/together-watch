@@ -25,11 +25,21 @@
         if(canvas.height!==Math.round(height*ratio))canvas.height=Math.round(height*ratio);
         const ctx=canvas.getContext('2d');if(!ctx)return;
         ctx.setTransform(ratio,0,0,ratio,0,0);ctx.clearRect(0,0,width,height);
-        const size=Math.max(13,Math.min(packet.size||22,height/14));
-        ctx.font=`600 ${size}px system-ui,sans-serif`;ctx.textBaseline='top';ctx.globalAlpha=packet.opacity;
-        ctx.lineWidth=3;ctx.strokeStyle='#000b';ctx.lineJoin='round';
-        for(const item of packet.items){const age=video.currentTime-item.time;if(age<0||age>=8)continue;
-            const text=item.text,tw=ctx.measureText(text).width,x=width-(width+tw)*age/8,y=8+item.lane*(size+8);
+        const band=height*(packet.area??50)/100;
+        const size=Math.min(band/1.35,Math.max(9,(packet.size??22)*Math.min(1,height/308)));
+        if(size<=0){frame=requestAnimationFrame(draw);return;}
+        const rows=Math.max(1,Math.min(12,Math.floor(band/(size*1.35))));
+        ctx.font=`600 ${size}px system-ui,sans-serif`;ctx.textBaseline='middle';ctx.globalAlpha=packet.opacity??.85;
+        ctx.lineWidth=Math.min(3,size*.15);ctx.strokeStyle='#000b';ctx.lineJoin='round';
+        // On a short viewport give friends the last visible lines, not a clipped lane.
+        let used=0;
+        for(const friends of [true,false])for(const item of packet.items){
+            if((item.kind==='room')!==friends)continue;
+            const age=video.currentTime-item.time;if(age<0||age>=8)continue;
+            const lane=friends && item.lane>=rows?Math.max(0,rows-1-(11-item.lane)%2):item.lane;
+            if(lane>=rows || used&(1<<lane))continue;
+            used|=1<<lane;
+            const text=item.text,tw=ctx.measureText(text).width,x=width-(width+tw)*age/8,y=(lane+.5)*band/rows;
             ctx.fillStyle=item.kind==='room'?'#9feaff':'#fff';ctx.strokeText(text,x,y);ctx.fillText(text,x,y);}
         frame=requestAnimationFrame(draw);
     }

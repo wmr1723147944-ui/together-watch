@@ -106,7 +106,7 @@ def _get(path, params):
     try:
         for hop in range(3):
             with requests.get(url, params=params if hop == 0 else None, headers=headers,
-                              timeout=(4, 15 if _aggregator() else 8), allow_redirects=False, stream=True) as response:
+                              timeout=(4, 24 if _aggregator() else 8), allow_redirects=False, stream=True) as response:
                 if response.status_code in (301, 302, 303, 307, 308):
                     if base:
                         raise DanmakuError("自定义弹幕服务发生跳转，请配置最终接口地址。")

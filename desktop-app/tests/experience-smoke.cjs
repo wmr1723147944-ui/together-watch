@@ -36,7 +36,7 @@ app.whenReady().then(async()=>{
                 const p=${JSON.stringify(p)},h=TogetherWatchHistory.store;if(${owner})h.remember(p,{title:'集成测试影片',label:'第1集'});h.record(p,{ready:true,time:${time},duration:600});h.prepare(p);
                 TogetherWatchMobile.applyProgram(${room.revision});
                 window.fixture={active:true,session:1,time:0,duration:600,speed:1,playing:false,ready:true,seeking:false,appliedCommand:0,events:[]};
-                window.fixtureTick=setInterval(()=>{TogetherWatchMobile.context({owner:${owner}});TogetherWatchMobile.receive({...fixture});fixture.events=[];
+                window.fixtureTick=setInterval(()=>{TogetherWatchMobile.context({owner:${owner},danmakuStyle:true});TogetherWatchMobile.receive({...fixture});fixture.events=[];
                     const reply=TogetherWatchMobile.drain();window.lastOverlay=reply.overlay;
                     for(const command of reply.commands){if(command.type==='state'){if(command.seek)fixture.time=command.time;fixture.playing=command.playing;fixture.appliedCommand=command.id;}}
                 },100);
@@ -53,17 +53,27 @@ app.whenReady().then(async()=>{
         for(const client of [host,guest]){
             const wc=client.webContents;
             await until(()=>wc.executeJavaScript("lastOverlay.items.some(r=>r.text==='公共弹幕测试')"),'automatic public overlay');
-            await wc.executeJavaScript("document.querySelector('.lounge-settings summary').click();document.querySelector('.danmaku-options summary').click();new Promise(resolve=>requestAnimationFrame(()=>requestAnimationFrame(resolve)))");
+            await wc.executeJavaScript("openRoomSettings.click();new Promise(resolve=>requestAnimationFrame(()=>requestAnimationFrame(resolve)))");
+            assert.ok(await wc.executeJavaScript("roomSettings.open && roomSettings.offsetHeight>=innerHeight-1 && danmakuArea.getBoundingClientRect().bottom<innerHeight"));
             assert.ok(await wc.executeJavaScript("danmakuAuto.checked && publicDanmakuEnabled.checked && /第1[集话]/.test(publicDanmakuStatus.innerText) && publicDanmakuStatus.getBoundingClientRect().height>0 && document.body.scrollWidth<=innerWidth"));
             if(aggregate)assert.ok(await wc.executeJavaScript("danmakuSource.textContent==='聚合弹幕' && publicDanmakuStatus.innerText.includes('local')"));
             console.log('Room viewport:',await wc.executeJavaScript('[innerWidth,innerHeight]'));
             await delay(300);
             fs.writeFileSync(path.join(output,client===host?'windows.png':'mobile.png'),(await wc.capturePage()).toPNG());
+            await wc.executeJavaScript("closeRoomSettings.click()");
         }
+        await guest.webContents.executeJavaScript(`openRoomSettings.click();
+            for(const [slider,n] of [[danmakuSize,28],[danmakuTransparency,40],[danmakuArea,75]]){
+                slider.value=n;slider.dispatchEvent(new Event('input'));
+            }
+            closeRoomSettings.click()`);
+        await until(()=>guest.webContents.executeJavaScript('lastOverlay.size===28 && lastOverlay.area===75 && lastOverlay.opacity===.6'),'style applied');
+        assert.ok(await host.webContents.executeJavaScript('lastOverlay.size===22 && lastOverlay.area===50 && lastOverlay.opacity===.85'));
+        assert.ok(await guest.webContents.executeJavaScript("JSON.parse(localStorage.tw_danmaku_style_v1).area===75 && !roomSettings.open"));
         await host.webContents.executeJavaScript("document.getElementById('messageMode').value='danmaku';document.getElementById('chatInput').value='好友弹幕测试';document.getElementById('sendBtn').click();");
         await until(()=>guest.webContents.executeJavaScript("document.getElementById('chatContainer').textContent.includes('好友弹幕测试')"),'peer receives friend comment');
         assert.ok(await guest.webContents.executeJavaScript("lastOverlay.items.some(r=>r.text==='好友弹幕测试')"));
-        await guest.webContents.executeJavaScript("document.querySelector('.danmaku-options').open=true;document.getElementById('danmakuQuery').value='集成测试影片';document.getElementById('danmakuSearch').click();");
+        await guest.webContents.executeJavaScript("openRoomSettings.click();danmakuReset.click();document.getElementById('danmakuQuery').value='集成测试影片';document.getElementById('danmakuSearch').click();");
         await until(()=>guest.webContents.executeJavaScript("document.getElementById('danmakuEpisode').options.length>0"),'public episode matching');
         if(aggregate)await guest.webContents.executeJavaScript("danmakuEpisode.selectedIndex=Array.from(danmakuEpisode.options).findIndex(o=>o.text.includes('第1季') && o.text.includes('第1集'))");
         await guest.webContents.executeJavaScript("document.getElementById('danmakuUse').click()");
@@ -82,16 +92,21 @@ app.whenReady().then(async()=>{
             Object.assign(fixture,{session:2,time:85,program_revision:2,history_context:{
                 program:TogetherWatchMobile.program().program,title:'集成测试影片',label:'第02集'}});`);
         await until(()=>guest.webContents.executeJavaScript("lastOverlay.items.some(r=>r.text==='第二集弹幕') && !lastOverlay.items.some(r=>r.text==='公共弹幕测试')"),'switch automatically matches second episode');
-        if(aggregate && process.env.TW_TEST_DANMU_LIVE==='1'){
-            await fetch(origin+'/api/watch-rooms/'+room.room+'/program',{method:'PUT',headers:{'Content-Type':'application/json','Authorization':'Bearer '+room.owner},body:JSON.stringify({selection:{...p,episode:'ep210'}})});
+        if(aggregate && process.env.TW_TEST_DANMU_LIVE){
+            const split=process.env.TW_TEST_DANMU_LIVE==='season4';
+            const next=split?{title:'从零开始的异世界生活第四季',label:'第14集'}:{title:'斗破苍穹 年番',label:'第210集'};
+            await fetch(origin+'/api/watch-rooms/'+room.room+'/program',{method:'PUT',headers:{'Content-Type':'application/json','Authorization':'Bearer '+room.owner},body:JSON.stringify({selection:{...p,episode:split?'ep14':'ep210'}})});
             for(const win of [host,guest]){
                 const wc=win.webContents;
-                await until(()=>wc.executeJavaScript('TogetherWatchMobile.program().revision===3'),'annual episode');
+                await until(()=>wc.executeJavaScript('TogetherWatchMobile.program().revision===3'),'live episode');
                 await wc.executeJavaScript(`
                     TogetherWatchMobile.applyProgram(3);
                     Object.assign(fixture,{session:3,time:85,program_revision:3,history_context:{
-                        program:TogetherWatchMobile.program().program,title:'斗破苍穹 年番',label:'第210集'}});`);
-                await until(()=>wc.executeJavaScript("publicDanmakuEnabled.checked && publicDanmakuStatus.innerText.includes('210话') && lastOverlay.items.some(r=>r.kind==='public')"),'live aggregate overlay',420);
+                        program:TogetherWatchMobile.program().program,...${JSON.stringify(next)}}});`);
+                // Sparse episodes may have no comments at this exact playback time.
+                const check=split?"publicDanmakuEnabled.checked && /^已加载 [1-9]/.test(publicDanmakuStatus.textContent) && /第(80|14)[话話集]/.test(publicDanmakuStatus.textContent)"
+                    :"publicDanmakuEnabled.checked && publicDanmakuStatus.innerText.includes('210话') && lastOverlay.items.some(r=>r.kind==='public')";
+                await until(()=>wc.executeJavaScript(check),'live aggregate overlay',520);
                 console.log('PASS live:',await wc.executeJavaScript('publicDanmakuStatus.textContent'));
             }
         }
@@ -130,6 +145,15 @@ app.whenReady().then(async()=>{
         assert.ok(await canvasWin.webContents.executeJavaScript("document.querySelector('canvas').getContext('2d').getImageData(0,0,960,540).data.some((v,i)=>i%4===3&&v>0)"));
         assert.equal(await canvasWin.webContents.executeJavaScript("getComputedStyle(document.querySelector('canvas')).pointerEvents"),'none');
         fs.writeFileSync(path.join(output,'danmaku-canvas.png'),(await canvasWin.webContents.capturePage()).toPNG());
+        assert.ok(await canvasWin.webContents.executeJavaScript(`(async()=>{
+            __twDesktopPlayer.overlay({enabled:true,size:30,opacity:.35,area:25,items:[
+                {time:83,lane:11,text:'好友弹幕',kind:'room'},{time:82,lane:7,text:'超出区域',kind:'public'}]});
+            await new Promise(resolve=>requestAnimationFrame(()=>requestAnimationFrame(resolve)));
+            const c=document.querySelector('canvas'),ctx=c.getContext('2d'),y=Math.ceil(c.height*.25);
+            return Math.abs(ctx.globalAlpha-.35)<.01 && ctx.font.includes('30px')
+                && ctx.getImageData(0,0,c.width,y).data.some((v,i)=>i%4===3 && v>0)
+                && !ctx.getImageData(0,y,c.width,c.height-y).data.some(v=>v>0);
+        })()`));
         assert.deepEqual(errors,[]);
         console.log('PASS: owner resume, guest progress safety, real room danmaku, public fixture matching, switches, seek, episode reset, history UI, canvas rendering');
     }catch(e){

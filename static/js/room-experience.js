@@ -1,6 +1,36 @@
 /* Shared Windows/Android room UI. Playback commands remain owned by NativeSync. */
 (function(root){
     'use strict';
+    function bindAppearance($){
+        const key='tw_danmaku_style_v1',normalize=root.TogetherWatchDanmaku.appearance;
+        const dialog=$('roomSettings');
+        $('openRoomSettings').onclick=()=>{
+            dialog.showModal();
+            dialog.querySelector('.lounge-preferences').scrollTop=0;
+        };
+        $('closeRoomSettings').onclick=()=>dialog.close();
+        let stored;
+        try{stored=JSON.parse(root.localStorage.getItem(key));}catch{}
+        const style=normalize(stored);
+        const fields={size:$('danmakuSize'),transparency:$('danmakuTransparency'),area:$('danmakuArea')};
+        function render(save){
+            for(const [name,input] of Object.entries(fields)){
+                const value=style[name];
+                input.value=value;
+                const label=name==='area'?({25:'上 ¼ 屏',50:'上半屏',75:'上 ¾ 屏',100:'全屏'})[value]:
+                    value+(name==='transparency'?'%':'');
+                input.nextElementSibling.value=label;
+                input.setAttribute('aria-valuetext',name==='area'?'顶部 '+value+'%':label);
+            }
+            if(save)try{root.localStorage.setItem(key,JSON.stringify(style));}catch{}
+        }
+        for(const [name,input] of Object.entries(fields)){
+            input.oninput=()=>{style[name]=Number(input.value);render(true);};
+        }
+        $('danmakuReset').onclick=()=>{Object.assign(style,normalize());render(true);};
+        render(false);
+        return style;
+    }
     root.createRoomExperience=function({socket,room,addMessage,seek}){
         const doc=root.document,$=id=>doc.getElementById(id),store=root.TogetherWatchHistory.store;
         const timeline=new root.TogetherWatchDanmaku.Timeline();
@@ -13,7 +43,8 @@
                 store.record(recordable.program,recordable.sample);
         }
         root.addEventListener('tw-history-save',saveHistory);
-        const options={public:false,room:true,offset:0};
+        const options={public:false,room:true,offset:0,extended:false};
+        const style=bindAppearance($);
         function rebuild(){timeline.set(publicRows,roomRows,options);}
         function key(){return root.TogetherWatchHistory.identity(selection);}
         const library=root.createRoomDanmaku(rows=>{
@@ -42,7 +73,16 @@
                 options.public=false;$('publicDanmakuEnabled').checked=false;rebuild();
                 programMeta=store.metadata(selection);
                 library.select(key(),selection,programMeta);requestRoom();},
-            context(data){owner=data?.owner===true;contextReady=true;},
+            context(data){
+                owner=data?.owner===true;
+                const supported=data?.danmakuStyle===true;
+                if(!contextReady || supported!==options.extended){
+                    options.extended=supported;
+                    $('danmakuStyleInfo').textContent=supported?'只在本机生效':'更新客户端后，样式才会生效';
+                    rebuild();
+                }
+                contextReady=true;
+            },
             receive(data,initialized){
                 sample=data;
                 if(!data?.active){saveHistory();recordable=null;return;}
@@ -105,7 +145,8 @@
                     lastSaved=Date.now();saveHistory();
                 }
             },
-            overlay(session){return {session,enabled:options.room||options.public,opacity:.85,size:22,items:sample?.active && (!historyKey || historyKey===key())?timeline.at(sample.time):[]};},
+            overlay(session){return {session,enabled:options.room||options.public,opacity:(100-style.transparency)/100,
+                size:style.size,area:style.area,items:sample?.active && (!historyKey || historyKey===key())?timeline.at(sample.time):[]};},
             send(text){
                 if(!sample?.active||!sample.ready){addMessage('播放器还未就绪，请稍后发弹幕');return false;}
                 if(text.length>80){addMessage('弹幕最多 80 个字');return false;}

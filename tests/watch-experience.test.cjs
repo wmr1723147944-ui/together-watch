@@ -3,6 +3,19 @@ const assert=require('node:assert/strict');
 const {identity,createStore}=require('../static/js/watch-history.js');
 const {Timeline,clean}=require('../static/js/danmaku-core.js');
 const policy=require('../desktop-app/src/policy.cjs');
+test('appearance settings are bounded, default safely and reach only the active player',()=>{
+    const {appearance}=require('../static/js/danmaku-core.js');
+    assert.deepEqual(appearance(null),{size:22,transparency:15,area:50});
+    assert.deepEqual(appearance({size:44,transparency:-10,area:2}),{size:34,transparency:0,area:50});
+    const t=new Timeline();
+    t.set(Array.from({length:15},(_,i)=>({text:String(i),time:10})),[{text:'hello',kind:'room',time:11}],{extended:true});
+    const raw={session:'player',items:t.at(12),area:75,size:26,opacity:.35,enabled:true};
+    const packet=policy.danmakuOverlay(raw,'player');
+    assert.equal(packet.items.length,11);assert.equal(packet.items.at(-1).kind,'room');
+    assert.equal(packet.opacity,.35);assert.equal(packet.size,26);assert.equal(packet.area,75);
+    const bad=policy.danmakuOverlay({...raw,size:'32',area:Infinity,opacity:-1},'player');
+    assert.equal(bad.opacity,.1);assert.equal(bad.size,22);assert.equal(bad.area,50);
+});
 const p={source:'kanju',item:'av-public',episode:'ep-12',exact_episode:true};
 function harness(){let now=100000;const data=new Map();const store=createStore({getItem:k=>data.get(k),setItem:(k,v)=>data.set(k,v)},()=>now);return{store,data,advance:n=>now+=n};}
 test('history saves only public episode identity, title and bounded timing',()=>{
