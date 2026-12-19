@@ -1,7 +1,7 @@
 {
   "name": "together-watch-desktop",
   "productName": "Together Watch",
-  "version": "0.6.60",
+  "version": "0.6.61",
   "private": true,
   "description": "Together Watch Windows desktop client",
   "main": "src/main.cjs",
@@ -10,8 +10,8 @@
     "start": "electron .",
     "test": "node --test tests/*.test.cjs",
     "smoke": "electron . --smoke-test",
-    "prepackage:win": "node scripts/prepare-player.cjs",
-    "package:win": "electron-packager . TogetherWatch --platform=win32 --arch=x64 --out=dist --asar --icon=assets/app.ico --ignore=\"^/(tests|dist|README.md)\""
+    "prepackage:win": "node scripts/prepare-player.cjs && node ../p2p/prepare.cjs",
+    "package:win": "node ./node_modules/@electron/packager/bin/electron-packager.mjs . TogetherWatch --platform=win32 --arch=x64 --out=dist --asar --extra-resource=../.review-artifacts/tw-peer --icon=assets/app.ico --ignore=\"^/(tests|dist|README.md)\""
   },
   "devDependencies": {
     "@electron/packager": "20.3.0",

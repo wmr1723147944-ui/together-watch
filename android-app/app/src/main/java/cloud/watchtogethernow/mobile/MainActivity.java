@@ -1,4 +1,7 @@
 package cloud.watchtogethernow.mobile;
+import cloud.watchtogethernow.peer.Episode;
+import cloud.watchtogethernow.peer.PeerStream;
+import cloud.watchtogethernow.peer.PeerSearch;
 
 import android.Manifest;
 import android.annotation.SuppressLint;
@@ -86,6 +89,9 @@ public final class MainActivity extends ComponentActivity {
     private String verificationChoice = "";
 
     private SharedPreferences preferences;
+    private PeerStream peerStream;
+    private PeerSites peerSites;
+    private boolean peerTried, peerReload, peerDecoded, peerPrompt;
     private ScrollView setupPanel;
     private View mainContent;
     private View browserToolbar;
@@ -285,6 +291,7 @@ public final class MainActivity extends ComponentActivity {
             if(destroyed || !sessionActive)return;
             finishPlayerHold(false);
             recoveryPosition=position;
+            if(peerStream!=null){peerFailed(peerStream);return;}
             boolean exact=!finding && !awaitingEpisode && !protectedPage && programSelection!=null
                 && programSelection.exact() && programSelection.page.equals(requestedPageUrl);
             if(!webHandoff.matches(videoPageGeneration,programRevision) && foreground && playbackRefresh.claim(failure,exact,exact?programSelection.source:"")) {
@@ -416,6 +423,8 @@ public final class MainActivity extends ComponentActivity {
 
     private void showRoomMenu() {
         List<String> labels=new ArrayList<>();List<Runnable> actions=new ArrayList<>();
+        labels.add("P2P 优先 · "+(preferences.getBoolean("peerMode",false)?"已开启":"已关闭"));
+        actions.add(this::choosePeerMode);
         if(sessionActive && !finding && nativePlayer.isActive() && videoContainer.getVisibility()==View.VISIBLE) {
             labels.add("进入全屏");actions.add(this::enterNativeFullscreen);
         }
@@ -591,6 +600,7 @@ public final class MainActivity extends ComponentActivity {
         bootstrapRoomPage();
         showVideoTab();
         openProgramPage(videoUrl);
+        if(guardEpisodeMedia() && !preferences.contains("peerMode"))choosePeerMode();
         restartBridge();
         if(guestSources())pickGuestSource(true);
     }
@@ -643,6 +653,7 @@ public final class MainActivity extends ComponentActivity {
         pendingSetupSelection=null;
         originalFinderActive=original;
         boolean leavingPlayer=sessionActive && !finding;
+        parkPeer();
         finding=true;navigationBack.setEnabled(true);hideKeyboard();
         ++bridgeGeneration;
         mainHandler.removeCallbacks(prepareTick);
@@ -722,6 +733,7 @@ public final class MainActivity extends ComponentActivity {
         if(!sessionActive)return;
         if(episodePicker!=null)episodePicker.close();
         hideFinders();finding=false;
+        if(peerReload)openProgramPage(requestedPageUrl,true);
         resumeRoomMedia();
         restartBridge();
         nativePlayerView.setVisibility(nativePlayer.isActive()?View.VISIBLE:View.GONE);
@@ -876,6 +888,7 @@ public final class MainActivity extends ComponentActivity {
         openProgramPage(requestedPageUrl,true);
     }
     private void openProgramPage(String page,boolean recovering) {
+        stopPeer();peerTried=recovering;peerReload=false;
         clearSurface();
         playerDoubleTap.reset();
         webHandoff.clear();
@@ -915,7 +928,7 @@ public final class MainActivity extends ComponentActivity {
         if(data==null || data.optLong("revision")<=programRevision)return false;
         localSource=false;
         ProgramPolicy.Selection selection=validatedProgram(data);
-        if(selection==null){programRevision=data.optLong("revision");programSelection=null;reportError("房主选择了当前版本不支持的来源，已暂停同步。");awaitingEpisode=true;nativePlayer.pauseLocally();return true;}
+        if(selection==null){stopPeer();programRevision=data.optLong("revision");programSelection=null;reportError("房主选择了当前版本不支持的来源，已暂停同步。");awaitingEpisode=true;nativePlayer.pauseLocally();return true;}
         programRevision=data.optLong("revision");programSelection=selection;
         openProgramPage(selection.page);
         if(guestSources())pickGuestSource(true);
@@ -945,6 +958,7 @@ public final class MainActivity extends ComponentActivity {
     }
 
     private void showSetup() {
+        stopPeer();peerReload=false;
         if(roomSurface)clearSurface();
         finishPlayerHold(false);restoreWindowBrightness();
         if(episodePicker!=null)episodePicker.close();
@@ -1300,7 +1314,83 @@ public final class MainActivity extends ComponentActivity {
         row.put("url",match);return true;
     }
 
+    private void choosePeerMode(){
+        if(peerPrompt)return;
+        peerPrompt=true;
+        new AlertDialog.Builder(this).setTitle("这台设备优先用 P2P 播放？")
+            .setMessage("会向蜜柑计划、ACG.RIP、SeedHub 和不太灵查询片名。下载也可能上传分片、占用流量和缓存，其他节点可见你的网络地址。仅用于你有权分享的内容。连不上会切回本集网页解析。可在「更多」改选。")
+            .setPositiveButton("开启",(d,i)->{preferences.edit().putBoolean("peerMode",true).apply();
+                if(nativePlayer.isActive() || peerTried)setStatus("重新加载或下一集生效。");})
+            .setNegativeButton("仅网页解析",(d,i)->{preferences.edit().putBoolean("peerMode",false).apply();if(peerStream!=null)peerFailed(peerStream);})
+            .setOnDismissListener(d->{
+                peerPrompt=false;
+                if(preparingBuiltin() && !peerTried){
+                    preparation.start(android.os.SystemClock.elapsedRealtime());prepareBuiltin();
+                }
+            }).show();
+    }
+    private void stopPeer(){
+        PeerStream old=peerStream;
+        peerStream=null;
+        if(peerSites!=null){peerSites.close();peerSites=null;}
+        if(old!=null)new Thread(old::close,"peer-close").start();
+    }
+    private void parkPeer(){
+        if(peerStream==null)return;
+        peerReload=true;
+        stopPeer();
+        nativePlayer.release();
+    }
+    private void peerFailed(PeerStream job){
+        if(job!=peerStream)return;
+        boolean mounted=nativePlayer.isActive() || webHandoff.matches(videoPageGeneration,programRevision) || peerDecoded;
+        stopPeer();
+        if(!sessionActive || destroyed || finding || !foreground || preferWebThisPage)return;
+        if(mounted)openProgramPage(requestedPageUrl,true);
+        else {
+            preparation.start(android.os.SystemClock.elapsedRealtime());
+            mainHandler.removeCallbacks(prepareTick);mainHandler.post(prepareTick);
+        }
+        setStatus("P2P 暂时不可用，已切回本集网页解析。");
+    }
+    private boolean tryPeer(){
+        if(peerStream!=null || peerPrompt)return true;
+        if(peerTried || !preferences.getBoolean("peerMode",false) || !preparingBuiltin() || awaitingEpisode ||
+            protectedPage || assisting() || !guardEpisodeMedia() || !currentProgramPage() || MediaSourcePolicy.preferWeb(sourcePageUrl))return false;
+        final int page=videoPageGeneration;
+        if(historyContextPage!=page && System.currentTimeMillis()-episodeStarted<6000)return true;
+        peerTried=true;peerDecoded=false;
+        final JSONObject history=currentHistoryContext;
+        if(history==null || historyContextPage!=page)return false;
+        JSONObject p=history.optJSONObject("program");
+        if(p==null || !programSelection.source.equals(p.optString("source")) || !programSelection.item.equals(p.optString("item"))
+            || !programSelection.episode.equals(p.optString("episode")))return false;
+        try{
+            Episode ep=new Episode(history.optString("title"),history.optString("label"));
+            PeerSearch index=new PeerSearch(ep);
+            PeerStream job=peerStream=new PeerStream(getCacheDir(),index);
+            mainHandler.postDelayed(()->{if(peerStream==job && !peerDecoded)peerFailed(job);},13000);
+            peerSites=new PeerSites(this,readAsset("peer-index.js"),ep.query,index);
+            new Thread(()->{
+                try{
+                    job.start(ep);
+                    job.read(0,new byte[1],0,1);
+                    mainHandler.post(()->{
+                        if(peerStream!=job)return;
+                        if(!preparingBuiltin() || page!=videoPageGeneration || awaitingEpisode || protectedPage || !currentProgramPage()){
+                            peerFailed(job);return;
+                        }
+                        if(peerSites!=null){peerSites.close();peerSites=null;}
+                        currentHistoryContext=history;historyContextPage=page;
+                        try{mountNative("",0,null);}catch(RuntimeException failure){peerFailed(job);}
+                    });
+                }catch(Exception | LinkageError failure){mainHandler.post(()->peerFailed(job));}
+            },"peer-open").start();
+            return true;
+        }catch(Exception | LinkageError unavailable){stopPeer();return false;}
+    }
     private void discoverMedia() {
+        if(tryPeer())return;
         lastDiscovery = System.currentTimeMillis();
         if (nativeHandoffPage==videoPageGeneration || discoveryPage==videoPageGeneration || destroyed || !foreground || !sessionActive || finding || awaitingEpisode || nativePlayer.isActive()
             || discoveryScript.isEmpty() || MediaSourcePolicy.preferWeb(sourcePageUrl)) return;
@@ -1491,6 +1581,10 @@ public final class MainActivity extends ComponentActivity {
         if(finding || awaitingEpisode)return;
         JSONObject details=mediaCandidates.get(url);
         if (!playableCandidate(url,details) || UrlPolicy.normalizeHttpsUrl(url).isEmpty() || protectedPage || MediaSourcePolicy.preferWeb(sourcePageUrl)) return;
+        stopPeer();
+        mountNative(url,position,details);
+    }
+    private void mountNative(String url,double position,JSONObject details) {
         preferWebThisPage=false;
         clearSurface();
         // Keep confirmed episode identity separate from the retained webpage.
@@ -1510,7 +1604,8 @@ public final class MainActivity extends ComponentActivity {
         nativePlayerView.setVisibility(View.VISIBLE);
         String referer = details!=null && "no-referrer".equals(details.optString("referrerPolicy")) ? "" : MediaSourcePolicy.origin(sourcePageUrl);
         if(recoveryPosition>=0){position=recoveryPosition;recoveryPosition=-1;}
-        nativePlayer.open(url, playbackHeaders.snapshot(url,referer,videoWebView.getSettings().getUserAgentString()), position,
+        if(peerStream!=null)nativePlayer.openPeer(peerStream,position);
+        else nativePlayer.open(url, playbackHeaders.snapshot(url,referer,videoWebView.getSettings().getUserAgentString()), position,
             details!=null && "application/x-mpegURL".equals(details.optString("mime")));
         if(nativeFullscreen) {
             mainContent.setVisibility(View.GONE);
@@ -1519,6 +1614,7 @@ public final class MainActivity extends ComponentActivity {
     }
 
     private void completeNativeHandoff() {
+        if(peerStream!=null)peerDecoded=true;
         if(destroyed || !sessionActive || finding || !nativePlayer.isActive())return;
         if(!webHandoff.commit(videoPageGeneration,programRevision))return;
         ++videoPageGeneration;
@@ -1564,6 +1660,7 @@ public final class MainActivity extends ComponentActivity {
             && (programRevision==0 || currentProgramPage()) && resolverPageReady && !awaitingEpisode);
         webHandoff.clear();
         ++videoPageGeneration;exitNativeFullscreen();
+        stopPeer();
         nativePlayer.release();
         nativePlayerView.setVisibility(View.GONE);
         videoWebView.setVisibility(View.VISIBLE);
@@ -1602,7 +1699,8 @@ public final class MainActivity extends ComponentActivity {
         boolean webReady=webPlayerReady();
         ((Button)playbackGate.findViewById(R.id.gateOriginal)).setText(webReady?"用网页播放本集":"手动打开原网页");
         playbackGate.findViewById(R.id.gateRetry).setVisibility(expired && !webOnly?View.VISIBLE:View.GONE);
-        String note=webOnly?"这个来源需要在原网页播放。":!preparationFailure.isEmpty()?preparationFailure:
+        String note=peerStream!=null?"正在尝试 P2P，连不上会自动切回网页解析…":
+            webOnly?"这个来源需要在原网页播放。":!preparationFailure.isEmpty()?preparationFailure:
             webReady?(expired?"已找到本集，暂时只能用网页播放。":"网页已经加载本集，正在尝试兼容播放。"):
             !resolverPageReady?(expired?"播放页加载超时，可以重新识别或换源。":"正在加载本集的播放页 · "+videoWebView.getProgress()+"%"):
             awaitingEpisode?(expired?"未能确认所选集数，未切换到其他视频。":"正在核对所选集数…"):
@@ -2644,6 +2742,7 @@ public final class MainActivity extends ComponentActivity {
         mainHandler.removeCallbacks(hideFullscreenUi);
         hideFullscreenUi.run();
         foreground = false;
+        parkPeer();
         cancelHandoff();
         playerDoubleTap.reset();
         if(roomPage!=null)roomPage.pause();
@@ -2673,6 +2772,7 @@ public final class MainActivity extends ComponentActivity {
     protected void onResume() {
         super.onResume();
         foreground = true;
+        if(peerReload && sessionActive && !finding)openProgramPage(requestedPageUrl,true);
         if(catalogMetadata!=null)catalogMetadata.resume();
         if(roomPage!=null)roomPage.resume();
         updateFullscreenBack();
@@ -2687,6 +2787,7 @@ public final class MainActivity extends ComponentActivity {
 
     @Override
     protected void onDestroy() {
+        stopPeer();
         if(fullscreenBack!=null)fullscreenBack.close();
         if(clientUpdates!=null)clientUpdates.close();
         if(episodePicker!=null)episodePicker.close();

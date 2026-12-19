@@ -5,6 +5,8 @@ const fs = require('node:fs');
 const { pathToFileURL } = require('node:url');
 const crypto = require('node:crypto');
 const policy = require('./policy.cjs');
+const {PeerPlayer}=require('./peer-player.cjs');
+const {startSites}=require('./peer-sites.cjs');
 const clientUpdates = require('./client-updates.cjs');
 const {liveContents,requestBelongsToView}=require('./view-lifecycle.cjs');
 const siteDirectory = require('./site-directory.cjs');
@@ -102,6 +104,13 @@ async function createDesktop({ server = policy.SERVER, testSource = '', visible 
     let sourceHeld = false;
     let manualWeb = false, requestedPage = '', resolveUntil = 0, autoAttempted = false;
     let assist = null;
+    let peer=null, peerTried=false;
+    const peerPref=path.join(app.getPath('userData'),'peer-mode-v1');
+    let peerEnabled=false;
+    try{peerEnabled=!SMOKE && fs.readFileSync(peerPref,'utf8')==='yes';}catch{}
+    function stopPeer(){
+        const old=peer;peer=null;old?.close();
+    }
     let inline=null,surfaceScans=0,lastSurface='',scanWindowStarted=false,fallbackUntil=0,scanHint='';
     const restartScanWindow=()=>{ autoAttempted=false;resolveUntil=Date.now()+FAST_SCAN_MS+LATE_SCAN_MS; };
     const slowScan=()=>Date.now()>=resolveUntil-LATE_SCAN_MS;
@@ -116,6 +125,7 @@ async function createDesktop({ server = policy.SERVER, testSource = '', visible 
         });
     }
     function preparePlayback(page) {
+        stopPeer();peerTried=false;
         leaveInline();
         requestedPage = page; manualWeb = false; autoAttempted = false; assist=null;
         surfaceScans=0;lastSurface='';scanWindowStarted=false;fallbackUntil=0;scanHint='';
@@ -123,7 +133,8 @@ async function createDesktop({ server = policy.SERVER, testSource = '', visible 
         liveContents(video)?.setAudioMuted(true);
     }
     const scanTime = () => Math.max(0,Math.floor((Date.now()+FAST_SCAN_MS+LATE_SCAN_MS-resolveUntil)/1000));
-    const gateText = () => pageLoad.current?.verification ? '请在原网页完成验证，再点「接回内置播放」，不用重新进房。'
+    const gateText = () => peer && !builtin ? '正在尝试 P2P，连不上会自动切回网页解析…'
+        : pageLoad.current?.verification ? '请在原网页完成验证，再点「接回内置播放」，不用重新进房。'
         : pageLoad.message || (selectionFailed ? '还没确认是哪一集。可重试本集、换来源，或打开原网页核对。'
         : catalog.reason || (preferWeb(requestedPage) ? '这个平台需要在原网页播放。'
         : pendingEpisode ? '正在加载并确认所选集数 · '+scanTime()+' 秒'
@@ -214,7 +225,8 @@ async function createDesktop({ server = policy.SERVER, testSource = '', visible 
         if(player?.getURL()===PLAYER_URL && /^(PRIVATE_HOST|PROTECTED_PLAYLIST|UNSAFE_MEDIA_URL|UNSAFE_REDIRECT|HTTP_\d{3})$/.test(info.code))
             player.executeJavaScript('window.__twBuiltin?.networkFailure(...'+JSON.stringify([resource,info.code])+')').catch(()=>{});
     }), mediaHeaders=new Map();
-    installAssets(playerPartition,mediaTransport);
+    installAssets(playerPartition,{handle:req=>req.url.startsWith('tw-app://desktop/media/peer/')
+        ? peer?.handle(req) ?? new Response(null,{status:404}) : mediaTransport.handle(req)});
     const playerFullscreen = (wc, permission) => permission === 'fullscreen' && !!wc && wc === liveContents(builtin) && wc.getURL() === PLAYER_URL;
     playerPartition.setPermissionCheckHandler(playerFullscreen);
     playerPartition.setPermissionRequestHandler((wc, permission, callback) => callback(playerFullscreen(wc, permission)));
@@ -332,6 +344,7 @@ async function createDesktop({ server = policy.SERVER, testSource = '', visible 
         }
     }
     function closeBuiltin() {
+        stopPeer();
         if (!builtin) return;
         mediaTransport.reset();
         const old = builtin; builtin = null; selected = null; videoGeneration++;
@@ -343,6 +356,7 @@ async function createDesktop({ server = policy.SERVER, testSource = '', visible 
         reportMedia();
     }
     function resetMedia() {
+        if(!builtin)stopPeer();
         assist=null;
         surfaceScans=0;lastSurface='';scanHint='';
         catalog.reset(); requests.clear(); lastScan = 0;
@@ -536,6 +550,9 @@ async function createDesktop({ server = policy.SERVER, testSource = '', visible 
             session.playback=null;
             return {ok:false,error:'请在原网页核对当前集数。'};
         }
+        return mountBuiltin(item,history);
+    }
+    async function mountBuiltin(item,history) {
         assist=null;
         manualWeb = false; autoAttempted = true;
         selected = null; videoGeneration++;
@@ -573,7 +590,7 @@ async function createDesktop({ server = policy.SERVER, testSource = '', visible 
         try {
             await wc.loadURL(PLAYER_URL);
             if (epoch !== videoGeneration || builtin !== view) return { ok: false, error: '播放页已切换。' };
-            const localUrl=mediaTransport.start(item,{'User-Agent':video.webContents.getUserAgent(),...mediaHeaders.get(item.url)},mediaHeaders);
+            const localUrl=item.peerUrl || mediaTransport.start(item,{'User-Agent':video.webContents.getUserAgent(),...mediaHeaders.get(item.url)},mediaHeaders);
             await wc.executeJavaScript(`window.__twBuiltin.load(${JSON.stringify({ url: localUrl, kind: item.kind, position: item.position,
                 episodes:!!currentProgram && (!managed || !!managed.owner || canSwitchLocally()), localSwitch:canSwitchLocally(), canStep:canStepEpisode() })})`);
             toolsExpanded=false;layout();
@@ -614,6 +631,7 @@ async function createDesktop({ server = policy.SERVER, testSource = '', visible 
         });
     }
     function parkPlayback() {
+        if(peer){closeBuiltin();restartScanWindow();}
         assist=null;
         selected=null;
         confirmation.clear();
@@ -1156,6 +1174,8 @@ async function createDesktop({ server = policy.SERVER, testSource = '', visible 
             const ready = await roomView.webContents.executeJavaScript('!!window.TogetherWatchMobile');
             if (!ready) throw new Error('mobile bridge unavailable');
             if (managed) await roomView.webContents.executeJavaScript(`window.TogetherWatchMobile.applyProgram(${managed.revision})`);
+            if(!SMOKE && supportsHandoff() && !fs.existsSync(peerPref))await action('peer-mode');
+            if(epoch!==generation)throw new Error('session changed');
             timer = setTimeout(() => tick(epoch), 200);
             if(canSwitchLocally())void showEpisodes(0,true);
             status({joined:id, source:initialSource, host:!managed || !!managed.owner,localSwitch:canSwitchLocally(),
@@ -1170,6 +1190,31 @@ async function createDesktop({ server = policy.SERVER, testSource = '', visible 
         const wc=liveContents(video);if(!wc || wc.isLoadingMainFrame())return null;
         try {return await timeout(wc.executeJavaScriptInIsolatedWorld(991,[{code:CATALOG_SCRIPT+';TogetherWatchCatalogAdapters.historyContext(document,location.href)'}]));}
         catch{return null;}
+    }
+    function peerFailed(job){
+        if(job!==peer)return;
+        const mounted=!!builtin;
+        stopPeer();
+        if(mounted)closeBuiltin();
+        if(!video || !current || browsing || manualWeb)return;
+        restartScanWindow();layout();
+        if(mounted)loadVideoDocument(requestedPage);
+        status('P2P 暂时不可用，已切回本集网页解析。');
+    }
+    function tryPeer(history,stillCurrent){
+        if(!history?.title || !history.label || !history.program ||
+            !['source','item','episode'].every(k=>history.program[k]===currentProgram?.[k]))return;
+        const root=app.isPackaged?path.join(process.resourcesPath,'tw-peer'):path.resolve(__dirname,'../../.review-artifacts/tw-peer');
+        const job=peer=new PeerPlayer(root,app.getPath('temp'),()=>peerFailed(job));
+        job.timer=setTimeout(()=>peerFailed(job),13000);
+        job.start(history).then(async url=>{
+            if(peer!==job)return;
+            job.stopIndex?.();
+            if(!stillCurrent() || !eligiblePage() || manualWeb || !peerEnabled)return peerFailed(job);
+            const result=await mountBuiltin({peerUrl:url,kind:'file',position:0},history);
+            if(!result.ok && !builtin && !manualWeb && !browsing && current && video)restartScanWindow();
+        }).catch(()=>peerFailed(job));
+        try{startSites({WebContentsView,session},history.title,job);}catch{job.stopIndex?.();}
     }
     async function tick(epoch) {
         if (epoch !== generation || !current || !video || !roomTrusted(roomView.webContents)) return;
@@ -1224,6 +1269,20 @@ async function createDesktop({ server = policy.SERVER, testSource = '', visible 
                 if (!stillCurrent()) return;
                 if(pendingEpisode!==request || !confirmation.check(request))return;
                 if(clicked){confirmEpisode(null);scanWindowStarted=true;restartScanWindow();}
+            }
+            if(!peerTried && peerEnabled && !manualWeb && currentProgram && !autoAttempted && eligiblePage()){
+                if(wc.isLoadingMainFrame() && scanTime()<6)return;
+                const history=await readHistoryContext();
+                if(!stillCurrent() || manualWeb || !eligiblePage())return;
+                if(!history?.title && scanTime()<3)return;
+                peerTried=true;
+                if(peerEnabled)tryPeer(history,stillCurrent);
+            }
+            if(peer && !builtin){
+                if(!eligiblePage())peerFailed(peer);
+                status({gateText:gateText()});
+                await timeout(inactiveSample('identifying'));
+                return;
             }
             if(inline){
                 const s=inline;
@@ -1294,6 +1353,9 @@ async function createDesktop({ server = policy.SERVER, testSource = '', visible 
                 if(!stillCurrent())return;
                 if (builtin) {
                     const playback = await timeout(wc.executeJavaScript('window.__twBuiltin?.state()'));
+                    if(!stillCurrent())return;
+                    if(peer && playback?.error){peerFailed(peer);return;}
+                    if(peer && playback?.ready)clearTimeout(peer.timer);
                     if(playback?.ready)sample.videoHeight=playback.videoHeight;
                     if(!playback?.ready){
                         sample.ready=false;
@@ -1532,6 +1594,18 @@ async function createDesktop({ server = policy.SERVER, testSource = '', visible 
     }
     async function action(value) {
         if(verification.parked)return;
+        if(value==='peer-mode'){
+            const answer=await dialog.showMessageBox(win,{type:'question',message:'本机 P2P 优先 · '+(peerEnabled?'已开启':'已关闭'),
+                detail:'开启后会向蜜柑计划、ACG.RIP、SeedHub 和不太灵查询片名。下载时也可能上传分片、占用流量和缓存，其他节点可见你的网络地址。仅用于你有权分享的内容。连不上会自动切回本集网页解析。',
+                buttons:['开启','仅网页解析','取消'],defaultId:2,cancelId:2});
+            if(answer.response===2)return;
+            const enabled=answer.response===0;
+            try{fs.writeFileSync(peerPref,enabled?'yes':'no');}catch{return status('无法保存播放偏好。');}
+            peerEnabled=enabled;
+            if(!enabled && peer)peerFailed(peer);
+            status(enabled?'已开启 P2P 优先，重新加载或下一集生效。':'已关闭 P2P。');
+            return;
+        }
         if(value==='check-updates')return checkUpdates(true);
         if (value?.type === 'tools' && current && typeof value.expanded === 'boolean') { toolsExpanded=value.expanded; layout(); return; }
         if (value && typeof value === 'object' && value.type === 'source') return chooseSource(value.source, policy.playSelection(value.source,server));

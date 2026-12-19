@@ -121,7 +121,10 @@ final class NativePlayerController {
     }
 
     void open(String url, PlaybackRequestHeaders.Snapshot headers, double initialPosition, boolean hls) {
-        open(url,headers,initialPosition,hls,false);
+        open(url,headers,initialPosition,hls,false,null);
+    }
+    void openPeer(cloud.watchtogethernow.peer.PeerStream stream,double initialPosition){
+        open("tw-peer://local/play."+stream.extension,null,initialPosition,false,false,stream);
     }
     String streamInfo() {
         // Report the source track, not the enlarged comparison surface.
@@ -150,7 +153,8 @@ final class NativePlayerController {
                 }
             },(axis,w,h)->{if(player==current && revision==effectRevision)view.setPair(axis,w,h);})));
     }
-    private void open(String url,PlaybackRequestHeaders.Snapshot headers,double initialPosition,boolean hls,boolean direct) {
+    private void open(String url,PlaybackRequestHeaders.Snapshot headers,double initialPosition,boolean hls,boolean direct,
+                      cloud.watchtogethernow.peer.PeerStream stream) {
         release();
         directOutput=direct;
         selectedSpeed=1f;
@@ -158,12 +162,16 @@ final class NativePlayerController {
         error = "";
         appliedCommand = 0;
         suspended = false;
+        androidx.media3.datasource.DataSource.Factory data;
+        if(stream!=null)data=()->new PeerDataSource(stream);
+        else {
         DefaultHttpDataSource.Factory http = new DefaultHttpDataSource.Factory()
             .setUserAgent(headers.userAgent).setConnectTimeoutMs(15000).setReadTimeoutMs(15000);
-        ResolvingDataSource.Factory data = new ResolvingDataSource.Factory(http,spec -> {
+        data = new ResolvingDataSource.Factory(http,spec -> {
             if (!UrlPolicy.isHttpsWebUrl(spec.uri.toString())) throw new java.io.IOException("Unsupported media destination");
             return spec.withRequestHeaders(headers.forUrl(spec.uri.toString()));
         });
+        }
         var meter=androidx.media3.exoplayer.upstream.DefaultBandwidthMeter.getSingletonInstance(context);
         loadControl=new AdaptiveLoadControl(meter);
         player = new ExoPlayer.Builder(context, new DefaultRenderersFactory(context).setEnableDecoderFallback(true))
@@ -211,7 +219,7 @@ final class NativePlayerController {
                         if(current!=player)return;
                         boolean playing=current.getPlayWhenReady(),wasSuspended=suspended;
                         float volume=current.getVolume(),speed=selectedSpeed;
-                        open(url,headers,current.getCurrentPosition()/1000.0,hls,true);
+                        open(url,headers,current.getCurrentPosition()/1000.0,hls,true,stream);
                         player.setVolume(volume);
                         selectedSpeed=speed;
                         applyTempo(player, speed);

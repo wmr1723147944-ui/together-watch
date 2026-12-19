@@ -16,8 +16,8 @@ android {
         applicationId "cloud.watchtogethernow.mobile"
         minSdk 26
         targetSdk 36
-        versionCode 81
-        versionName "0.3.76"
+        versionCode 82
+        versionName "0.3.77"
 
         buildConfigField "String", "SERVER_ORIGIN", '"https://watchtogethernow.cloud"'
         buildConfigField "String", "LEGAL_NOTICE_VERSION", '"2026-07-28"'
@@ -42,6 +42,7 @@ android {
 
 // Package the same reviewed player timing/episode rules used on Windows.
 def sharedPlayerAssets = tasks.register('prepareSharedPlayerAssets', Sync) {
+    from(rootProject.file('../desktop-app/src')) { include 'peer-index.js' }
     into layout.buildDirectory.dir('generated/sharedPlayerAssets')
     from(rootProject.file('../desktop-app/src')) { include 'player-agent.js', 'danmaku-overlay.js', 'media-handoff.js', 'media-bindings.js', 'room-surface.js', 'verification-choice.js' }
     from(rootProject.file('../static/js')) { include 'catalog-adapters.js' }
@@ -52,9 +53,17 @@ def sharedPlayerAssets = tasks.register('prepareSharedPlayerAssets', Sync) {
     }
 }
 android.sourceSets.main.assets.srcDir(layout.buildDirectory.dir('generated/sharedPlayerAssets'))
+android.sourceSets.main.java.srcDir(rootProject.file('../p2p/src'))
 tasks.named('preBuild').configure { dependsOn sharedPlayerAssets }
 
 dependencies {
+    def bt = '2.1.0-39'
+    for (suffix in ['', '-android-arm', '-android-arm64', '-android-x86', '-android-x86_64']) {
+        def library = "libtorrent4j${suffix}"
+        def cached = rootProject.file("../.review-artifacts/tw-bt-${bt}/${library}-${bt}.jar")
+        if (cached.exists()) implementation files(cached)
+        else implementation "org.libtorrent4j:${library}:${bt}"
+    }
     implementation "androidx.activity:activity:1.10.1"
     implementation "androidx.webkit:webkit:1.12.1"
     implementation "androidx.media3:media3-exoplayer:1.8.0"

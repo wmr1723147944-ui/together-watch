@@ -259,7 +259,7 @@ sudo docker compose --env-file .env.server ps
 
 ## 开发与验证
 
-Node 22.12+，Electron 44.7.0，依赖锁定在 `package-lock.json`：
+Node 22.12+，Electron 44.7.0，依赖锁定在 `package-lock.json`。打包 Windows x64 还需设置 `JAVA_HOME`，指向包含 jlink 的 64 位 OpenJDK 17。首次打包会下载并校验 libtorrent4j，详见[双端 P2P 测试说明](../p2p/README.md)。
 
 ```powershell
 cd desktop-app

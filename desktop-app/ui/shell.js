@@ -10,6 +10,7 @@ $('nickname').value = localStorage.getItem('nickname') || '观影成员';
 $('consent').checked = localStorage.getItem('tw_desktop_consent') === LEGAL_VERSION;
 $('room').oninput = () => { $('source').disabled = !!$('room').value.trim(); };
 $('roomLabel').onclick = () => window.desktop.action('copy-room');
+$('peerMode').onclick = () => window.desktop.action('peer-mode');
 function closeEntry() { $('setup').close(); $('setup').hidden=true; }
 function finder() { room=''; closeEntry(); document.body.classList.toggle('catalog-home',finderMode==='catalog'); $('tools').hidden = true; $('finderTools').hidden = finderMode==='catalog'; $('placeholder').hidden = true; $('home').hidden=false; $('settings').hidden=false; }
 function joined(id) { closeEntry(); document.body.classList.remove('catalog-home'); room = id; $('roomLabel').title = '复制房间号 · '+room; $('tools').hidden = false; $('finderTools').hidden = true; $('placeholder').hidden = !gate; $('home').hidden = true; $('settings').hidden = true; }
