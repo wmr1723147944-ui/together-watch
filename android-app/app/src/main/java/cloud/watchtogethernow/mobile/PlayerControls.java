@@ -203,6 +203,8 @@ final class PlayerControls extends FrameLayout {
     void setEpisodes(boolean step,boolean choose,boolean enabled) {
         canStep=step;
         canPick=choose;
+        pick.setText(choose && !step?"换源":"选集");
+        pick.setContentDescription(choose && !step?"只更换我的来源":"选集与换源");
         for(View v:new View[]{next,previous,pick}){
             v.setEnabled(enabled);
             v.setAlpha(enabled?1f:.4f);

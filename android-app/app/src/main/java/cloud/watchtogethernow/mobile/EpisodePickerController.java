@@ -57,6 +57,8 @@ final class EpisodePickerController {
     private Step quickStep;
     private EpisodeStepAttempt attempt;
     private boolean failed;
+    private Consumer<ProgramPolicy.Selection> guestChoice;
+    private FrameLayout backgroundHost;
     private TextView loading;
     private final PickerLoadState loadState=new PickerLoadState();
     private final PickerDocumentState documentState=new PickerDocumentState();
@@ -86,12 +88,21 @@ final class EpisodePickerController {
             playingDirectory=bytes.toString("UTF-8");
         }catch(java.io.IOException ignored){}
     }
-    boolean isOpen(){return dialog!=null;}
+    boolean isOpen(){return dialog!=null && backgroundHost==null;}
     private boolean live(int epoch){return epoch==generation && dialog!=null && page!=null && !failed;}
     static boolean supported(ProgramPolicy.Selection p){return p!=null && p.exact() && p.source.matches("cupfox|yhdmoe|huarw|kanju|pkavi|233dm|xingchen");}
     void show(ProgramPolicy.Selection program) {show(program,null,false);}
+    void guest(ProgramPolicy.Selection program,boolean automatic,Consumer<ProgramPolicy.Selection> onLocal){
+        if(!supported(program) || isOpen())return;
+        close();
+        guestChoice=onLocal;
+        show(program,null,false,automatic);
+    }
     private void show(ProgramPolicy.Selection program,Step step,boolean freshDirectory) {
-        if(isOpen())return;
+        show(program,step,freshDirectory,false);
+    }
+    private void show(ProgramPolicy.Selection program,Step step,boolean freshDirectory,boolean automatic) {
+        if(dialog!=null)return;
         if(program==null || !program.source.matches("cupfox|yhdmoe|huarw|kanju|pkavi|233dm|xingchen")) {
             error.accept("此链接没有可用剧集目录，可到「更多」换片或使用原网页选集。");return;
         }
@@ -102,15 +113,24 @@ final class EpisodePickerController {
         dialog=new Dialog(activity);dialog.requestWindowFeature(Window.FEATURE_NO_TITLE);
         LinearLayout shell=new LinearLayout(activity);shell.setOrientation(LinearLayout.VERTICAL);shell.setBackgroundColor(0xff171b25);
         LinearLayout toolbar=new LinearLayout(activity);toolbar.setGravity(Gravity.CENTER_VERTICAL);
-        TextView heading=new TextView(activity);heading.setText(step==null?"选集 / 换源":"查找"+step.label);heading.setTextColor(0xffedf3ff);heading.setTextSize(16);
+        TextView heading=new TextView(activity);heading.setText(guestChoice!=null?"只换我的来源":step==null?"选集 / 换源":"查找"+step.label);heading.setTextColor(0xffedf3ff);heading.setTextSize(16);
         heading.setPadding(dp(16),0,0,0);toolbar.addView(heading,new LinearLayout.LayoutParams(0,dp(52),1));heading.setGravity(Gravity.CENTER_VERTICAL);
         Button retry=toolbarButton("重试");retry.setContentDescription("重新从原站读取最新集数");
         if(step!=null){retry.setText("重试"+step.label);retry.setContentDescription("重新读取目录并查找"+step.label);}
-        retry.setOnClickListener(v->{if(epoch!=generation)return;close();show(program,step,true);});toolbar.addView(retry);
+        retry.setOnClickListener(v->{if(epoch!=generation)return;Consumer<ProgramPolicy.Selection> local=guestChoice;
+            close();guestChoice=local;show(program,step,true);});toolbar.addView(retry);
         Button dismiss=toolbarButton("关闭");dismiss.setOnClickListener(v->close());toolbar.addView(dismiss);
         shell.addView(toolbar,new LinearLayout.LayoutParams(-1,dp(52)));
         FrameLayout host=new FrameLayout(activity);host.setBackgroundColor(0xff171b25);
-        shell.addView(host,new LinearLayout.LayoutParams(-1,0,1));
+        if(automatic){
+            backgroundHost=host;
+            host.setImportantForAccessibility(View.IMPORTANT_FOR_ACCESSIBILITY_NO_HIDE_DESCENDANTS);
+            // Use a real viewport behind the activity, so dynamic directories
+            // receive layout and animation frames without covering the player.
+            host.setDescendantFocusability(android.view.ViewGroup.FOCUS_BLOCK_DESCENDANTS);
+            android.view.ViewGroup content=activity.findViewById(android.R.id.content);
+            content.addView(host,0,new android.view.ViewGroup.LayoutParams(-1,-1));
+        }else shell.addView(host,new LinearLayout.LayoutParams(-1,0,1));
         page=new WebView(activity);configure.accept(page);page.setBackgroundColor(0xff171b25);
         page.getSettings().setMediaPlaybackRequiresUserGesture(true);
         page.setWebChromeClient(new WebChromeClient(){@Override public void onPermissionRequest(PermissionRequest request){request.deny();}});
@@ -141,8 +161,14 @@ final class EpisodePickerController {
             }
             @Override public boolean shouldOverrideUrlLoading(WebView view,WebResourceRequest request) {
                 if(!request.isForMainFrame())return !"https".equals(request.getUrl().getScheme());
-                if(!live(epoch) || !request.hasGesture() || !CatalogMetadataPolicy.catalogue(view.getUrl(),origin))return true;
+                if(automatic || !live(epoch) || !request.hasGesture() || !CatalogMetadataPolicy.catalogue(view.getUrl(),origin))return true;
                 ProgramPolicy.Selection next=ProgramPolicy.pickerSelection(request.getUrl().toString(),origin,program);
+                if(guestChoice!=null){
+                    if(next!=null)evaluate(epoch,"window.TogetherWatchCatalogNavigation?.guestAllows?.("+JSONObject.quote(request.getUrl().getPath())+")===true",raw->{
+                        if(live(epoch) && guestChoice!=null && "true".equals(raw))guestChoice.accept(next);
+                    });
+                    return true;
+                }
                 if(next!=null){if(attempt!=null)attempt.cancel();quickStep=null;choose.accept(next);}
                 return true;
             }
@@ -175,11 +201,40 @@ final class EpisodePickerController {
                 if(page==view)page=null;view.destroy();return true;
             }
         });
+        if(automatic){
+            page.loadUrl(origin+PickerAssets.ENTRY);
+            handler.postDelayed(()->{if(live(epoch))close();},6000);
+            handler.post(()->autoRoute(epoch));
+            return;
+        }
         dialog.setContentView(shell);dialog.setCanceledOnTouchOutside(true);
         dialog.setOnDismissListener(ignored->{if(epoch==generation)close();});
         dialog.show();resize();page.loadUrl(origin+PickerAssets.ENTRY);
         handler.post(()->watchLoad(epoch));
         handler.post(()->open(epoch,0));
+    }
+    private String pickerProgram(){
+        return "{source:"+JSONObject.quote(selection.source)+",item:"+JSONObject.quote(selection.item)+",episode:"+JSONObject.quote(selection.episode)+",guest:"+(guestChoice!=null)+"}";
+    }
+    private void autoRoute(int epoch){
+        if(!live(epoch) || backgroundHost==null)return;
+        if(!foreground.getAsBoolean()){close();return;}
+        if(!documentState.canProbe() || !CatalogMetadataPolicy.catalogue(page.getUrl(),origin)){
+            handler.postDelayed(()->autoRoute(epoch),160);return;
+        }
+        String js="(()=>{const nav=window.TogetherWatchCatalogNavigation;if(!window.__twMetadataQueue||!nav?.guestAuto)return null;"
+            +"if(!window.__twAutoStarted){window.__twAutoStarted=true;nav.guestAuto("+pickerProgram()+").then(p=>window.__twAutoPath=p,()=>window.__twAutoPath='');}"
+            +"return window.__twAutoPath??null;})()";
+        evaluate(epoch,js,raw->{
+            if(!live(epoch))return;
+            if(raw==null || "null".equals(raw)){handler.postDelayed(()->autoRoute(epoch),160);return;}
+            String path="";
+            try{Object parsed=new org.json.JSONTokener(raw).nextValue();if(parsed instanceof String)path=(String)parsed;}catch(Exception ignored){}
+            ProgramPolicy.Selection next=ProgramPolicy.pickerSelection(origin+path,origin,selection);
+            Consumer<ProgramPolicy.Selection> local=guestChoice;
+            close();
+            if(next!=null && local!=null && foreground.getAsBoolean())local.accept(next);
+        });
     }
     private int dp(int value){return Math.round(value*activity.getResources().getDisplayMetrics().density);}
     private Button toolbarButton(String title) {
@@ -188,7 +243,7 @@ final class EpisodePickerController {
         b.setLayoutParams(new LinearLayout.LayoutParams(-2,dp(48)));return b;
     }
     void resize() {
-        if(dialog==null || dialog.getWindow()==null)return;
+        if(!isOpen() || dialog.getWindow()==null)return;
         Window window=dialog.getWindow();window.setBackgroundDrawable(new ColorDrawable(Color.TRANSPARENT));
         window.addFlags(WindowManager.LayoutParams.FLAG_DIM_BEHIND);window.setDimAmount(.25f);
         android.util.DisplayMetrics metrics=activity.getResources().getDisplayMetrics();
@@ -198,6 +253,7 @@ final class EpisodePickerController {
         window.setGravity(landscape?Gravity.END:Gravity.BOTTOM);
     }
     private void fail(String message){
+        if(backgroundHost!=null){close();return;}
         if(failed || dialog==null)return;
         failed=true;quickStep=null;if(attempt!=null)attempt.cancel();handler.removeCallbacksAndMessages(null);
         if(metadata!=null){metadata.close();metadata=null;}
@@ -218,7 +274,7 @@ final class EpisodePickerController {
         if(attempt>=60){fail("本机选集组件未能就绪（P04）。可重试；不需要更新服务器。\n安卓 "+BuildConfig.VERSION_NAME);return;}
         if(!documentState.canProbe() || !CatalogMetadataPolicy.catalogue(page.getUrl(),origin)){handler.postDelayed(()->open(epoch,attempt+1),250);return;}
         if(probe.isEmpty()){fail("选集组件缺失，请重新安装完整 APK。");return;}
-        String program="{source:"+JSONObject.quote(selection.source)+",item:"+JSONObject.quote(selection.item)+",episode:"+JSONObject.quote(selection.episode)+"}";
+        String program=pickerProgram();
         // Wait for the Android metadata bridge too; otherwise dynamic sites
         // accidentally fall back to the server before the local reader is ready.
         loadState.request(SystemClock.elapsedRealtime());
@@ -294,7 +350,7 @@ final class EpisodePickerController {
         if(!documentState.canProbe()){handler.postDelayed(()->open(epoch,0),250);return;}
         loadState.request(SystemClock.elapsedRealtime());
         final int document=documentState.token();
-        String program="{source:"+JSONObject.quote(selection.source)+",item:"+JSONObject.quote(selection.item)+",episode:"+JSONObject.quote(selection.episode)+"}";
+        String program=pickerProgram();
         evaluate(epoch,probe.trim()+"("+program+","+JSONObject.quote(origin)+")",raw->{
             if(!live(epoch))return;
             if(!documentState.accepts(document)){
@@ -313,6 +369,11 @@ final class EpisodePickerController {
         ++generation;handler.removeCallbacksAndMessages(null);
         if(metadata!=null){metadata.close();metadata=null;}
         Dialog old=dialog;dialog=null;
+        guestChoice=null;
+        if(backgroundHost!=null){
+            if(backgroundHost.getParent() instanceof android.view.ViewGroup)((android.view.ViewGroup)backgroundHost.getParent()).removeView(backgroundHost);
+            backgroundHost.removeAllViews();backgroundHost=null;
+        }
         if(old!=null){old.setOnDismissListener(null);old.dismiss();}
         if(page!=null){page.stopLoading();page.destroy();page=null;}
         selection=null;loading=null;

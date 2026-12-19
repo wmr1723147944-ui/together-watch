@@ -9,6 +9,7 @@ public class PickerAssetsTest {
         assertEquals("episode-picker.html",PickerAssets.asset(origin+PickerAssets.ENTRY,origin));
         assertEquals("picker/catalog-browser.js",PickerAssets.asset(origin+PickerAssets.PREFIX+"catalog-browser.js",origin));
         assertEquals("picker/title-search.js",PickerAssets.asset(origin+PickerAssets.PREFIX+"title-search.js",origin));
+        assertEquals("picker/source-quality.js",PickerAssets.asset(origin+PickerAssets.PREFIX+"source-quality.js",origin));
         assertEquals("picker/source-library.js",PickerAssets.asset(origin+PickerAssets.PREFIX+"source-library.js",origin));
         assertEquals("catalog-metadata-bridge.js",PickerAssets.asset(origin+PickerAssets.PREFIX+"catalog-metadata-bridge.js",origin));
         assertEquals("text/html",PickerAssets.mime("episode-picker.html"));

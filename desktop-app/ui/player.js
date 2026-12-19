@@ -83,7 +83,7 @@
         } else if (now-lastProgress>=15000 && !reconnect(true)) {
             fail('重试后仍未恢复播放，请检查网络或更换线路。',true);
         }
-        return {error:failed,ready:hasFrame() && !failed && !retryTimer,reusable};
+        return {error:failed,ready:hasFrame() && !failed && !retryTimer,reusable,videoHeight:video.videoHeight};
     }
     const hasFrame = () => video.readyState >= 2 && video.videoWidth > 0
         && (video.getVideoPlaybackQuality?.().totalVideoFrames || 0) > 0;
@@ -114,7 +114,8 @@
             const button=document.getElementById(action);
             if(button)button.hidden=!item.canStep || !window.twPlayer?.[action];
         }
-        episodes.title=item.episodes?'在房间中选集或更换来源':'由房主选集或换源；单视频链接不提供剧集目录';
+        episodes.textContent=item.localSwitch?'换源':'选集 / 换源';
+        episodes.title=item.localSwitch?'只更换我的来源':item.episodes?'在房间中选集或更换来源':'此链接不提供剧集目录';
         const id = loadId;
         waitingSince=Date.now();
         showLoading('正在加载公开媒体…');

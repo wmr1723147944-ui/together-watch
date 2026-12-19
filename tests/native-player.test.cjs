@@ -620,6 +620,25 @@ test('web fallback volume targets the paired companion and suspending disconnect
     assert.equal(h.bridge.drain().commands.length, 0);
 });
 
+test('guest may sync one locally approved source, not a web next episode or stale revision',()=>{
+    const h=mobileHarness();h.sockets[0].connect();
+    const program={source:'kanju',item:'demo',episode:'ep-two'};
+    const local={source:'pkavi',item:'52',episode:'1-2'};
+    h.sockets[0].handlers.room_program({revision:1,program});h.bridge.applyProgram(1);
+    h.bridge.context({owner:false});
+    const s={active:true,ready:true,session:1,time:25,duration:600,playing:true,speed:1,program_revision:1,
+        history_context:{program:local},local_program:local};
+    h.bridge.receive(s);h.sockets[1].connect();h.bridge.receive(s);
+    assert.equal(h.sockets[1].connected,true);
+    h.bridge.receive({...s,history_context:{program:{...local,episode:'1-3'}}});
+    assert.equal(h.sockets[1].connected,false);
+    h.sockets[0].handlers.room_program({revision:2,program:{...program,episode:'ep-three'}});
+    h.bridge.applyProgram(2);h.bridge.receive(s);
+    assert.equal(h.sockets.length,2);
+    h.bridge.context({owner:true});h.bridge.receive({...s,program_revision:2});
+    assert.equal(h.sockets.length,2);
+});
+
 test('original site episode switch never broadcasts its progress under the previous room episode',()=>{
     const h=mobileHarness();h.sockets[0].connect();
     const program={source:'kanju',item:'av-test',episode:'ep-one'};

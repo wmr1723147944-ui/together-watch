@@ -345,6 +345,7 @@ final class NativePlayerController {
         put(result, "holding", hold.active);
         put(result, "visualTime", actualTime);
         put(result, "visualSpeed", player.getPlaybackParameters().speed);
+        put(result, "videoHeight", player.getVideoSize().height);
         long duration = player.getDuration();
         put(result, "duration", duration == C.TIME_UNSET ? 0 : Math.max(0, duration) / 1000.0);
         put(result, "speed", selectedSpeed);

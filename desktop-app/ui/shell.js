@@ -89,13 +89,20 @@ window.desktop.onStatus(data => {
     $('fullscreen').hidden=builtin || browsing || gate;
     $('cinema').hidden=!manualWeb;
     $('original').hidden=manualWeb;
-    if (typeof data.host === 'boolean') $('gateChange').hidden=!data.host;
+    if (typeof data.host === 'boolean') {
+        $('gateChange').hidden=!data.host && !data.localSwitch;
+        $('gateChange').onclick=()=>window.desktop.action(data.host?'discover':'episodes');
+    }
     if (data.message) { $('status').textContent = data.message; $('status').title = data.message; }
     if (data.finder) finder();
     if (data.joined) joined(data.joined);
     if (data.finderMode) { finderMode=data.finderMode; $('pick-current').hidden = finderMode === 'catalog'; $('finder-pick').hidden = finderMode === 'catalog'; if($('tools').hidden)finder(); }
     if (data.source) $('currentSource').value = data.source;
-    if (typeof data.host === 'boolean') { $('discover').disabled = !data.host; $('discover').title = data.host ? '保留房间，选择其他影片或集数' : '由房主换片，你会自动跟随'; }
+    if (typeof data.host === 'boolean') {
+        $('discover').disabled=!data.host && !data.localSwitch;
+        $('discover').textContent=data.host?'选集 / 换源':'换源';
+        $('discover').title=data.host?'保留房间，选择其他影片或集数':'只更换我这边的播放来源';
+    }
     if (typeof data.browsing === 'boolean') $('return-video').hidden=!browsing;
     if (typeof data.advanced === 'boolean') {
         $('roomMore').hidden=!data.advanced; $('tools').classList.toggle('expanded',data.advanced);

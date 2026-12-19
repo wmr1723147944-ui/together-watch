@@ -227,6 +227,71 @@ function fixture(sources=['ddys','huarw','cupfox']) {
     root.querySelectorAll=selector=>selector==='[data-live-source]'?choices:[];
     return {elements,doc:{getElementById:id=>elements.get(id),createElement:tag=>node(tag)}};
 }
+function personalFixture(t){
+    const f=fixture(['cupfox','yhdmoe']);f.doc.defaultView={};
+    for(const id of ['discoveryDetail','discoveryDetailClose','discoveryDetailTitle','discoveryDetailStatus','discoveryDetailDescription',
+        'discoveryEpisodes','discoveryDetailOriginal','discoveryEpisodeFilter','discoveryEpisodeMore','catalogFindOtherSources','catalogSourceQuery','catalogSourceStatus'])f.elements.set(id,f.doc.createElement('div'));
+    const panel=f.elements.get('discoveryDetail');panel.showModal=function(){this.open=true;};panel.close=function(){this.open=false;};
+    const storage=new Map();
+    global.localStorage={getItem:k=>storage.get(k),setItem:(k,v)=>storage.set(k,v)};
+    t.after(()=>{delete global.localStorage;});
+    const quality=require('../static/js/source-quality.js').local();
+    for(const [source,videoHeight] of [['cupfox',720],['yhdmoe',1080]])
+        quality.observe({source,item:'prior',episode:'ep1'},{session:1,active:true,ready:true,videoHeight});
+    const calls=[],title='测试影片 第二季';
+    const browser=createBrowser(f.doc,async(url,{body})=>{
+        const req=JSON.parse(body);calls.push(req);
+        const source=req.source,host=source==='cupfox',item=host?'12':'34';
+        const page_url=host?'https://www.cupfox.in/vod-detail/12.html':'https://yhdmoe.com/watch/34';
+        const episodes=[1,2,3].map(n=>{
+            const id=(host?'ep':'EP')+n;
+            return {id,title:host?'第'+n+'集':'EP'+n,launch_path:'/discover/play/'+source+'/'+item+'/'+id};
+        });
+        return {ok:true,json:async()=>({source_id:source,status:'ok',...(req.q?
+            {results:[{title,page_url}]}:{page_url,item_id:item,title:host?title:f.otherTitle||title,episodes:!host && f.empty?[]:episodes})})};
+    });
+    t.after(()=>browser.cancel());
+    return Object.assign(f,{calls,browser,nav:f.doc.defaultView.TogetherWatchCatalogNavigation,program:{source:'cupfox',item:'12',episode:'ep2'}});
+}
+test('automatic recommendation picks higher measured resolution, skips empty and respects manual preference',async t=>{
+    const f=personalFixture(t);f.empty=true;
+    f.elements.get('discoveryQuery').value='测试影片 第二季';await f.browser.run();
+    f.elements.get('discoveryLiveResults').children[0].children[0].handlers.click();
+    await new Promise(resolve=>setImmediate(resolve));
+    assert.deepEqual(f.calls.filter(c=>!c.q).map(c=>c.source),['yhdmoe','cupfox']);
+    const buttons=f.elements.get('catalogSourceChoices').children;
+    buttons.find(b=>b.dataset.source==='yhdmoe').handlers.click();
+    await new Promise(resolve=>setImmediate(resolve));
+    assert.deepEqual(f.calls.filter(c=>!c.q).map(c=>c.source),['yhdmoe','cupfox','yhdmoe']);
+});
+test('guest auto route must have matching season, exact episode and enabled provider',async t=>{
+    const f=personalFixture(t);
+    assert.equal(await f.nav.guestAuto(f.program),'/discover/play/yhdmoe/34/EP2');
+    assert.equal(f.elements.get('discoveryDetail').open,undefined);
+    f.otherTitle='测试影片 第一季';
+    assert.equal(await f.nav.guestAuto(f.program),'');
+    f.nav.episodes(f.program,true);await new Promise(resolve=>setImmediate(resolve));
+    f.elements.get('catalogSourceChoices').children.find(b=>b.dataset.source==='yhdmoe').handlers.click();
+    await new Promise(resolve=>setImmediate(resolve));
+    assert.equal(f.nav.guestAllows('/discover/play/yhdmoe/34/EP2'),false);
+    f.doc.getElementById('sourceDiscovery').querySelectorAll('[data-live-source]')[1].checked=false;
+    const count=f.calls.length;
+    assert.equal(await f.nav.guestAuto(f.program),'');
+    assert.equal(f.calls.length,count);
+});
+test('manual guest switching only exposes equivalent episode links, unlike host selection',async t=>{
+    const f=personalFixture(t);
+    f.nav.episodes(f.program,true);await new Promise(resolve=>setImmediate(resolve));
+    const buttons=f.elements.get('catalogSourceChoices').children;
+    buttons.find(b=>b.dataset.source==='yhdmoe').handlers.click();
+    await new Promise(resolve=>setImmediate(resolve));
+    const links=f.elements.get('discoveryEpisodes').children;
+    assert.deepEqual(links.map(l=>l.href),['/discover/play/yhdmoe/34/EP2']);
+    assert.equal(f.nav.guestAllows(links[0].href),true);
+    assert.equal(f.nav.guestAllows('/discover/play/yhdmoe/34/EP3'),false);
+    f.elements.get('discoveryDetail').close();
+    assert.equal(f.nav.guestAllows(links[0].href),false);
+});
 test('a miss triggers bounded probes with strict post-filtering and a clickable correction',async()=>{
     const f=fixture(['cupfox']), calls=[];
     const hint=f.doc.createElement('button');

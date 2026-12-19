@@ -5,6 +5,7 @@
     const feedApi = typeof module === 'object' && module.exports ? require('./catalog-feed.js') : globalThis.TogetherWatchFeed;
     const libraryApi = typeof module === 'object' && module.exports ? require('./source-library.js') : globalThis.TogetherWatchSourceLibrary;
     const titleApi = typeof module === 'object' && module.exports ? require('./title-search.js') : globalThis.TogetherWatchTitleSearch;
+    const quality = typeof module === 'object' && module.exports ? require('./source-quality.js') : globalThis.TogetherWatchSourceQuality;
 
     // Reconstruct only reviewed detail URLs from public programme identities.
     // Never use a media URL, title search, or a guessed neighbouring episode.
@@ -59,7 +60,7 @@
         const $ = id => doc.getElementById(id), root = $('sourceDiscovery');
         if (!root || root.dataset.catalogMode !== 'films') return null;
         const query = $('discoveryQuery'), welcome = $('discoveryWelcome'), live = $('discoveryLive');
-        const results = $('discoveryLiveResults'), status = $('discoveryLiveStatus'), details = shared.createDetails(doc, fetcher, {onLoaded: detailLoaded});
+        const results = $('discoveryLiveResults'), status = $('discoveryLiveStatus'), details = shared.createDetails(doc, fetcher, {onLoaded: detailLoaded,skipUnavailable});
         const sources = [...root.querySelectorAll('[data-live-source]')];
         const picker=doc.body?.classList?.contains('episode-picker')===true;
         const titles = picker ? null : titleApi?.createIndex();
@@ -177,7 +178,7 @@
             if (activeQuery) { home(); return true; }
             return false;
         }
-        function episodes(program) {
+        function episodes(program,guest=false) {
             const row=episodeRow(program);
             // The existing room programme is explicit, not a source import.
             const source=sources.find(s=>s.dataset.liveSource===program?.source && (managed || s.checked!==false));
@@ -189,9 +190,82 @@
             const saved=globalThis.TogetherWatchHistory?.store?.metadata(program);
             const savedTitle=/观看记录$/.test(saved?.title)?'':cleanTitle(saved?.title);
             const choice={source:program.source,name:source.dataset.sourceName||program.source,row:{...known,...row,
-                title:cleanTitle(known?.title)||savedTitle||row.title,year:known?.year||saved?.year||'',current_label:saved?.label||''}};
+                title:cleanTitle(known?.title)||savedTitle||row.title,year:known?.year||saved?.year||'',current_label:saved?.label||'',guest:guest===true}};
             const matching=known && groupResults(records,24).find(g=>g.choices.some(c=>c.source===program.source && c.row.page_url===row.page_url));
             openGroup({title:choice.row.title,year:choice.row.year,poster:known?.poster_url||saved?.poster||'',choices:[choice,...(matching?.choices||[]).filter(c=>c.source!==program.source || c.row.page_url!==row.page_url)]},null);
+            return true;
+        }
+        function guestAllows(path){
+            const ctx=sourceContext;
+            return !!(ctx?.guest && $('discoveryDetail')?.open && quality?.number(ctx.episodeLabel) &&
+                (ctx.selected===ctx.group.choices[0] || sources.some(s=>s.checked!==false && s.dataset.liveSource===ctx.selected.source)) &&
+                details.guestAllows(path));
+        }
+        // Best effort during the initial load only. No challenge UI, media
+        // probing, fuzzy matches, guessed links or changes to the room.
+        async function guestAuto(program){
+            const row=episodeRow(program),stats=quality.local();
+            if(!row || !titleApi)return '';
+            const baseline=stats.score(program.source,program.episode);
+            const enabled=id=>sources.some(s=>s.checked!==false && s.dataset.liveSource===id);
+            const ids=sources.filter(s=>s.checked!==false).map(s=>s.dataset.liveSource)
+                .filter(id=>id!==program.source && stats.score(id)>Math.max(0,baseline))
+                .sort((a,b)=>stats.score(b)-stats.score(a)).slice(0,2);
+            if(!ids.length && stats.score(program.source)<=baseline)return '';
+            const controller=new AbortController();
+            const timer=setTimeout(()=>controller.abort(),4500);
+            sourceControllers.add(controller);
+            const read=async(kind,source,args)=>{
+                const r=await shared.metadataRequest(kind,{source,...args},fetcher,controller.signal,false);
+                if(!r.ok || controller.signal.aborted)return null;
+                const data=await r.json();
+                return data?.status==='ok' && data.source_id===source ? data : null;
+            };
+            try{
+                const current=await read('detail',program.source,{page_url:row.page_url});
+                if(!current || current.page_url!==row.page_url || current.item_id!==program.item)return '';
+                const label=current.episodes?.find(e=>e.id===program.episode)?.title;
+                const number=quality.number(label), title=cleanTitle(current.title);
+                if(!number || !title)return '';
+                let best=baseline,path='';
+                const consider=(id,data)=>{
+                    if(!enabled(id) || !Array.isArray(data?.episodes))return;
+                    const matches=data.episodes.filter(e=>quality.number(e.title)===number);
+                    const lines=matches.map(e=>quality.lineOf({source:id,episode:e.id}));
+                    if(new Set(lines).size!==matches.length)return;
+                    for(const e of matches){
+                        const score=stats.score(id,e.id);
+                        const link=shared.safeLaunchPath(id,data.item_id,e.id,e.launch_path);
+                        if(link && score>Math.max(0,best)){best=score;path=link;}
+                    }
+                };
+                consider(program.source,current);
+                const year=globalThis.TogetherWatchHistory?.store?.metadata(program)?.year;
+                await Promise.all(ids.map(async id=>{
+                    try{
+                        const search=await read('search',id,{q:title});
+                        const hits=search?.results?.filter(r=>filmKey(cleanTitle(r.title))===filmKey(title)
+                            && !(year && r.year && String(year)!==String(r.year)) && shared.safeResultUrl(id,r.page_url));
+                        if(hits?.length!==1)return;
+                        const url=hits[0].page_url;
+                        const detail=await read('detail',id,{page_url:url});
+                        if(detail?.page_url!==url || filmKey(cleanTitle(detail.title))!==filmKey(title)
+                            || episodeRow({source:id,item:detail.item_id,episode:detail.episodes?.[0]?.id})?.page_url!==url)return;
+                        consider(id,detail);
+                    }catch{/* No result from this site: stay with the host. */}
+                }));
+                return !controller.signal.aborted && path && enabled(path.split('/')[3])?path:'';
+            }catch{return '';}
+            finally{clearTimeout(timer);sourceControllers.delete(controller);}
+        }
+        function skipUnavailable(source,url){
+            const ctx=sourceContext;
+            if(!ctx || ctx.playing || ctx.manual || !ctx.selected || ctx.selected.source!==source || ctx.selected.row.page_url!==url)return false;
+            ctx.tried.add(url);
+            const next=ctx.group.choices.find(c=>!ctx.tried.has(c.row.page_url) && !c.rank && filmKey(c.row.title)===filmKey(ctx.group.title));
+            if(!next || ctx.tried.size>=3)return false;
+            ctx.selected=next;sourceButtons();
+            details.open(next.source,next.row,ctx.trigger);
             return true;
         }
         function detailLoaded(info) {
@@ -203,13 +277,14 @@
                     context.group.title=cleanTitle(info.title);
                     if ($('catalogSourceQuery') && !$('catalogSourceQuery').value) $('catalogSourceQuery').value=context.group.title;
                 }
-                if ($('catalogDetailFacts')) $('catalogDetailFacts').textContent='正在观看'+(context.episodeLabel?' · '+context.episodeLabel:'')+' · 换源后请确认对应集数';
+                if ($('catalogDetailFacts')) $('catalogDetailFacts').textContent='正在观看'+(context.episodeLabel?' · '+context.episodeLabel:'')+(context.guest?' · 仅更换我的来源':' · 换源后请确认对应集数');
             }
             maybeFindSources();
         }
         function maybeFindSources() {
             const context=sourceContext;
             if(!context || context.autoStarted || !$('discoveryDetail')?.open || pending>0 || !$('catalogSourceQuery')?.value)return;
+            if(context.guest && !quality.number(context.episodeLabel))return;
             if(!picker && !context.fromFeed && filmKey(activeQuery)===filmKey(context.group.title))return;
             if(picker && globalThis.twSourceMetadata && globalThis.twSourceMetadata.supportsSourceSwitch!==true)return;
             context.autoStarted=true;findOtherSources(null,true);
@@ -218,18 +293,19 @@
             const context=sourceContext; if(!context)return;
             const choices=$('catalogSourceChoices');choices.replaceChildren();
             const counts=new Map();
-            for(const choice of [...context.group.choices].sort((a,b)=>(a.rank||0)-(b.rank||0))) {
+            for(const choice of [...context.group.choices].sort((a,b)=>(a.rank||0)-(b.rank||0) || context.stats.score(b.source)-context.stats.score(a.source))) {
                 const ordinal=(counts.get(choice.source)||0)+1;counts.set(choice.source,ordinal);
                 const button=el('button',(choice.name||choice.source)+(ordinal>1?' · 条目 '+ordinal:''));
                 if(choice.rank>0)button.textContent+=' · '+(choice.rank===1?'别名':'相似')+'：'+choice.row.title;
                 else if(context.playing && filmKey(choice.row.title)!==filmKey(context.group.title))button.textContent+=' · '+choice.row.title;
                 button.dataset.source=choice.source;button.type='button';
+                if(!context.playing && !context.manual && choice===context.selected && context.group.choices.length>1)button.textContent+=' · 自动优选';
                 button.setAttribute('aria-pressed',String(choice===context.selected));
                 button.addEventListener('click',()=>{
                     if(sourceContext!==context)return;
-                    context.selected=choice;sourceButtons();
+                    context.manual=true;context.selected=choice;sourceButtons();
                     if($('catalogSourceStatus')) $('catalogSourceStatus').textContent=context.playing?'选择下方集数才会切换来源；房间保持连接。':'';
-                    details.open(choice.source,{...choice.row,in_room:context.playing,suggested_episode:context.episodeLabel},context.trigger);
+                    details.open(choice.source,{...choice.row,in_room:context.playing,suggested_episode:context.episodeLabel,guest:context.guest},context.trigger);
                 });
                 choices.append(button);
             }
@@ -246,7 +322,10 @@
             if(picker && globalThis.twSourceMetadata && globalThis.twSourceMetadata.supportsSourceSwitch!==true) {
                 note.textContent='播放中换源需要 Windows 0.6.23 / 安卓 0.3.27。旧版仍可选集，或返回找片页更换来源。';return;
             }
-            const needle=shared.normalizeQuery(cleanTitle(input.value));
+            const needle=shared.normalizeQuery(cleanTitle(context.guest?context.group.title:input.value));
+            if(context.guest && (!quality.number(context.episodeLabel) || context.group.title==='当前影片 · 选集')){
+                note.textContent='还没有确认本集，继续使用房主的来源。';return;
+            }
             if(!needle){note.textContent='请输入片名，再查找其他来源。';input.focus();return;}
             input.value=needle;
             const terms=verificationQuery?[verificationQuery]:context.playing && switchIndex?titleApi.sourceTerms(needle,switchIndex):[needle];
@@ -291,7 +370,7 @@
                     for(const group of groups) {
                         const rank=filmKey(group.title)===filmKey(needle)?0:
                             context.playing && titleApi?titleApi.sourceRank(needle,group.title):-1;
-                        if(rank<0 || (context.group.year && group.year && context.group.year!==group.year))continue;
+                        if(rank<0 || (context.guest && rank>1) || (context.group.year && group.year && context.group.year!==group.year))continue;
                         matched=true;
                         if(rank<2)exact=true;
                         for(const choice of group.choices)choice.rank=rank;
@@ -334,7 +413,10 @@
         }
         function openGroup(group, trigger, fromFeed = false) {
             cancelSourceSearch();
-            sourceContext={group:{...group,choices:[...group.choices]},selected:group.choices[0],trigger,fromFeed,autoStarted:false,
+            const stats=quality?.local() || {score:()=>0}, guest=group.choices[0].row.guest===true;
+            if(!group.choices[0].row.current_episode)
+                group={...group,choices:[...group.choices].sort((a,b)=>stats.score(b.source)-stats.score(a.source))};
+            sourceContext={group:{...group,choices:[...group.choices]},selected:group.choices[0],trigger,fromFeed,autoStarted:false,stats,guest,tried:new Set(),
                 playing:!!group.choices[0].row.current_episode,episodeLabel:group.choices[0].row.current_label||''};
             $('discoveryDetail')?.setAttribute('data-playing',String(sourceContext.playing));
             const otherSources = $('catalogFindOtherSources');
@@ -344,6 +426,7 @@
             }
             const input=$('catalogSourceQuery');
             if(input) {
+                input.readOnly=guest;
                 input.value=group.title==='当前影片 · 选集'?'':cleanTitle(group.title);
                 input.onkeydown=event=>{
                     if(event.key==='Enter' && !event.isComposing){event.preventDefault();findOtherSources();}
@@ -427,7 +510,7 @@
             $('catalogResultCount').textContent = groupCount + ' 部影片';
             status.textContent = pending ? (groupCount ? `已找到 ${groupCount} 部，可以直接选片 · 仍在搜索 ${pending} 个来源（已完成 ${completed} / ${sourceCount}）。`
                 : `正在搜索“${activeQuery}”… 已完成 ${completed} / ${sourceCount} 个来源，找到后会立即显示。`)
-                : groupCount ? `找到 ${groupCount} 部影片。点封面选择来源和集数；搜索结果不等于已验证可播放。`
+                : groupCount ? `找到 ${groupCount} 部影片。点封面直接选集，来源自动优选，也可以手动换。`
                 : sourceCount ? '本次没有获得匹配影片，可换个关键词再试。' : managed && sources.length ? '还没有导入片源，点「管理片源」选择后再搜索。' : '自动搜索暂未开放，请稍后再试。';
             live.setAttribute('aria-busy', String(pending > 0));
             $('catalogSkeleton').hidden = !pending || groupCount > 0;
@@ -666,7 +749,7 @@
             img.addEventListener('error', failed); if (img.complete && !img.naturalWidth) failed();
         }
         if (!picker) {if (shared.normalizeQuery(query.value)) run(); else feed?.setVisible(true);}
-        const navigation = { back, home, episodes, pickerClosed:()=>pickerClosed };
+        const navigation = { back, home, episodes, guestAllows, guestAuto, pickerClosed:()=>pickerClosed };
         if (doc.defaultView) doc.defaultView.TogetherWatchCatalogNavigation = navigation;
         return { run, home, back, episodes, cancel: stop };
     }

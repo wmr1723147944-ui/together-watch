@@ -36,7 +36,7 @@
         const timeline=new root.TogetherWatchDanmaku.Timeline();
         let selection=null,revision=0,sample=null,owner=false,count=0,publicRows=[],roomRows=[],epoch=0,lastSaved=0,contextReady=false,resumeChecked=false;
         let lastHistoryRequest=0,recordable=null,programMeta=null;
-        let historyKey='',lastMetadata='',resumePending=null,recordScope=null,lastMedia=null,confirmedMedia=null;
+        let historyKey='',lastMetadata='',resumePending=null,recordScope=null,lastMedia=null,confirmedMedia=null,equivalentKey='';
         const scope=()=>root.TogetherWatchAccount?.user?.id || 'guest';
         function saveHistory(){
             if(recordable && recordScope===scope() && root.TogetherWatchAccount?.ready!==false)
@@ -83,8 +83,9 @@
                 }
                 contextReady=true;
             },
-            receive(data,initialized){
+            receive(data,initialized,localEquivalent=false){
                 sample=data;
+                equivalentKey=localEquivalent && !owner ? root.TogetherWatchHistory.identity(data?.history_context?.program) : '';
                 if(!data?.active){saveHistory();recordable=null;return;}
                 if(!data.ready || data.seeking || !selection || !initialized || root.TogetherWatchAccount?.ready===false)return;
                 // New clients report the episode actually selected by the page,
@@ -106,7 +107,7 @@
                     saveHistory();recordable=null;historyKey=nextKey;recordScope=scope();resumeChecked=false;resumePending=null;lastSaved=0;
                     lastMetadata='';
                     // The picker/history write can arrive after the room revision.
-                    if(nextKey===key()){
+                    if(nextKey===key() || nextKey===equivalentKey){
                         programMeta=store.metadata(program);
                         library.update(programMeta,context);
                     }
@@ -114,7 +115,7 @@
                 if(context.title || context.label){
                     const signature=JSON.stringify([context.title,context.label]);
                     if(signature!==lastMetadata){
-                        if(nextKey===key())library.update(programMeta,context);
+                        if(nextKey===key() || nextKey===equivalentKey)library.update(programMeta,context);
                         store.enrich(program,context);lastMetadata=signature;
                     }
                 }
@@ -146,7 +147,7 @@
                 }
             },
             overlay(session){return {session,enabled:options.room||options.public,opacity:(100-style.transparency)/100,
-                size:style.size,area:style.area,items:sample?.active && (!historyKey || historyKey===key())?timeline.at(sample.time):[]};},
+                size:style.size,area:style.area,items:sample?.active && (!historyKey || historyKey===key() || historyKey===equivalentKey)?timeline.at(sample.time):[]};},
             send(text){
                 if(!sample?.active||!sample.ready){addMessage('播放器还未就绪，请稍后发弹幕');return false;}
                 if(text.length>80){addMessage('弹幕最多 80 个字');return false;}

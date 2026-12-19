@@ -1,6 +1,7 @@
 (function () {
     'use strict';
     const adapters = typeof module === 'object' && module.exports ? require('./catalog-adapters.js') : globalThis.TogetherWatchCatalogAdapters;
+    const quality = typeof module === 'object' && module.exports ? require('./source-quality.js') : globalThis.TogetherWatchSourceQuality;
     let metadataSerial=0;
     const hasAdapter = source => typeof source==='string' && !!adapters && Object.hasOwn(adapters.sources,source);
     const posterPools=new WeakMap(), posterBindings=new WeakMap();
@@ -373,7 +374,7 @@
             }
             renderEpisodes();
         }
-        function splitLines() {
+        function splitLines(row) {
             const groups = new Map();
             for (const episode of episodes) {
                 if (!groups.has(episode.line)) groups.set(episode.line, []);
@@ -387,7 +388,10 @@
                 return 1;
             }
             const current = episodes.find(e=>e.current);
-            const preferred = current || episodes.find(e=>e.suggested) || episodes[0];
+            const stats=quality?.local();
+            const score=e=>stats?.score(e.program.source,e.program.episode)||0;
+            const candidates=Array.from(groups.values(),rows=>rows.find(e=>e.suggested)||rows[0]);
+            const preferred=current || candidates.sort((a,b)=>Number(b.suggested)-Number(a.suggested)||score(b)-score(a))[0];
             for (const episode of episodes) {
                 episode.label = episode.title;
                 if (current && episode.line !== current.line)
@@ -398,7 +402,7 @@
             for (const [line, rows] of groups) {
                 const button = doc.createElement('button');
                 button.type = 'button'; button.value = line;
-                button.textContent = (line || '默认线路') + ' · ' + rows.length + '集' + (current?.line === line ? ' · 在看' : '');
+                button.textContent = (line || '默认线路') + (row.guest?'':' · ' + rows.length + '集') + (current?.line === line ? ' · 在看' : '');
                 button.addEventListener('click', () => showLine(groups, line));
                 lines.append(button);
             }
@@ -460,7 +464,7 @@
             if (lines) { lines.hidden = true; lines.replaceChildren(); }
             if (filter) { filter.value = ''; filter.hidden = true; }
             if (more) more.hidden = true;
-            original.href = url; status.textContent = '正在读取集数…';
+            original.href = url; original.hidden=!!row.guest; status.textContent = '正在读取集数…';
             if (!panel.open) panel.showModal();
             const active = new AbortController(); controller = active;
             const timer = setTimeout(() => active.abort(), metadataTimeout(source,interactive));
@@ -477,6 +481,7 @@
                 if (!response.ok) throw new Error('unavailable');
                 const data = await response.json();
                 if (generation !== current) return;
+                if(!interactive && (data.status!=='ok' || !data.episodes?.length) && hooks.skipUnavailable?.(source,url))return;
                 if(data.status==='access_blocked') {status.textContent='原站拒绝了本次访问，不能通过普通重试或验证码保证恢复。请换一个来源；没有切换当前影片。';return;}
                 if(data.status==='verification_required' && data.source_id===source && nativeMetadata(source)) {
                     status.textContent='这个片源需要验证。验证后继续读取集数，也可以跳过，选择其他片源。';
@@ -499,6 +504,10 @@
                 const item = hasAdapter(source) ? adapters.detail(source,url)?.item : source === 'fcma' ? parts.slice(2).join('-') : parts.pop().replace(/\.html$/, '');
                 if (data.source_id !== source || data.page_url !== url || data.item_id !== item || !Array.isArray(data.episodes)) throw new Error('invalid');
                 const clean=adapters.cleanTitle || adapters.text;
+                if(row.guest && !row.current_episode && clean(data.title) &&
+                    adapters.filmKey(clean(data.title))!==adapters.filmKey(clean(row.title))){
+                    status.textContent='这个来源的片名或季数不一致，已保留当前播放。';return;
+                }
                 const detailTitle=row.current_episode && row.title==='当前影片 · 选集' ? clean(data.title) || row.title : clean(row.title);
                 const previous = row.current_episode && globalThis.TogetherWatchHistory?.store?.metadata({source,item,episode:row.current_episode});
                 const artwork = safePosters([row.poster_url,...(Array.isArray(row.poster_candidates)?row.poster_candidates:[]),
@@ -522,10 +531,15 @@
                         suggested:!!row.suggested_episode && episodeKey(episode.title)===episodeKey(row.suggested_episode),program:{source,item,episode:episode.id},
                         meta:{title:detailTitle,label,poster:artwork[0]||'',poster_candidates:artwork,year:row.year||previous?.year,fromPicker:!!row.current_episode||!!row.in_room} });
                 }
+                const currentTitle=episodes.find(e=>e.current)?.title||'';
+                if(row.guest){
+                    const number=quality?.number(currentTitle||row.suggested_episode);
+                    episodes=episodes.filter(e=>e.current || (number && quality.number(e.title)===number));
+                }
                 const found = episodes.length;
                 list.setAttribute?.('data-selection-scope',data.selection_scope||'');
                 if (found && data.selection_scope==='partial') partialRetry = retryActions;
-                const lineCount = splitLines();
+                const lineCount = splitLines(row);
                 const versions=source==='xingchen'?'Windows 0.6.35 / 安卓 0.3.52':
                     `Windows ${source==='huarw'?'0.6.4':source==='kanju'?'0.6.0':hasAdapter(source)?'0.5.0':'0.4.0'} / 安卓 ${['kanju','pkavi','233dm'].includes(source)?'0.3.11':'0.3.0'}`;
                 status.textContent = found ? `${found} 个选集 · ${versions} 可选好再建房，朋友粘贴邀请自动跟随。`
@@ -543,15 +557,19 @@
                 if (lineCount > 1) status.textContent = `共 ${lineCount} 条线路，选好线路后再点集数。`
                     + (data.selection_scope==='partial' || data.selection_scope==='loaded_page' || data.truncated ? ' 目录未读全。' : '');
                 if (!found) retryActions(data.status!=='client_required');
-                hooks.onLoaded?.({source,page:url,title:detailTitle,currentTitle:data.episodes.find(e=>e?.id===row.current_episode)?.title||''});
+                if(row.guest)status.textContent=found?'只能换本集的播放来源，换集由房主控制。':'未找到对应集数，继续使用当前来源。';
+                hooks.onLoaded?.({source,page:url,title:detailTitle,currentTitle});
             } catch (_) {
                 if (generation === current) {
+                    if(!interactive && hooks.skipUnavailable?.(source,url))return;
                     status.textContent = '集数读取失败或超时，可以在这里重试；没有切换当前影片。';
                     retryActions();
                 }
             } finally { clearTimeout(timer); if(controller===active)controller=null; }
         }
-        return { open, close, cancelRead(){if(controller){cancel();status.textContent='已暂停读取集数，点来源继续。';}} };
+        return { open, close, guestAllows(path){
+            return episodes.some(e=>!e.current && e.path===path);
+        },cancelRead(){if(controller){cancel();status.textContent='已暂停读取集数，点来源继续。';}} };
     }
     function createLiveSearch(doc, fetcher = globalThis.fetch) {
         const section = doc.getElementById('discoveryLive');

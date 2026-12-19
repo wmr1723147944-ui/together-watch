@@ -135,7 +135,7 @@ async function createDesktop({ server = policy.SERVER, testSource = '', visible 
     let draft = null, managed = null, finderMode = 'catalog', selecting = false;
     let toolsExpanded = false;
     let currentProgram = null, openingEpisodes = false, builtinHistory = null, historyProbeAt=0;
-    let episodeView=null, episodeTimer=null, episodeGeneration=0;
+    let episodeView=null, episodeTimer=null, episodeGeneration=0, autoPicker=false;
     // Keep search context and the most recent original-site page, not a growing
     // collection of background tabs. Login state stays in videoPartition.
     const finderViews = new Map();
@@ -145,6 +145,7 @@ async function createDesktop({ server = policy.SERVER, testSource = '', visible 
     const activeVideo = () => builtin || video;
     function inactiveSample(phase) {
         const data={active:false,playback_phase:phase,program_revision:managed?.revision||0};
+        if(managed?.local && !managed.owner)data.local_program=episodeProgram(currentProgram);
         status({playbackPhase:phase});
         return roomView.webContents.executeJavaScript('window.TogetherWatchMobile.receive('+JSON.stringify(data)+');window.TogetherWatchMobile.drain()');
     }
@@ -254,7 +255,7 @@ async function createDesktop({ server = policy.SERVER, testSource = '', visible 
         // Some sites create the video only once the automatic handoff makes
         // their page visible. Never start an explicitly opened original page.
         const allowed=()=>epoch===videoGeneration && wc===liveContents(video) && currentProgram===p &&
-            !autoAttempted && !episodeView && !verification.parked && !wc.isLoadingMainFrame() &&
+            !autoAttempted && (!episodeView || autoPicker) && !verification.parked && !wc.isLoadingMainFrame() &&
             !win.isMinimized() && (!visible || win.isVisible()) &&
             (session ? assisting(session) && video.getVisible() && Date.now()<session.startUntil && !session.started
                 : !manualWeb && scanWindowStarted && Date.now()<resolveUntil && scanTime()>=1 && eligiblePage() && wc.isAudioMuted());
@@ -401,7 +402,7 @@ async function createDesktop({ server = policy.SERVER, testSource = '', visible 
         // handoff. Do not wait for the whole scan budget on a stalled site.
         return !manualWeb && !autoAttempted && scanWindowStarted && Date.now()<resolveUntil &&
             scanTime()>=(surfaceScans || catalog.previousMain ? 14 : 6) &&
-            !catalog.automaticId && !episodeView && !verification.parked &&
+            !catalog.automaticId && (!episodeView || autoPicker) && !verification.parked &&
             !win.isMinimized() && (!visible || win.isVisible()) && eligiblePage() &&
             !video.webContents.isLoadingMainFrame();
     }
@@ -574,7 +575,7 @@ async function createDesktop({ server = policy.SERVER, testSource = '', visible 
             if (epoch !== videoGeneration || builtin !== view) return { ok: false, error: '播放页已切换。' };
             const localUrl=mediaTransport.start(item,{'User-Agent':video.webContents.getUserAgent(),...mediaHeaders.get(item.url)},mediaHeaders);
             await wc.executeJavaScript(`window.__twBuiltin.load(${JSON.stringify({ url: localUrl, kind: item.kind, position: item.position,
-                episodes:!!currentProgram && (!managed || !!managed.owner), canStep:canStepEpisode() })})`);
+                episodes:!!currentProgram && (!managed || !!managed.owner || canSwitchLocally()), localSwitch:canSwitchLocally(), canStep:canStepEpisode() })})`);
             toolsExpanded=false;layout();
             reportMedia('正在接入房间进度…');
             return { ok: true };
@@ -691,7 +692,7 @@ async function createDesktop({ server = policy.SERVER, testSource = '', visible 
     }
     function keyHandler(_event, input) {
         if (input.type !== 'keyDown') return;
-        if (episodeView && ['Escape','BrowserBack'].includes(input.key)) {_event.preventDefault();closeEpisodePicker();}
+        if (episodeView && !autoPicker && ['Escape','BrowserBack'].includes(input.key)) {_event.preventDefault();closeEpisodePicker();}
         else if (input.key === 'F11') { _event.preventDefault(); toggleFullscreen(); }
         else if (input.key === 'Escape' && full) {
             _event.preventDefault();
@@ -925,6 +926,7 @@ async function createDesktop({ server = policy.SERVER, testSource = '', visible 
         // Claim the revision before awaiting: the HTTP reply and socket event
         // may arrive together. Only one navigation should win.
         authority.revision = target.revision;
+        authority.local=false;
         currentProgram=episodeProgram(value.program);
         // Stop the old native socket before navigation. Late samples are also
         // rejected server-side by program_revision.
@@ -934,6 +936,10 @@ async function createDesktop({ server = policy.SERVER, testSource = '', visible 
         if (managed !== authority || authority.revision !== target.revision) return;
         selectionFailed = !target.exact;
         await roomView.webContents.executeJavaScript(`window.TogetherWatchMobile.applyProgram(${target.revision})`);
+        if(managed===authority && target.revision===authority.revision && !authority.owner){
+            status({host:false,localSwitch:canSwitchLocally()});
+            if(canSwitchLocally())void showEpisodes(0,true);
+        }
         status(target.exact ? '已打开房主所选集数，加载后自动接上房间进度。' : '已打开同一页面：请核对集数，再点“重连同步”。此来源未提供稳定集数标识。');
     }
     async function parkFinder(view) {
@@ -1151,7 +1157,8 @@ async function createDesktop({ server = policy.SERVER, testSource = '', visible 
             if (!ready) throw new Error('mobile bridge unavailable');
             if (managed) await roomView.webContents.executeJavaScript(`window.TogetherWatchMobile.applyProgram(${managed.revision})`);
             timer = setTimeout(() => tick(epoch), 200);
-            status({joined:id, source:initialSource, host:!managed || !!managed.owner,
+            if(canSwitchLocally())void showEpisodes(0,true);
+            status({joined:id, source:initialSource, host:!managed || !!managed.owner,localSwitch:canSwitchLocally(),
                 message:target && !target.exact ? '已打开同一页面：请核对集数，再点“重连同步”。此来源未提供稳定集数标识。' : managed ? '已打开房间所选播放页，加载后自动同步进度。' : '兼容房间：该链接尚不支持自动带出片源。'});
             return { ok: true, room: id };
         } catch {
@@ -1283,9 +1290,11 @@ async function createDesktop({ server = policy.SERVER, testSource = '', visible 
                 }
                 sample.history_context = builtin ? builtinHistory : await readHistoryContext();
                 sample.program_revision = managed?.revision || 0;
+                if(managed?.local && !managed.owner)sample.local_program=episodeProgram(currentProgram);
                 if(!stillCurrent())return;
                 if (builtin) {
                     const playback = await timeout(wc.executeJavaScript('window.__twBuiltin?.state()'));
+                    if(playback?.ready)sample.videoHeight=playback.videoHeight;
                     if(!playback?.ready){
                         sample.ready=false;
                         // Only explicit UI events leave the built-in agent. A seek can
@@ -1325,6 +1334,7 @@ async function createDesktop({ server = policy.SERVER, testSource = '', visible 
         catch { return false; }
     }
     function closeEpisodePicker() {
+        autoPicker=false;openingEpisodes=false;
         ++episodeGeneration;clearTimeout(episodeTimer);episodeTimer=null;
         episodeMetadataBrowser.cancelAll();
         const view=episodeView;episodeView=null;
@@ -1363,29 +1373,62 @@ async function createDesktop({ server = policy.SERVER, testSource = '', visible 
         }
         return alive() ? false : 'cancelled';
     }
-    async function showEpisodes(direction=0) {
+    function canSwitchLocally(){
+        return !!managed && !managed.owner && currentProgram?.episode!=='page' &&
+            ['cupfox','yhdmoe','kanju','pkavi','233dm','xingchen'].includes(currentProgram?.source);
+    }
+    async function showEpisodes(direction=0,automatic=false) {
+        if(autoPicker && !automatic)closeEpisodePicker();
+        if(automatic && (!canSwitchLocally() || builtin || inline || browsing || manualWeb || episodeView))return false;
         if (openingEpisodes || !current) return false;
         if (direction && (!canStepEpisode() || !builtin || episodeView || selecting || browsing)) return false;
-        if (managed && !managed.owner) {status('由房主选集，你会自动跟随换集。');return false;}
+        const guest=canSwitchLocally();
+        if (managed && !managed.owner && !guest) {status('这个来源没有可核对的集数，将跟随房主。');return false;}
         if(episodeView){episodeView.webContents.focus();return true;}
         const program=currentProgram;
         if(!program || !['cupfox','yhdmoe','huarw','kanju','pkavi','233dm','xingchen'].includes(program.source)) {
             status('此链接没有可用剧集目录，可到「更多」换片或使用原网页选集。');return false;
         }
-        openingEpisodes=true;
+        openingEpisodes=true;autoPicker=automatic;
         const epoch=++episodeGeneration, player=builtin, finder=finderGeneration;
         try {
             const view=new WebContentsView({webPreferences:securePreferences({session:roomPartition,backgroundThrottling:false,preload:path.join(__dirname,'discovery-preload.cjs')})});
             episodeView=view;const wc=view.webContents,id=wc.id;
             const alive=()=>episodeView===view && epoch===episodeGeneration && program===currentProgram && !wc.isDestroyed()
                 && (!direction || (player===builtin && !browsing && finder===finderGeneration));
-            if (direction) view.setVisible(false);
+            if (direction || automatic) view.setVisible(false);
+            const authority=managed,revision=managed?.revision;
+            async function localSwitch(url){
+                if(!guest || !alive() || browsing || authority!==managed || revision!==authority.revision ||
+                    !policy.isDiscoveryUrl(wc.getURL(),server))return;
+                const next=policy.pickerSelection(url,program,server);
+                if(!next)return;
+                if(!automatic){
+                    const path=new URL(url).pathname;
+                    if(!await timeout(wc.executeJavaScript(`window.TogetherWatchCatalogNavigation?.guestAllows?.(${JSON.stringify(path)})===true`))){
+                        status('未能核对本集，没有切换来源。');return;
+                    }
+                }
+                if(!alive() || authority!==managed || revision!==managed.revision || browsing ||
+                    (automatic && (builtin || inline || manualWeb || selected || pageLoad.current?.verification)))return;
+                closeEpisodePicker();
+                // Do not assign a new programme until the last sample is
+                // detached. Otherwise the old video could report as the new one.
+                const ticket=episodeGeneration;
+                await timeout(inactiveSample('identifying')).catch(()=>{});
+                if(managed!==authority || currentProgram!==program || revision!==managed.revision || browsing ||
+                    ticket!==episodeGeneration || (automatic && (builtin || inline || manualWeb || selected)))return;
+                currentProgram=next;managed.local=true;
+                const target=policy.playSelection(url,server);
+                await navigateVideo(target.page,target);
+                if(currentProgram===next)status(automatic?'已优选本集来源，正在同步。':'只更换你的来源，正在接回房间进度。');
+            }
             const pendingReads=new Map();
             metadataControls.set(id,{
                 trusted:event=>alive() && event.sender===wc && event.senderFrame===wc.mainFrame && policy.isDiscoveryUrl(event.senderFrame.url,server),
                 request:async data=>{
                     const req=catalogAdapters.request(data?.kind,data?.payload);
-                    if(!alive() || !req || !['search','detail'].includes(data?.kind) || !['kanju','pkavi','233dm','xingchen'].includes(req.source)
+                    if(!alive() || !req || (automatic && data.interactive) || !['search','detail'].includes(data?.kind) || !['kanju','pkavi','233dm','xingchen'].includes(req.source)
                         || typeof data.id!=='string' || !/^[a-zA-Z0-9_-]{1,80}$/.test(data.id)
                         || typeof data.interactive!=='boolean')return {status:'unavailable'};
                     if(pendingReads.size>=2 || pendingReads.has(data.id))return catalogAdapters.normalizeResult(req,{status:'busy'});
@@ -1413,8 +1456,9 @@ async function createDesktop({ server = policy.SERVER, testSource = '', visible 
             wc.on('before-input-event',keyHandler);
             wc.setWindowOpenHandler(()=>({action:'deny'}));
             wc.on('will-navigate',(event,url)=>{
-                event.preventDefault();if(!alive() || direction)return;
+                event.preventDefault();if(!alive() || direction || automatic)return;
                 if(!policy.isDiscoveryUrl(wc.getURL(),server) || !policy.pickerSelection(url,program,server))return;
+                if(guest){localSwitch(url).catch(()=>status('换源失败，请重新选择。'));return;}
                 chooseSource(url).then(result=>{if(result?.error)status(result.error);}).catch(()=>status('换集失败，当前影片未改变。'));
             });
             wc.on('will-redirect',event=>event.preventDefault());
@@ -1424,12 +1468,20 @@ async function createDesktop({ server = policy.SERVER, testSource = '', visible 
                 try{if(await timeout(wc.executeJavaScript('window.TogetherWatchCatalogNavigation?.pickerClosed?.() === true')) && alive()) {closeEpisodePicker();return;}}catch{}
                 if(alive())episodeTimer=setTimeout(watchClose,350);
             };
+            if(automatic){
+                episodeTimer=setTimeout(()=>{if(alive())closeEpisodePicker();},6000);
+                await wc.loadURL(server+'/discover?picker=1');
+                if(!alive() || !policy.isDiscoveryUrl(wc.getURL(),server))return false;
+                const path=await timeout(wc.executeJavaScript(`window.TogetherWatchCatalogNavigation?.guestAuto?.(${JSON.stringify(program)})`),5000);
+                if(typeof path==='string' && path.startsWith('/discover/play/'))await localSwitch(server+path);
+                return true;
+            }
             wc.loadURL(server+'/discover?picker=1').catch(()=>{if(alive()){closeEpisodePicker();status('选集页面加载失败，请重试。');}});
             if(!direction)episodeTimer=setTimeout(watchClose,350);
             for(let attempt=0;attempt<40;attempt++) {
                 if(!alive())return 'cancelled';
                 if(policy.isDiscoveryUrl(wc.getURL(),server) && !wc.isLoadingMainFrame()) {
-                    const result=await timeout(wc.executeJavaScript(`typeof window.TogetherWatchCatalogNavigation?.episodes === 'function' ? window.TogetherWatchCatalogNavigation.episodes(${JSON.stringify(program)}) : null`));
+                    const result=await timeout(wc.executeJavaScript(`typeof window.TogetherWatchCatalogNavigation?.episodes === 'function' ? window.TogetherWatchCatalogNavigation.episodes(${JSON.stringify(program)},${guest}) : null`));
                     if(!alive())return 'cancelled';
                     if(result!==null) {
                         if(direction)return result && await stepFromPicker(wc,program,direction,alive);
@@ -1444,10 +1496,10 @@ async function createDesktop({ server = policy.SERVER, testSource = '', visible 
             status('选集入口尚未加载。请刷新找片页；如果仍无入口，请先更新服务器。');return false;
         } catch {
             if(epoch!==episodeGeneration)return 'cancelled';
-            closeEpisodePicker();status('选集暂时无法打开，请重试；房间和当前影片未改变。');return false;
+            closeEpisodePicker();if(!automatic)status('选集暂时无法打开，请重试；房间和当前影片未改变。');return false;
         } finally {
-            if(direction && epoch===episodeGeneration)closeEpisodePicker();
-            openingEpisodes=false;
+            if((direction || automatic) && epoch===episodeGeneration)closeEpisodePicker();
+            if(epoch===episodeGeneration)openingEpisodes=false;
         }
     }
     async function returnToPlayback() {
@@ -1460,7 +1512,7 @@ async function createDesktop({ server = policy.SERVER, testSource = '', visible 
     }
     async function goBack() {
         if (switching || selecting) return;
-        if (episodeView) {closeEpisodePicker();return;}
+        if (episodeView && !autoPicker) {closeEpisodePicker();return;}
         if (full) { await toggleFullscreen(false); return; }
         if (toolsExpanded) { toolsExpanded=false; layout(); return; }
         if (browsing && discoveryView) {

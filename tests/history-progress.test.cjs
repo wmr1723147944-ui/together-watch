@@ -20,6 +20,20 @@ function harness(){
     const receive=(time,extra={})=>experience.receive({active:true,ready:true,playing:true,time,duration:1200,...extra},true);
     return {store,experience,receive,seeks,messages,context,handlers,events,advance:n=>clock+=n,now:()=>clock};
 }
+test('an approved guest equivalent keeps room comments but records the local item only',()=>{
+    const h=harness();h.experience.context({owner:false});
+    const local={source:'cupfox',item:'12',episode:'ep1'};
+    h.handlers.danmaku_message({kind:'room',program_revision:1,id:'m',text:'还在同一集',time:20});
+    const sample={active:true,ready:true,playing:true,time:21,duration:1200,session:3,history_context:{program:local}};
+    h.experience.receive(sample,true,true);
+    assert.equal(h.experience.overlay(3).items[0].text,'还在同一集');
+    assert.equal(h.store.list()[0].source,'cupfox');
+    h.experience.receive(sample,true,false);
+    assert.equal(h.experience.overlay(3).items.length,0);
+    h.experience.program({revision:2,program:q});
+    assert.equal(h.experience.overlay(4).items.length,0);
+    h.experience.destroy();
+});
 test('resume does not overwrite last position until the player reaches it',()=>{
     const h=harness();h.store.record(p,{ready:true,time:380});h.store.prepare(p);h.advance(6000);
     h.receive(10);assert.deepEqual(h.seeks,[380]);assert.equal(h.store.list()[0].time,380);

@@ -1,6 +1,8 @@
 document.addEventListener('DOMContentLoaded', () => {
     if (window.TW_LEGAL_GATE_BLOCKED) return;
     const room = document.getElementById('roomData').value;
+    const quality=window.TogetherWatchSourceQuality?.local();
+    let guest=false;
     const username = localStorage.getItem('tw_username') || '观影成员';
     let clientKey = localStorage.getItem('tw_client_key') || '';
     if (!/^[A-Za-z0-9_-]{16,96}$/.test(clientKey)) {
@@ -224,7 +226,10 @@ document.addEventListener('DOMContentLoaded', () => {
     // Android polls this object only while the top-level page is our HTTPS
     // mobile room. No Java interface is exposed to a third-party video page.
     window.TogetherWatchMobile = {
-        context(data) { experience.context(data); },
+        context(data) {
+            if(typeof data?.owner==='boolean')guest=!data.owner;
+            experience.context(data);
+        },
         program() { return roomProgram; },
         applyProgram(revision) {
             if (!Number.isSafeInteger(revision) || revision < 1) return false;
@@ -234,6 +239,10 @@ document.addEventListener('DOMContentLoaded', () => {
         },
         receive(data) {
             receivedAt = Date.now();
+            if(!data?.active && data?.playback_phase==='source_failed' && roomProgram &&
+                data.program_revision===roomProgram.revision){
+                quality?.observe((guest && data.local_program)||roomProgram.program,data);
+            }
             if (roomProgram && roomProgram.revision !== appliedProgramRevision) {
                 report(data, data?.playback_phase === 'source_failed' ? 'failed' : 'loading');
                 if(!data?.active && data?.program_revision===roomProgram.revision)playerStatus.textContent=phaseText(data.playback_phase);
@@ -248,7 +257,11 @@ document.addEventListener('DOMContentLoaded', () => {
                 return;
             }
             const actual=data.history_context?.program;
-            if(actual && roomProgram && ['source','item','episode'].some(k=>actual[k]!==roomProgram.program[k])) {
+            // The native picker authorizes one local equivalent, scoped to
+            // this revision. A website changing episode on its own still fails.
+            const override=guest && roomProgram && data.program_revision===roomProgram.revision && data.local_program;
+            const expected=override || roomProgram?.program;
+            if(actual && expected && ['source','item','episode'].some(k=>actual[k]!==expected[k])) {
                 report(data, 'mismatch');
                 // Preserve local history for the actual episode, but never
                 // publish its timing under the previous room episode.
@@ -257,6 +270,7 @@ document.addEventListener('DOMContentLoaded', () => {
                 playerStatus.textContent='原站已切换集数，观看历史按当前集保存；请用软件「选集」让朋友同步换集。';
                 return;
             }
+            quality?.observe(actual||expected,data);
             if (nativeSession !== data.session) startNative(data.session);
             const events = Array.isArray(data.events) ? data.events : [];
             if (!companion?.connected) {
@@ -284,7 +298,7 @@ document.addEventListener('DOMContentLoaded', () => {
             sync.receive(data, pending.concat(events));
             report(data, sync.durationMismatch ? 'mismatch' : data.playback_phase === 'source_failed' ? 'failed'
                 : !data.ready || data.seeking ? 'buffering' : !sync.initialized ? 'loading' : 'ready');
-            experience.receive(data,sync.initialized && !sync.awaitingCommand);
+            experience.receive(data,sync.initialized && !sync.awaitingCommand,!!override && !!actual && !sync.durationMismatch);
             const mode=data.playback_phase==='web'?'网页播放':data.playback_phase==='inline'?'房间播放':data.playback_phase==='builtin'?'内置播放':'播放';
             playerStatus.textContent = data.error || (!data.ready ? phaseText('awaiting_frame')
                 : !sync.initialized ? '正在获取房间进度…' : mode+' · 同步已连接');

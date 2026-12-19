@@ -78,7 +78,8 @@ test('opening the first result prioritizes detail, resumes search and merges lat
         assert.equal(f.get('discoveryLiveResults').children.length,1);
         assert.equal(f.get('discoveryLiveResults').children[0],card);
         assert.equal(f.get('catalogSourceChoices').children.length,2);
-        detail.resolve({source_id:'kanju',page_url:film('kanju').page_url,item_id:'av_demo',status:'ok',episodes:[]});
+        detail.resolve({source_id:'kanju',page_url:film('kanju').page_url,item_id:'av_demo',status:'ok',
+            episodes:[{id:'ep-first',title:'第1集',launch_path:'/discover/play/kanju/av_demo/ep-first'}]});
         await flush();assert.equal(native.jobs[3].kind,'search');
         native.jobs[1].resolve(result('pkavi',[film('pkavi')]));
         native.jobs[3].resolve(result('kanju',[film('kanju')]));

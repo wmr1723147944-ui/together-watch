@@ -5,7 +5,7 @@ const fs=require('node:fs'),path=require('node:path'),assert=require('node:asser
 const {setTimeout:delay}=require('node:timers/promises');
 const root=path.resolve(__dirname,'../..'),assets=process.env.TW_PICKER_ASSETS||path.join(root,'android-app/app/src/main/assets');
 const origin='https://watchtogethernow.cloud',prefix='/static/android-picker/';
-const shared=new Set(['catalog-adapters.js','watch-history.js','source-library.js','source-discovery.js','catalog-browser.js']);
+const shared=new Set(['catalog-adapters.js','watch-history.js','source-library.js','source-discovery.js','title-search.js','source-quality.js','catalog-browser.js']);
 const local=new Set(['episode-picker.css','episode-picker-boot.js','catalog-metadata-bridge.js']);
 const read=name=>fs.readFileSync(path.join(assets,name),'utf8');
 let win,current,offline=false;const unexpected=[];

@@ -11,7 +11,7 @@
         if(nav?.pickerClosed?.())return 'closed';
         if(!window.__twMetadataQueue || typeof nav?.episodes!=='function')return 'waiting';
         if(!window.__twPickerOpened) {
-            if(nav.episodes(program)!==true)return 'unsupported';
+            if(nav.episodes(program,program.guest===true)!==true)return 'unsupported';
             window.__twPickerOpened=true;
         }
         const panel=document.getElementById('discoveryDetail');

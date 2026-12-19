@@ -66,7 +66,12 @@ class AndroidProjectTests(unittest.TestCase):
         picker = (ANDROID / 'app/src/main/java/cloud/watchtogethernow/mobile/EpisodePickerController.java').read_text(encoding='utf-8')
         self.assertIn('attempt>=60',picker)
         probe = (ANDROID / 'app/src/main/assets/episode-picker-probe.js').read_text(encoding='utf-8')
-        self.assertIn('nav.episodes(program)',probe)
+        self.assertIn('nav.episodes(program,program.guest===true)',probe)
+        self.assertIn('guestAllows',picker)
+        local = java.split('private void pickGuestSource(',1)[1].split('private void showCurrentEpisodes',1)[0]
+        self.assertIn('programRevision!=revision',local)
+        self.assertIn('openProgramPage(next.page)',local)
+        self.assertNotIn('requestProgram(',local)
         self.assertIn('window.__twMetadataQueue',probe)
         for marker in ('watchLoad(epoch)', 'loadState.request', 'loadState.reply', 'toolbarButton("关闭")',
                        'toolbarButton("重试")', 'onReceivedHttpError', 'onReceivedError', 'onRenderProcessGone'):
@@ -97,7 +102,7 @@ class AndroidProjectTests(unittest.TestCase):
         self.assertNotIn('catalogWebView', entry)
         step = picker.split('void step(ProgramPolicy.Selection',1)[1].split('private void stepDrawer',1)[0]
         self.assertIn('show(program,step,false)', step)
-        self.assertIn('close();show(program,step,true)', picker)
+        self.assertIn('close();guestChoice=local;show(program,step,true)', picker)
         self.assertIn('attempt.expire(SystemClock.elapsedRealtime())', picker)
         self.assertIn('attempt.finishRead(SystemClock.elapsedRealtime())', picker)
         stop = activity.split('protected void onStop()',1)[1].split('super.onStop()',1)[0]

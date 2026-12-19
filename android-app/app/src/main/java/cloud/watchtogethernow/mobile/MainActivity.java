@@ -190,6 +190,7 @@ public final class MainActivity extends ComponentActivity {
     private ClientUpdateController clientUpdates;
     private int flowGeneration;
     private long programRevision, appliedProgramRevision, episodeStarted;
+    private boolean localSource;
     private ProgramPolicy.Selection programSelection;
     private String ownerKey = "";
     private String playerAgent = "", webSyncScript = "", catalogScript = "", pageLayoutScript = "";
@@ -270,7 +271,7 @@ public final class MainActivity extends ComponentActivity {
         playbackGate=getLayoutInflater().inflate(R.layout.playback_gate,videoContainer,false);
         videoContainer.addView(playbackGate,new FrameLayout.LayoutParams(-1,-1));
         playbackGate.findViewById(R.id.gateOriginal).setOnClickListener(v->returnToWeb());
-        playbackGate.findViewById(R.id.gateChange).setOnClickListener(v->showFinder());
+        playbackGate.findViewById(R.id.gateChange).setOnClickListener(v->{if(guestSources())showCurrentEpisodes();else showFinder();});
         playbackGate.findViewById(R.id.gateChoices).setOnClickListener(v->choosePlayback());
         playbackGate.findViewById(R.id.gateRetry).setOnClickListener(v->retryCurrentProgram());
         playbackGate.findViewById(R.id.gateExitFull).setOnClickListener(v->showVideoTab());
@@ -447,7 +448,7 @@ public final class MainActivity extends ComponentActivity {
     private void updateEpisodeControls() {
         boolean owner=sessionActive && !finding && !ownerKey.isEmpty();
         if(playerControls!=null)playerControls.setEpisodes(owner && EpisodePickerController.supported(programSelection),
-            owner || (sessionActive && !finding && programRevision==0),!requestBusy);
+            owner || guestSources() || (sessionActive && !finding && programRevision==0),!requestBusy);
     }
 
     private void updatePlayerTitle() {
@@ -477,8 +478,9 @@ public final class MainActivity extends ComponentActivity {
         findViewById(R.id.finderToolbar).setVisibility(finding && originalFinderActive?View.VISIBLE:View.GONE);
         findViewById(R.id.moreButton).setVisibility(sessionActive || originalFinderActive?View.VISIBLE:View.GONE);
         boolean canChoose=!sessionActive || programRevision==0 || !ownerKey.isEmpty();
-        findViewById(R.id.findAgainButton).setEnabled(canChoose);
-        findViewById(R.id.findAgainButton).setTooltipText(canChoose?"在当前房间选集或更换来源":"由房主换片，你会自动跟随");
+        findViewById(R.id.findAgainButton).setEnabled(canChoose || guestSources());
+        ((Button)findViewById(R.id.findAgainButton)).setText(guestSources()?"换源":"选集换源");
+        findViewById(R.id.findAgainButton).setTooltipText(guestSources()?"只更换我这边的播放来源":"在当前房间选集或更换来源");
         findViewById(R.id.pickPageButton).setEnabled(canChoose);
         ((Button)findViewById(R.id.pickPageButton)).setText(sessionActive?"确认并切换到这一集":"选好这集，开始一起看");
     }
@@ -559,6 +561,7 @@ public final class MainActivity extends ComponentActivity {
     }
 
     private void startResolved(String room, String videoUrl) {
+        localSource=false;
         finding=false;
         activeRoom = room;
         roomInput.setText(room);
@@ -589,6 +592,7 @@ public final class MainActivity extends ComponentActivity {
         showVideoTab();
         openProgramPage(videoUrl);
         restartBridge();
+        if(guestSources())pickGuestSource(true);
     }
 
     private void reportError(String message) {setStatus(message);Toast.makeText(this,message,Toast.LENGTH_LONG).show();}
@@ -606,8 +610,25 @@ public final class MainActivity extends ComponentActivity {
         finishPlayerHold(false);
         episodePicker.step(programSelection,step);
     }
+    private boolean guestSources(){
+        return sessionActive && !finding && programRevision>0 && ownerKey.isEmpty() && EpisodePickerController.supported(programSelection);
+    }
+    private void pickGuestSource(boolean automatic){
+        final long revision=programRevision;
+        final ProgramPolicy.Selection previous=programSelection;
+        episodePicker.guest(previous,automatic,next->{
+            if(!guestSources() || programRevision!=revision || previous!=programSelection || !foreground || destroyed)return;
+            if(automatic && (nativePlayer.isActive() || roomSurface || preferWebThisPage ||
+                activeCandidateCount>0 || readyWebSamples>0 || protectedPage))return;
+            // Do not publish a room programme or change the owner's revision.
+            localSource=true;programSelection=next;
+            openProgramPage(next.page);
+            setStatus(automatic?"已优选本集来源，正在同步。":"只更换你的来源，正在接回房间进度。");
+        });
+    }
     private void showCurrentEpisodes() {
         if(requestBusy || !sessionActive)return;
+        if(guestSources()){finishPlayerHold(false);pickGuestSource(false);return;}
         if(programRevision>0 && ownerKey.isEmpty()){reportError("由房主选集，你会自动跟随换集。");return;}
         finishPlayerHold(false);episodePicker.show(programSelection);
     }
@@ -892,10 +913,13 @@ public final class MainActivity extends ComponentActivity {
 
     private boolean applyRoomProgram(JSONObject data) {
         if(data==null || data.optLong("revision")<=programRevision)return false;
+        localSource=false;
         ProgramPolicy.Selection selection=validatedProgram(data);
         if(selection==null){programRevision=data.optLong("revision");programSelection=null;reportError("房主选择了当前版本不支持的来源，已暂停同步。");awaitingEpisode=true;nativePlayer.pauseLocally();return true;}
         programRevision=data.optLong("revision");programSelection=selection;
-        openProgramPage(selection.page);return true;
+        openProgramPage(selection.page);
+        if(guestSources())pickGuestSource(true);
+        return true;
     }
 
     private void bootstrapRoomPage() {
@@ -1143,6 +1167,8 @@ public final class MainActivity extends ComponentActivity {
             sample.put("title",videoWebView.getTitle()==null?"":videoWebView.getTitle().substring(0,Math.min(160,videoWebView.getTitle().length())));
             sample.put("history_context",currentHistoryContext==null?JSONObject.NULL:currentHistoryContext);
             sample.put("program_revision",revision);
+            if(localSource && guestSources())sample.put("local_program",new JSONObject().put("source",programSelection.source)
+                .put("item",programSelection.item).put("episode",programSelection.episode));
             sample.put("playback_phase",!preferWebThisPage && !preparationFailure.isEmpty()?"source_failed":
                 sample.optBoolean("active")?(sample.optBoolean("ready")?(nativePlayer.isActive()?"builtin":roomSurface?"inline":"web"):"awaiting_frame"):
                 preferWebThisPage && !awaitingEpisode && !videoLoading?"web":"identifying");
@@ -1569,7 +1595,7 @@ public final class MainActivity extends ComponentActivity {
         // the user switches to the original page to complete a form.
         videoWebView.setFocusableInTouchMode(!waiting);
         if(!waiting)return;
-        playbackGate.findViewById(R.id.gateChange).setVisibility(programRevision==0 || !ownerKey.isEmpty()?View.VISIBLE:View.GONE);
+        playbackGate.findViewById(R.id.gateChange).setVisibility(programRevision==0 || !ownerKey.isEmpty() || guestSources()?View.VISIBLE:View.GONE);
         playbackGate.findViewById(R.id.gateChoices).setVisibility(!protectedPage && !mediaCandidates.isEmpty()?View.VISIBLE:View.GONE);
         boolean expired=!preparation.active(android.os.SystemClock.elapsedRealtime());
         boolean webOnly=protectedPage || MediaSourcePolicy.preferWeb(requestedPageUrl);
@@ -2425,8 +2451,8 @@ public final class MainActivity extends ComponentActivity {
         styleFullscreenButton(exit);
         exit.setOnClickListener(v -> hideFullscreenVideo());
         fullscreenControls.addView(exit);
-        if(sessionActive && (programRevision==0 || !ownerKey.isEmpty())) {
-            Button episodes=new Button(this);episodes.setText("选集 / 换源");styleFullscreenButton(episodes);
+        if(sessionActive && (programRevision==0 || !ownerKey.isEmpty() || guestSources())) {
+            Button episodes=new Button(this);episodes.setText(guestSources()?"换源":"选集 / 换源");styleFullscreenButton(episodes);
             episodes.setOnClickListener(v->showCurrentEpisodes());fullscreenControls.addView(episodes);
         }
         FrameLayout.LayoutParams params = new FrameLayout.LayoutParams(-2, -2, Gravity.TOP | Gravity.START);
