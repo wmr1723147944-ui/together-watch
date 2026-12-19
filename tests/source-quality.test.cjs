@@ -12,12 +12,20 @@ test('cloud helps cold-start clients, combines 70:30 only for the exact same lin
     p.observe({source:'pkavi',item:'7',episode:'3-8'},{active:true,ready:true,videoHeight:480});
     assert.equal(p.score('pkavi','3-4'),480);
 });
-test('report only after opting in; storage failure defaults to off',()=>{
-    const storage={setItem(k,v){this[k]=v;},getItem(k){return this[k];}};
+test('sharing defaults on only for an unset preference and respects previously saved choices',()=>{
+    const storage={setItem(k,v){this[k]=v;},getItem(k){return this[k]??null;}};
+    assert.equal(sharing(storage),true);
+    storage['tw.share-source-quality.v1']='0';
     assert.equal(sharing(storage),false);
     assert.equal(sharing(storage,true),true);
     assert.equal(sharing(storage),true);
     assert.equal(sharing(storage,false),false);
+    assert.equal(sharing(storage),false);
+});
+test('invalid or inaccessible preferences never enable sharing',()=>{
+    assert.equal(sharing(null),false);
+    assert.equal(sharing({getItem(){throw Error();}}),false);
+    assert.equal(sharing({getItem:()=> 'invalid'}),false);
     assert.equal(sharing({setItem(){throw Error();}},true),false);
 });
 test('reporter counts actual waiting and active minutes, excludes pause, autoplay and seeking',()=>{

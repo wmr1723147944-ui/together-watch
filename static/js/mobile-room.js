@@ -112,7 +112,7 @@ document.addEventListener('DOMContentLoaded', () => {
     const socket = io({ transports: ['websocket', 'polling'] });
     const share=document.getElementById('shareSourceQuality');
     const contributor=qualityApi?.reporter(data=>{
-        if(socket.connected && share?.checked)socket.emit('source_quality',data);
+        if(socket.connected && share?.checked && qualityApi.sharing(localStorage))socket.emit('source_quality',data);
     });
     if(share && qualityApi){
         share.checked=qualityApi.sharing(localStorage);

@@ -9,9 +9,12 @@
     const supported=id=>/^(kanju|pkavi|233dm|xingchen|cupfox|yhdmoe)$/.test(id);
     const numbered=id=>/^(pkavi|233dm|xingchen)$/.test(id);
     function sharing(storage,value){
+        if(!storage)return false;
         try {
-            if(typeof value==='boolean')storage?.setItem(SHARE,value?'1':'0');
-            return storage?.getItem(SHARE)==='1';
+            if(typeof value==='boolean')storage.setItem(SHARE,value?'1':'0');
+            // Keep the existing preference key. Only an unset preference defaults on.
+            const saved=storage.getItem(SHARE);
+            return saved==null || saved==='1';
         }catch{return false;}
     }
     function lineOf(program){

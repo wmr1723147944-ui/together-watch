@@ -1,5 +1,5 @@
 const test=require('node:test'),assert=require('node:assert/strict'),vm=require('node:vm'),fs=require('node:fs');
-test('contributions require consent, follow the local guest line, and stop immediately when disabled',()=>{
+test('sharing starts by default on the local guest line and stops immediately when disabled',()=>{
     const sent=[],events={},storage=new Map([['tw_client_key','room-client-0123456789']]);
     const elements=new Map(),document={getElementById(id){
         if(!elements.has(id))elements.set(id,{value:'',addEventListener(k,fn){this[k]=fn;}});
@@ -19,11 +19,14 @@ test('contributions require consent, follow the local guest line, and stop immed
     const sample={active:true,ready:true,session:1,program_revision:2,videoHeight:720,playing:true,
         local_program:program,history_context:{program}};
     events.room_program({revision:2,program:{source:'kanju',item:'hidden',episode:'ep-12'}});
-    bridge.context({owner:false});bridge.applyProgram(2);bridge.receive(sample);
+    bridge.context({owner:false});bridge.applyProgram(2);
+    assert.equal(share.checked,true);
+    bridge.receive({...sample,program_revision:1});
     assert.equal(sent.length,0);
-    share.checked=true;share.change();
-    bridge.receive({...sample,program_revision:1});bridge.receive(sample);
+    bridge.receive(sample);
+    assert.equal(sent.length,1);
     share.checked=false;share.change();
+    assert.equal(storage.get('tw.share-source-quality.v1'),'0');
     bridge.receive({...sample,error:'private'});
     assert.deepEqual(sent,[{revision:2,source:'pkavi',line:'3',kind:'ready',height:720,wait:0}]);
 });

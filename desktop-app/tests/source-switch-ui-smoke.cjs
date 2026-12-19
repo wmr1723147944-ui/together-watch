@@ -24,7 +24,7 @@ exports.run=async({server,output,until})=>{
         const selected=()=>js(`[...document.querySelectorAll('[data-live-source]:checked')].map(c=>c.dataset.liveSource).sort()`);
         assert.deepEqual(await selected(),[]);
         assert.ok(await js('sourceLibrary.open && !sourceLibraryList.querySelector("input:checked")'));
-        assert.ok(await js('!libraryShareQuality.checked && !TogetherWatchSourceQuality.sharing(localStorage)'));
+        assert.ok(await js('libraryShareQuality.checked && TogetherWatchSourceQuality.sharing(localStorage)'));
         await js('libraryShareQuality.click()');
         for(const width of [320,390,681,768,1024,1200]) {
             win.setSize(width,800);
@@ -34,7 +34,7 @@ exports.run=async({server,output,until})=>{
             fs.writeFileSync(path.join(output,`source-library-${width}.png`),(await wc.capturePage()).toPNG());
         }
         await js('sourceLibraryDismiss.click();catalogFeedRefresh.click()');
-        assert.ok(await js('!TogetherWatchSourceQuality.sharing(localStorage)'));
+        assert.ok(await js('TogetherWatchSourceQuality.sharing(localStorage)'),'dismissing does not save the unchecked draft');
         await js('document.querySelector(".guide-shortcuts a").click()');
         assert.ok(await js('roomEntry.open'));
         await js('roomEntryClose.click();document.querySelector(".guide-shortcuts button").click()');
@@ -59,6 +59,12 @@ exports.run=async({server,output,until})=>{
         await js('catalogSearchManage.click()');
         assert.ok(await js('sourceLibrary.open'));
         await js('sourceLibraryDismiss.click();catalogBack.click()');
+        await js('manageSources.click();libraryShareQuality.click();sourceLibrarySave.click()');
+        assert.ok(await js('!TogetherWatchSourceQuality.sharing(localStorage)'));
+        await win.loadURL(server+'/discover');
+        await js('manageSources.click()');
+        assert.ok(await js('!libraryShareQuality.checked'),'saved opt-out survives reload');
+        await js('sourceLibraryDismiss.click()');
         await chooseSources(wc,['cupfox']);
         await until('failed feed can retry',()=>js('catalogFeedGuide.dataset.state==="failed" && !catalogGuideRetry.hidden'));
         await js('catalogGuideRetry.click()');
