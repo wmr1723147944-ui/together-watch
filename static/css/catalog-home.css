@@ -1,6 +1,29 @@
 /* Recommendation surfaces only. The player, episode picker and search results
    have their own layouts. Artwork dimensions come from the decoded file. */
 .catalog-hero-wash { display:none }
+.catalog-manual { display:none }
+[data-quick-play] .catalog-grid .catalog-film {
+    display:grid; grid-template-columns:minmax(0,1fr) auto; align-items:center;
+}
+[data-quick-play] .catalog-grid .catalog-film > :is(.catalog-film-poster,.catalog-title) { grid-column:1/-1 }
+[data-quick-play] .catalog-grid .catalog-manual {
+    display:block; min-width:46px; min-height:36px; padding:0 6px; margin-top:3px;
+    font-size:13px; font-weight:500; border:0; border-radius:10px; color:#e7d2ff; background:#cda7ff18;
+}
+[data-quick-play] .catalog-manual:is(:hover,:focus-visible) { background:#cda7ff38 }
+@media(max-width:680px) {
+    [data-quick-play] .catalog-grid .catalog-manual { color:#59427e; background:#f1eefa; min-height:40px }
+}
+#catalogQuickPlay {
+    width:min(340px,88vw); margin:auto; padding:24px; border:1px solid #ffffff20;
+    border-radius:20px; background:#221f2a; color:#fff; box-shadow:0 12px 48px #0004;
+}
+#catalogQuickPlay::backdrop { background:#0e0d16a8 }
+#catalogQuickPlay strong { font-size:18px; overflow-wrap:anywhere }
+#catalogQuickPlay p { margin:10px 0 20px; color:#cac4d6; font-size:14px }
+#catalogQuickPlay div { display:flex; gap:10px }
+#catalogQuickPlay button { flex:1; background:#ffffff10; color:inherit; padding:10px; min-height:44px; border-radius:12px; border:0 }
+#catalogQuickPlay #catalogQuickManual { color:#21172e; background:#dcc7ff }
 .catalog-cinema:not(.episode-picker) #discoveryWelcome .catalog-spotlight {
     overflow:hidden;
     border-radius:18px;

@@ -662,7 +662,7 @@ public final class MainActivity extends ComponentActivity {
         setupPanel.setVisibility(View.GONE);mainContent.setVisibility(View.VISIBLE);browserToolbar.setVisibility(View.VISIBLE);
         findViewById(R.id.finderToolbar).setVisibility(View.VISIBLE);
         videoContainer.setVisibility(View.VISIBLE);roomContainer.setVisibility(View.GONE);statusText.setVisibility(View.VISIBLE);
-        setStatus("选择推荐影片，或搜索想看的片名。选好集数后再建房。");
+        setStatus("点封面直接播放，也可以先选集。");
         browserToolbar.setVisibility(original?View.VISIBLE:View.GONE);statusText.setVisibility(original?View.VISIBLE:View.GONE);
         findViewById(R.id.finderToolbar).setVisibility(original?View.VISIBLE:View.GONE);
         if(catalogWebView.getUrl()==null)catalogWebView.loadUrl(SERVER_ORIGIN+"/discover");
@@ -1709,6 +1709,35 @@ public final class MainActivity extends ComponentActivity {
         dialog.show();
     }
 
+    // The click must be a real gesture. Only that click can authorize a delayed
+    // result from this document; never loosen the normal navigation checks.
+    private int quickPlayEpoch;
+    private boolean quickPlayActive(int epoch, int flow) {
+        return !destroyed && foreground && finding && !originalFinderActive && !requestBusy
+            && epoch==quickPlayEpoch && flow==flowGeneration
+            && CatalogMetadataPolicy.catalogue(catalogWebView.getUrl(),SERVER_ORIGIN);
+    }
+    private void awaitQuickPlay(String token, int epoch, int flow, long until) {
+        if(!quickPlayActive(epoch,flow) || android.os.SystemClock.elapsedRealtime()>=until)return;
+        String script="location.origin==="+js(SERVER_ORIGIN)+" && (location.pathname==='/' || location.pathname==='/discover')"
+            +" && window.TogetherWatchCatalogNavigation?.takeQuickPlay?.("+js(token)+")";
+        catalogWebView.evaluateJavascript(script,raw->{
+            if(!quickPlayActive(epoch,flow) || android.os.SystemClock.elapsedRealtime()>=until)return;
+            String path;
+            try {path=new JSONArray("["+raw+"]").optString(0,"");}catch(Exception invalid){return;}
+            if("pending".equals(path)){
+                mainHandler.postDelayed(()->awaitQuickPlay(token,epoch,flow,until),160);
+                return;
+            }
+            if(!path.startsWith("/discover/play/") || path.length()>640)return;
+            ProgramPolicy.Selection selected=ProgramPolicy.handoff(SERVER_ORIGIN+path,SERVER_ORIGIN);
+            if(selected!=null && selected.exact()){
+                ++quickPlayEpoch;
+                chooseSelection(selected);
+            }
+        });
+    }
+
     private final class FinderPageClient extends WebViewClient {
         private final boolean catalogue;
         FinderPageClient(boolean catalogue) {this.catalogue=catalogue;}
@@ -1719,6 +1748,14 @@ public final class MainActivity extends ComponentActivity {
                 // Only explicit actions from our first-party catalogue may
                 // select a room source. Source sites receive no native bridge.
                 if(!finding || !request.hasGesture() || !UrlPolicy.isTrustedServerUrl(view.getUrl(),SERVER_HOST))return true;
+                ++quickPlayEpoch;
+                String quickPrefix=SERVER_ORIGIN+"/client/quick-play/";
+                if(url.startsWith(quickPrefix)){
+                    String token=url.substring(quickPrefix.length());
+                    if(view==catalogWebView && token.matches("[0-9]{1,16}-[0-9]{1,9}"))
+                        awaitQuickPlay(token,quickPlayEpoch,flowGeneration,android.os.SystemClock.elapsedRealtime()+18000);
+                    return true;
+                }
                 if(url.equals(SERVER_ORIGIN+"/client/keep-verification")) {
                     if(foreground && !originalFinderActive && view==catalogWebView && CatalogMetadataPolicy.catalogue(view.getUrl(),SERVER_ORIGIN))
                         confirmVerificationChoice();
@@ -1744,7 +1781,7 @@ public final class MainActivity extends ComponentActivity {
             else if(!pageLayoutScript.isEmpty())view.evaluateJavascript(pageLayoutScript,null);
         }
         @Override public void onPageStarted(WebView view,String url,Bitmap icon) {
-            if(catalogue && catalogMetadata!=null)catalogMetadata.navigation();
+            if(catalogue && catalogMetadata!=null){++quickPlayEpoch;catalogMetadata.navigation();}
         }
         @Override public void onReceivedError(WebView view,WebResourceRequest request,WebResourceError error) {
             if(finding && request.isForMainFrame())reportError("找片页面加载失败，可返回上一步或稍后重试。");
@@ -2548,6 +2585,7 @@ public final class MainActivity extends ComponentActivity {
     }
 
     private void handleBackNavigation() {
+        ++quickPlayEpoch;
         if(episodePicker!=null && episodePicker.isOpen()){episodePicker.close();return;}
         // Loading a new episode must not block leaving the fullscreen overlay.
         if(nativeFullscreen || fullscreenView!=null){handleFullscreenBack();return;}
@@ -2599,6 +2637,7 @@ public final class MainActivity extends ComponentActivity {
 
     @Override
     protected void onStop() {
+        ++quickPlayEpoch;
         if(episodePicker!=null)episodePicker.close();
         finishPlayerHold(false);
         restoreWindowBrightness();

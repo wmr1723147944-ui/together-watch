@@ -92,6 +92,11 @@
         </div>
         <details id="catalogSearchNotes" class="catalog-search-notes" hidden><summary id="catalogSearchNotesTitle">查看查询情况</summary><div id="catalogSearchNotesBody"></div></details>
     </section>
+    <dialog id="catalogQuickPlay" aria-labelledby="catalogQuickTitle">
+        <strong id="catalogQuickTitle"></strong>
+        <p role="status">正在自动选源，马上播放…</p>
+        <div><button id="catalogQuickCancel" type="button" autofocus>取消</button><button id="catalogQuickManual" type="button">手动选集</button></div>
+    </dialog>
     <dialog id="discoveryDetail" class="discovery-detail catalog-detail" aria-labelledby="discoveryDetailTitle">
         <header><span class="discovery-eyebrow">选好影片，再选集</span><button id="discoveryDetailClose" type="button" autofocus aria-label="关闭详情">返回结果 ×</button></header>
         <div class="catalog-detail-heading"><div id="catalogDetailPoster"></div><div><h2 id="discoveryDetailTitle"></h2><p id="catalogDetailFacts"></p><p class="discovery-note">同名可能有不同版本，请核对年份和集数。</p></div></div>

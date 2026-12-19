@@ -53,6 +53,7 @@
     Object.defineProperty(window,'twSourceMetadata',{value:Object.freeze({
         supportedSources,
         supportsProgress: true,
+        quickPlay: 'gesture',
         supportsSourceSwitch: true,
         requestTimeoutMs: 42000,
         request(id,kind,payload,interactive=false,onProgress=null) {
@@ -70,4 +71,5 @@
             });
         },cancel,
     }),configurable:false});
+    if(typeof window.dispatchEvent==='function')window.dispatchEvent(new Event('tw-catalog-ready'));
 })();

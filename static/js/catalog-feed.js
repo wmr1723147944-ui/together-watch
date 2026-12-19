@@ -5,7 +5,7 @@
 })(typeof globalThis !== 'undefined' ? globalThis : this, function () {
     'use strict';
     const MAX_VISIBLE = 480, KEEP_VISIBLE = 240;
-    function createFeed(doc, fetcher, { groupResults, addPoster, registerPosters=()=>{}, openGroup, enabled=()=>true, onTitle }) {
+    function createFeed(doc, fetcher, { groupResults, addPoster, registerPosters=()=>{}, openGroup, bindFilm, enabled=()=>true, onTitle }) {
         const $ = id => doc.getElementById(id), grid = $('catalogFeedGrid');
         if (!grid) return null;
         const win = doc.defaultView || globalThis;
@@ -170,6 +170,7 @@
             const count=new Set(group.choices.map(choice=>choice.source)).size;
             return [group.year, genre, count>1 ? count+' 个片源' : ''].filter(Boolean).join(' · ');
         }
+        const coverAction=()=>el('span',doc.documentElement?.dataset.quickPlay?'立即播放':'查看详情','catalog-hover-action');
         function append(source, rows) {
             const fresh = rows.filter(row => {
                 if (!row || typeof row.page_url !== 'string') return false;
@@ -190,7 +191,7 @@
                         old.group.poster = group.poster;
                         old.cover.replaceChildren();
                         addPoster(doc, old.cover, group.poster, old.group.choices[0].row.page_url, group.title,old.group);
-                        old.cover.append(el('span', '查看详情', 'catalog-hover-action'));
+                        old.cover.append(coverAction());
                         if (featured === old.group) setHero(old.group);
                     }
                     old.facts.textContent = cardFacts(old.group);
@@ -198,14 +199,14 @@
                 }
                 const card = el('article', null, 'catalog-film catalog-feed-film');
                 const cover = el('button', null, 'catalog-film-poster'); cover.type = 'button';
-                cover.setAttribute('aria-label', '查看 ' + group.title + ' 的来源和集数');
+                cover.setAttribute('aria-label', doc.documentElement?.dataset.quickPlay?'播放 '+group.title:'查看 ' + group.title + ' 的来源和集数');
                 addPoster(doc, cover, group.poster, group.choices[0].row.page_url, group.title,group);
-                cover.append(el('span', '查看详情', 'catalog-hover-action'));
+                cover.append(coverAction());
                 const title = el('button', group.title, 'catalog-title'); title.type = 'button';
                 const facts = el('p', cardFacts(group));
                 card.append(cover, title, facts); grid.append(card);
-                cover.addEventListener('click', () => openGroup(group, cover, true));
-                title.addEventListener('click', () => openGroup(group, title, true));
+                if(bindFilm)bindFilm(card,cover,title,()=>group,true);
+                else for(const trigger of [cover,title])trigger.addEventListener('click',()=>openGroup(group,trigger,true));
                 entries.set(group.key, { group, card, cover, facts }); total++;
                 if (!featured || !previewPicked && !featured.poster && group.poster) setHero(group);
             }
@@ -291,7 +292,7 @@
             $('discoveryQuery').focus({preventScroll:true});
         });
         $('catalogFeedRefresh').addEventListener('click', () => reset());
-        $('catalogHeroOpen').addEventListener('click', () => { if (featured) openGroup(featured, $('catalogHeroOpen'), true); });
+        $('catalogHeroOpen').addEventListener('click', event => { if (featured) openGroup(featured, $('catalogHeroOpen'), true,event); });
         $('catalogHeroPrevious')?.addEventListener('click',()=>advancePreview(-1));
         $('catalogHeroNext')?.addEventListener('click',()=>advancePreview(1));
         let scrollQueued = false;

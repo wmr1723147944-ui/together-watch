@@ -60,6 +60,31 @@ exports.run=async({createDesktop,server,output,until})=>{
         await wc.debugger.sendCommand('Input.dispatchKeyEvent',{type:'keyUp',key:'q',code:'KeyQ',windowsVirtualKeyCode:81});
     }
     try {
+        if(process.env.TW_SMOKE_QUICK_PLAY_ONLY==='1'){
+            for(const [source,item,episode] of [['pkavi','514960','3-1'],['kanju','variant:test-123','ep-episode:1']]){
+                const {c}=await client('quick-'+source,source,item);
+                const finder=c.state().discoveryView.webContents;
+                const js=code=>finder.executeJavaScript(code);
+                await until('quick play available',()=>js('document.documentElement.dataset.quickPlay==="true"'));
+                await require('./choose-sources.cjs')(finder,[source]);
+                await js('document.getElementById("discoveryQuery").value="测试";document.getElementById("discoveryForm").requestSubmit()');
+                await until('film card',()=>js('!!document.querySelector(".discovery-title-card .catalog-manual")'));
+                finder.debugger.attach('1.3');
+                await finder.debugger.sendCommand('Emulation.setFocusEmulationEnabled',{enabled:true});
+                const point=await js(`(()=>{const b=document.querySelector(".discovery-title-card .catalog-film-poster");
+                    b.scrollIntoView({block:"center",behavior:"instant"});const r=b.getBoundingClientRect();
+                    return {x:Math.round(r.x+r.width/2),y:Math.round(r.y+r.height/2)};})()`);
+                for(const type of ['mousePressed','mouseReleased'])
+                    await finder.debugger.sendCommand('Input.dispatchMouseEvent',{type,...point,button:'left',clickCount:1});
+                await until('one poster tap creates room',()=>!!c.state().current && !!c.state().video);
+                finder.debugger.detach();
+                const room=await(await fetch(server+'/api/watch-rooms/'+c.state().current.room+'/program')).json();
+                assert.equal(room.program.source,source);assert.equal(room.program.episode,episode);
+                assert.equal(await js('document.querySelector("dialog[open]")===null'),true);
+                console.log('ONE TAP PASS',source,episode);
+            }
+            return;
+        }
         for(const [source,item] of [['233dm','251f681f349a5832bcb61768'],['pkavi','514960'],['kanju','variant:test-123']]) {
             const episode=n=>source==='huarw'?item+'-'+n:source==='kanju'?'ep-episode:'+n:'3-'+n;
             const host=await client('host-'+source,source,item),a=host.c;

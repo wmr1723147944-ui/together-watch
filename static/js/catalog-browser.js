@@ -109,7 +109,17 @@
         $('discoveryDetail')?.addEventListener('close',cancelSourceSearch);
         $('discoveryDetailClose')?.addEventListener('click',cancelSourceSearch);
         const managed=root.dataset.sourceLibrary==='1';
-        const feed = picker ? null : feedApi?.createFeed(doc, fetcher, { groupResults, addPoster: shared.addPoster, registerPosters:shared.registerPosters, openGroup,
+        const quick=picker?null:globalThis.TogetherWatchQuickPlay?.mount(doc,{sources,fetcher,episodeRow,openGroup});
+        function bindFilm(card,cover,title,getGroup,fromFeed){
+            for(const trigger of [cover,title])trigger.addEventListener('click',event=>
+                (quick?.play||openGroup)(getGroup(),trigger,fromFeed,event));
+            if(!quick)return;
+            const button=el('button','选集','catalog-manual');
+            button.type='button';
+            button.addEventListener('click',()=>openGroup(getGroup(),button,fromFeed));
+            card.append(button);
+        }
+        const feed = picker ? null : feedApi?.createFeed(doc, fetcher, { groupResults, addPoster: shared.addPoster, registerPosters:shared.registerPosters, openGroup:quick?.play||openGroup, bindFilm,
             onTitle: titles?.add,
             enabled:id=>!managed || sources.some(s=>s.checked && s.dataset.liveSource===id) });
         const library=managed && libraryApi?.mount(doc,sources,()=>{
@@ -152,6 +162,7 @@
             return node;
         }
         function stop() {
+            quick?.cancel();
             hideSuggestions();
             for (const id of prompts.keys()) clearPrompt(id);
             challenged.clear();
@@ -172,6 +183,7 @@
         // Native clients keep this document alive while a film is playing.
         // Back dismisses one layer; it must never start another search.
         function back() {
+            if(quick?.cancel())return true;
             if ($('sourceLibrary')?.open) { library?.dismiss(); return true; }
             if ($('watchHistoryDialog')?.open) { $('watchHistoryDialog').close(); return true; }
             if ($('discoveryDetail')?.open) { if(picker)pickerClosed=true;details.close(); return true; }
@@ -415,6 +427,7 @@
             if(alive())$('catalogFindOtherSources').disabled=false;
         }
         function openGroup(group, trigger, fromFeed = false) {
+            quick?.cancel();
             cancelSourceSearch();
             const stats=quality?.local() || {score:()=>0}, guest=group.choices[0].row.guest===true;
             if(!group.choices[0].row.current_episode)
@@ -470,23 +483,22 @@
                     const cover = el('button', null, 'catalog-film-poster discovery-title-art'); cover.type = 'button';
                     cover.setAttribute('aria-label', '查看 ' + group.title + ' 的来源和集数');
                     shared.addPoster(doc, cover, group.poster, group.choices[0].row.page_url, group.title,group);
-                    cover.append(el('span', '查看来源 / 选集 →', 'catalog-hover-action'));
+                    cover.append(el('span',doc.documentElement?.dataset.quickPlay?'立即播放':'查看来源 / 选集 →','catalog-hover-action'));
                     const title = el('button', group.title, 'catalog-title'); title.type = 'button';
                     const facts = el('p'); card.append(cover, title, facts); results.append(card);
                     entry = { card, cover, title, facts, group, poster: group.poster };
-                    cover.addEventListener('click', () => openGroup(entry.group, cover));
-                    title.addEventListener('click', () => openGroup(entry.group, title));
+                    bindFilm(card,cover,title,()=>entry.group,false);
                 }
                 entry.group = group;
                 used.add(entry);nextCards.set(group.key,entry);
                 entry.title.textContent=group.title;
-                entry.cover.setAttribute('aria-label','查看 '+group.title+' 的来源和集数');
+                entry.cover.setAttribute('aria-label',doc.documentElement?.dataset.quickPlay?'播放 '+group.title:'查看 '+group.title+' 的来源和集数');
                 if (!entry.poster && group.poster) {
                     entry.cover.replaceChildren();
                     shared.addPoster(doc, entry.cover, group.poster, group.choices[0].row.page_url, group.title,group);
-                    entry.cover.append(el('span', '查看来源 / 选集 →', 'catalog-hover-action')); entry.poster = group.poster;
+                    entry.cover.append(el('span',doc.documentElement?.dataset.quickPlay?'立即播放':'查看来源 / 选集 →','catalog-hover-action')); entry.poster = group.poster;
                 }
-                entry.facts.textContent = (group.year || '年份待核对') + ' · ' + group.choices.length + ' 个来源条目';
+                entry.facts.textContent = (group.year || '年份待核对') + ' · ' + group.choices.length + (doc.documentElement?.dataset.quickPlay?' 个来源':' 个来源条目');
             }
             for(const entry of cards.values())if(!used.has(entry))entry.card.remove();
             // A late exact match can move ahead of suggestions without losing
@@ -513,7 +525,7 @@
             $('catalogResultCount').textContent = groupCount + ' 部影片';
             status.textContent = pending ? (groupCount ? `已找到 ${groupCount} 部，可以直接选片 · 仍在搜索 ${pending} 个来源（已完成 ${completed} / ${sourceCount}）。`
                 : `正在搜索“${activeQuery}”… 已完成 ${completed} / ${sourceCount} 个来源，找到后会立即显示。`)
-                : groupCount ? `找到 ${groupCount} 部影片。点封面直接选集，来源自动优选，也可以手动换。`
+                : groupCount ? `找到 ${groupCount} 部影片。`+(doc.documentElement?.dataset.quickPlay?'点封面播放，点「选集」挑集数。':'点封面直接选集，来源自动优选，也可以手动换。')
                 : sourceCount ? '本次没有获得匹配影片，可换个关键词再试。' : managed && sources.length ? '还没有导入片源，点「管理片源」选择后再搜索。' : '自动搜索暂未开放，请稍后再试。';
             live.setAttribute('aria-busy', String(pending > 0));
             $('catalogSkeleton').hidden = !pending || groupCount > 0;
@@ -753,7 +765,7 @@
             img.addEventListener('error', failed); if (img.complete && !img.naturalWidth) failed();
         }
         if (!picker) {if (shared.normalizeQuery(query.value)) run(); else feed?.setVisible(true);}
-        const navigation = { back, home, episodes, guestAllows, guestAuto, pickerClosed:()=>pickerClosed };
+        const navigation = { back, home, episodes, guestAllows, guestAuto, takeQuickPlay:quick?.take, pickerClosed:()=>pickerClosed };
         if (doc.defaultView) doc.defaultView.TogetherWatchCatalogNavigation = navigation;
         return { run, home, back, episodes, cancel: stop };
     }

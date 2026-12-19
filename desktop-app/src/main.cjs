@@ -1063,7 +1063,7 @@ async function createDesktop({ server = policy.SERVER, testSource = '', visible 
         }
         layout(); status({finderMode:mode, message:entry ? (['233dm','pkavi'].includes(entry.id)
             ? `${entry.name}：可返回找片页统一搜索、选集；也可在原站打开具体集数后点“用当前页建房”。`
-            : `${entry.name}：在原站搜索；若实际出现登录或验证，请自行完成。尚未支持此站邀请自动选集。`) : mode === 'kanju' ? '看剧 AI 原站：搜索并打开播放页后，用当前页建房 / 换片。登录、验证码在原站完成。' : current ? '房主选集后，朋友自动跟随；原站动态选集请核对版本。' : '先搜索 → 详情 / 选集 → 点击集数再创建房间，现在还没有建房。'});
+            : `${entry.name}：在原站搜索；若实际出现登录或验证，请自行完成。尚未支持此站邀请自动选集。`) : mode === 'kanju' ? '看剧 AI 原站：搜索并打开播放页后，用当前页建房 / 换片。登录、验证码在原站完成。' : current ? '房主选集后，朋友自动跟随；原站动态选集请核对版本。' : '点封面直接播放，也可以先选集。'});
     }
 
     async function pickDirectoryPage() {
