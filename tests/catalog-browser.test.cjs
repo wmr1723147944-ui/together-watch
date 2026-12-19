@@ -227,7 +227,7 @@ function fixture(sources=['ddys','huarw','cupfox']) {
     root.querySelectorAll=selector=>selector==='[data-live-source]'?choices:[];
     return {elements,doc:{getElementById:id=>elements.get(id),createElement:tag=>node(tag)}};
 }
-function personalFixture(t){
+function personalFixture(t,cold=false){
     const f=fixture(['cupfox','yhdmoe']);f.doc.defaultView={};
     for(const id of ['discoveryDetail','discoveryDetailClose','discoveryDetailTitle','discoveryDetailStatus','discoveryDetailDescription',
         'discoveryEpisodes','discoveryDetailOriginal','discoveryEpisodeFilter','discoveryEpisodeMore','catalogFindOtherSources','catalogSourceQuery','catalogSourceStatus'])f.elements.set(id,f.doc.createElement('div'));
@@ -236,7 +236,7 @@ function personalFixture(t){
     global.localStorage={getItem:k=>storage.get(k),setItem:(k,v)=>storage.set(k,v)};
     t.after(()=>{delete global.localStorage;});
     const quality=require('../static/js/source-quality.js').local();
-    for(const [source,videoHeight] of [['cupfox',720],['yhdmoe',1080]])
+    if(!cold)for(const [source,videoHeight] of [['cupfox',720],['yhdmoe',1080]])
         quality.observe({source,item:'prior',episode:'ep1'},{session:1,active:true,ready:true,videoHeight});
     const calls=[],title='测试影片 第二季';
     const browser=createBrowser(f.doc,async(url,{body})=>{
@@ -263,6 +263,18 @@ test('automatic recommendation picks higher measured resolution, skips empty and
     buttons.find(b=>b.dataset.source==='yhdmoe').handlers.click();
     await new Promise(resolve=>setImmediate(resolve));
     assert.deepEqual(f.calls.filter(c=>!c.q).map(c=>c.source),['yhdmoe','cupfox','yhdmoe']);
+});
+test('a new device can use community scores for both search and a guest joining the same episode',async t=>{
+    const f=personalFixture(t,true);
+    assert.equal(await f.nav.guestAuto(f.program),'');
+    global.localStorage.setItem('tw.community-quality.v1',JSON.stringify({at:Date.now(),scores:[
+        {source:'cupfox',line:'',score:640},{source:'yhdmoe',line:'',score:1080}]}));
+    assert.equal(await f.nav.guestAuto(f.program),'/discover/play/yhdmoe/34/EP2');
+    f.calls.length=0;
+    f.elements.get('discoveryQuery').value='测试影片 第二季';await f.browser.run();
+    f.elements.get('discoveryLiveResults').children[0].children[0].handlers.click();
+    await new Promise(resolve=>setImmediate(resolve));
+    assert.deepEqual(f.calls.filter(c=>!c.q).map(c=>c.source),['yhdmoe']);
 });
 test('guest auto route must have matching season, exact episode and enabled provider',async t=>{
     const f=personalFixture(t);

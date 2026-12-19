@@ -114,7 +114,7 @@
         const result = { serial, area: area(video), time: holdTime(), duration: Number.isFinite(video.duration) ? video.duration : 0,
             speed: selectedRate, playing: !video.paused && !video.ended,
             holding: !!holding, visualTime: video.currentTime, visualSpeed: video.playbackRate,
-            ready: video.readyState >= 3, seeking: video.seeking || !!pending,
+            videoHeight: video.videoHeight, ready: video.readyState >= 3, seeking: video.seeking || !!pending,
             appliedCommand, blocked, events };
         events = []; return result;
     }

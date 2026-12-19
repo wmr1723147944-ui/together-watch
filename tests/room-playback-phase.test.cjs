@@ -1,4 +1,32 @@
 const test=require('node:test'),assert=require('node:assert/strict'),vm=require('node:vm'),fs=require('node:fs');
+test('contributions require consent, follow the local guest line, and stop immediately when disabled',()=>{
+    const sent=[],events={},storage=new Map([['tw_client_key','room-client-0123456789']]);
+    const elements=new Map(),document={getElementById(id){
+        if(!elements.has(id))elements.set(id,{value:'',addEventListener(k,fn){this[k]=fn;}});
+        return elements.get(id);
+    },addEventListener(name,cb){cb();}};
+    const window={createVoiceCallController:()=>({}),addEventListener(){},
+        TogetherWatchSourceQuality:require('../static/js/source-quality.js'),
+        TogetherWatchNativeSync:class{initialized=true;reset(){} receive(){}},
+        createRoomExperience:()=>({program(){},context(){},receive(){}})};
+    vm.runInNewContext(fs.readFileSync(require.resolve('../static/js/mobile-room.js'),'utf8'),{
+        window,document,localStorage:{getItem:k=>storage.get(k),setItem:(k,v)=>storage.set(k,v)},setInterval(){},
+        io:()=>({connected:true,on:(k,fn)=>{events[k]=fn;},emit(k,data){if(k==='source_quality')sent.push(data);},
+            disconnect(){},removeAllListeners(){}})
+    });
+    const bridge=window.TogetherWatchMobile,share=elements.get('shareSourceQuality');
+    const program={source:'pkavi',item:'hidden',episode:'3-12'};
+    const sample={active:true,ready:true,session:1,program_revision:2,videoHeight:720,playing:true,
+        local_program:program,history_context:{program}};
+    events.room_program({revision:2,program:{source:'kanju',item:'hidden',episode:'ep-12'}});
+    bridge.context({owner:false});bridge.applyProgram(2);bridge.receive(sample);
+    assert.equal(sent.length,0);
+    share.checked=true;share.change();
+    bridge.receive({...sample,program_revision:1});bridge.receive(sample);
+    share.checked=false;share.change();
+    bridge.receive({...sample,error:'private'});
+    assert.deepEqual(sent,[{revision:2,source:'pkavi',line:'3',kind:'ready',height:720,wait:0}]);
+});
 test('播放状态与房间连接分开，未确认的版本只显示提示而不接受采样',()=>{
     const elements=new Map(),events={},samples=[];
     const document={getElementById(id){

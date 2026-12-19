@@ -16,6 +16,7 @@
         let storage; try { storage = win?.localStorage; } catch {}
         let saved = read(storage);
         const panel = $('sourceLibrary'), list = $('sourceLibraryList'), launch = $('manageSources');
+        const sharing=win?.TogetherWatchSourceQuality?.sharing, share=$('libraryShareQuality');
         const fields = new Map();
         function apply() {
             for (const source of sources) source.checked = !!saved?.includes(source.dataset.liveSource);
@@ -38,6 +39,7 @@
         }
         function open() {
             if (!panel || panel.open) return;
+            if(share && sharing)share.checked=sharing(storage);
             for (const [id,field] of fields) field.checked = !!saved?.includes(id);
             updateCount();
             $('sourceLibraryTitle').textContent = saved===null ? '选择要导入的片源' : '管理片源';
@@ -61,7 +63,10 @@
             launch?.addEventListener('click',open);
             $('catalogGuideManage')?.addEventListener('click',open);
             $('catalogSearchManage')?.addEventListener('click',open);
-            $('sourceLibrarySave').addEventListener('click',()=>persist([...fields].filter(([,box])=>box.checked).map(([id])=>id)));
+            $('sourceLibrarySave').addEventListener('click',()=>{
+                if(share && sharing)sharing(storage,share.checked);
+                persist([...fields].filter(([,box])=>box.checked).map(([id])=>id));
+            });
             $('sourceLibraryDismiss').addEventListener('click',dismiss);
             panel.addEventListener('cancel',event=>{event.preventDefault();dismiss();});
             if(prompt && saved===null && sources.length && !$('roomEntry')?.open)open();

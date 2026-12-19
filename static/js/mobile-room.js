@@ -1,7 +1,7 @@
 document.addEventListener('DOMContentLoaded', () => {
     if (window.TW_LEGAL_GATE_BLOCKED) return;
     const room = document.getElementById('roomData').value;
-    const quality=window.TogetherWatchSourceQuality?.local();
+    const qualityApi=window.TogetherWatchSourceQuality, quality=qualityApi?.local();
     let guest=false;
     const username = localStorage.getItem('tw_username') || '观影成员';
     let clientKey = localStorage.getItem('tw_client_key') || '';
@@ -110,6 +110,25 @@ document.addEventListener('DOMContentLoaded', () => {
         messages.scrollTop = messages.scrollHeight;
     }
     const socket = io({ transports: ['websocket', 'polling'] });
+    const share=document.getElementById('shareSourceQuality');
+    const contributor=qualityApi?.reporter(data=>{
+        if(socket.connected && share?.checked)socket.emit('source_quality',data);
+    });
+    if(share && qualityApi){
+        share.checked=qualityApi.sharing(localStorage);
+        share.addEventListener('change',()=>{
+            contributor.reset();
+            share.checked=qualityApi.sharing(localStorage,share.checked);
+        });
+        window.addEventListener('storage',()=>{
+            const enabled=qualityApi.sharing(localStorage);
+            if(share.checked!==enabled){share.checked=enabled;contributor.reset();}
+        });
+    }
+    function measure(program,data){
+        if(!share?.checked || !socket.connected || !roomProgram || data.program_revision!==roomProgram.revision)return;
+        contributor?.receive(program,data,roomProgram.revision);
+    }
     const call = window.createVoiceCallController({ socket, roomId: room, username,
         addSystemMessage: text => addMessage(text) });
     socket.on('connect', () => {
@@ -121,6 +140,7 @@ document.addEventListener('DOMContentLoaded', () => {
         call.handleSocketReconnect();
     });
     socket.on('disconnect', () => {
+        contributor?.reset();
         peers.clear(); localReport = null; lastReport = 0; renderPeers(Date.now());
         status.textContent = '房间正在重连…';
         delete status.dataset.connected;
@@ -239,6 +259,9 @@ document.addEventListener('DOMContentLoaded', () => {
         },
         receive(data) {
             receivedAt = Date.now();
+            if(!data?.active && data?.program_revision===roomProgram?.revision && roomProgram){
+                measure((guest && data.local_program)||roomProgram.program,data);
+            }
             if(!data?.active && data?.playback_phase==='source_failed' && roomProgram &&
                 data.program_revision===roomProgram.revision){
                 quality?.observe((guest && data.local_program)||roomProgram.program,data);
@@ -271,6 +294,7 @@ document.addEventListener('DOMContentLoaded', () => {
                 return;
             }
             quality?.observe(actual||expected,data);
+            measure(actual||expected,data);
             if (nativeSession !== data.session) startNative(data.session);
             const events = Array.isArray(data.events) ? data.events : [];
             if (!companion?.connected) {
@@ -307,6 +331,7 @@ document.addEventListener('DOMContentLoaded', () => {
             }
         },
         suspend() {
+            contributor?.reset();
             report(null, 'away');
             experience.save?.();
             window.TogetherWatchAccount?.flush({keepalive:true});

@@ -63,6 +63,7 @@
         const results = $('discoveryLiveResults'), status = $('discoveryLiveStatus'), details = shared.createDetails(doc, fetcher, {onLoaded: detailLoaded,skipUnavailable});
         const sources = [...root.querySelectorAll('[data-live-source]')];
         const picker=doc.body?.classList?.contains('episode-picker')===true;
+        quality?.refresh();
         const titles = picker ? null : titleApi?.createIndex();
         const switchIndex = titles || titleApi?.createIndex();
         let steps = [], directHit = false;
@@ -204,6 +205,8 @@
         // Best effort during the initial load only. No challenge UI, media
         // probing, fuzzy matches, guessed links or changes to the room.
         async function guestAuto(program){
+            const loading=quality.refresh();
+            if(loading)await Promise.race([loading,new Promise(resolve=>setTimeout(resolve,300))]);
             const row=episodeRow(program),stats=quality.local();
             if(!row || !titleApi)return '';
             const baseline=stats.score(program.source,program.episode);
@@ -642,6 +645,7 @@
             }
         }
         async function run() {
+            quality?.refresh();
             const value = shared.normalizeQuery(cleanTitle(query.value));
             if (!value) { home(); return; }
             stop(); activeQuery = value; query.value = value; const current = generation;

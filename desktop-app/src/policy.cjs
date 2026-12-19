@@ -42,6 +42,8 @@ function timingSample(raw, session) {
     if (!raw || !Number.isFinite(raw.time) || raw.time < 0) return null;
     const finite = (v, max) => Number.isFinite(v) && v >= 0 && v <= max;
     return { active: true, session, time: Math.min(raw.time, 604800),
+        videoHeight: Number.isInteger(raw.videoHeight) && finite(raw.videoHeight,4320) ? raw.videoHeight : 0,
+        autoplayBlocked: raw.blocked === true,
         duration: finite(raw.duration, 604800) ? raw.duration : 0,
         speed: finite(raw.speed, 4) && raw.speed >= .25 ? raw.speed : 1,
         playing: raw.playing === true, ready: raw.ready === true && !raw.blocked, seeking: raw.seeking === true,

@@ -1,6 +1,44 @@
 const {test}=require('node:test');
 const assert=require('node:assert/strict');
 const {profile,number}=require('../static/js/source-quality.js');
+const {reporter,sharing}=require('../static/js/source-quality.js');
+test('cloud helps cold-start clients, combines 70:30 only for the exact same line',()=>{
+    const p=profile(null,Date.now,[{source:'pkavi',line:'1',score:720},{source:'pkavi',line:'2',score:960}]);
+    assert.equal(p.score('pkavi'),960);
+    assert.equal(p.score('pkavi','1-12'),720);
+    p.observe({source:'pkavi',item:'7',episode:'1-8'},{active:true,ready:true,videoHeight:1080});
+    assert.equal(p.score('pkavi','1-4'),828);
+    assert.equal(p.score('pkavi','2-4'),960);
+    p.observe({source:'pkavi',item:'7',episode:'3-8'},{active:true,ready:true,videoHeight:480});
+    assert.equal(p.score('pkavi','3-4'),480);
+});
+test('report only after opting in; storage failure defaults to off',()=>{
+    const storage={setItem(k,v){this[k]=v;},getItem(k){return this[k];}};
+    assert.equal(sharing(storage),false);
+    assert.equal(sharing(storage,true),true);
+    assert.equal(sharing(storage),true);
+    assert.equal(sharing(storage,false),false);
+    assert.equal(sharing({setItem(){throw Error();}},true),false);
+});
+test('reporter counts actual waiting and active minutes, excludes pause, autoplay and seeking',()=>{
+    let at=10000;
+    const sent=[],r=reporter(data=>sent.push(data),()=>at);
+    const program={source:'xingchen',item:'private',episode:'6-7'};
+    const frame={playing:true,active:true,ready:true,videoHeight:1080,session:'private',title:'private'};
+    const tick=(sample={},rev=1)=>{at+=1000;r.receive(program,{...frame,...sample},rev);};
+    tick({autoplayBlocked:true,error:'private'});
+    tick({active:false,ready:false});tick({active:false,ready:false});tick({ready:false});tick();
+    assert.deepEqual(sent,[{source:'xingchen',line:'6',revision:1,kind:'ready',height:1080,wait:3}]);
+    for(let i=0;i<20;i++)tick({playing:false,ready:false});
+    tick({events:[{type:'seek'}]});tick({ready:false});tick({ready:false});tick();
+    for(let i=0;i<7;i++)tick({ready:false});
+    for(let i=0;i<52;i++)tick();
+    assert.equal(sent.length,1);tick();
+    assert.deepEqual(sent[1],{source:'xingchen',line:'6',revision:1,kind:'minute',height:1080,stalls:1});
+    tick({error:'private'},2);tick({error:'private'},2);
+    assert.deepEqual(sent.slice(2),[{source:'xingchen',line:'6',revision:2,kind:'failed'}]);
+    r.reset();tick({},3);assert.equal(sent[3].wait,0);
+});
 test('local quality is per line, penalizes stalls and failures, and expires without persisting identities',()=>{
     let time=100000,saved='';
     const storage={getItem:()=>saved,setItem:(k,v)=>saved=v};

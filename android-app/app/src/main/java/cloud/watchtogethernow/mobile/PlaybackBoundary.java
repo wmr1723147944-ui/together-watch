@@ -21,6 +21,9 @@ final class PlaybackBoundary {
         result.put("visualTime",number(raw,"visualTime",result.optDouble("time"),0,604800));
         result.put("visualSpeed",number(raw,"visualSpeed",result.optDouble("speed"),.25,4));
         result.put("ready",raw.optBoolean("ready")&&!raw.optBoolean("blocked")).put("seeking",raw.optBoolean("seeking"));
+        int height=raw.optInt("videoHeight",0);
+        result.put("videoHeight",height>=120 && height<=4320?height:0);
+        result.put("autoplayBlocked",raw.optBoolean("blocked"));
         result.put("appliedCommand",Math.max(0,raw.optLong("appliedCommand")));
         JSONArray events=new JSONArray(),incoming=raw.optJSONArray("events");
         if(incoming!=null)for(int i=0;i<Math.min(16,incoming.length());i++){

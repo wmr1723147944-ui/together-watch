@@ -24,6 +24,8 @@ exports.run=async({server,output,until})=>{
         const selected=()=>js(`[...document.querySelectorAll('[data-live-source]:checked')].map(c=>c.dataset.liveSource).sort()`);
         assert.deepEqual(await selected(),[]);
         assert.ok(await js('sourceLibrary.open && !sourceLibraryList.querySelector("input:checked")'));
+        assert.ok(await js('!libraryShareQuality.checked && !TogetherWatchSourceQuality.sharing(localStorage)'));
+        await js('libraryShareQuality.click()');
         for(const width of [320,390,681,768,1024,1200]) {
             win.setSize(width,800);
             await until('source library fits '+width,()=>js(`innerWidth===${width} && sourceLibrary.scrollWidth<=sourceLibrary.clientWidth+1 && sourceLibrarySave.getBoundingClientRect().right<=innerWidth`));
@@ -32,6 +34,7 @@ exports.run=async({server,output,until})=>{
             fs.writeFileSync(path.join(output,`source-library-${width}.png`),(await wc.capturePage()).toPNG());
         }
         await js('sourceLibraryDismiss.click();catalogFeedRefresh.click()');
+        assert.ok(await js('!TogetherWatchSourceQuality.sharing(localStorage)'));
         await js('document.querySelector(".guide-shortcuts a").click()');
         assert.ok(await js('roomEntry.open'));
         await js('roomEntryClose.click();document.querySelector(".guide-shortcuts button").click()');

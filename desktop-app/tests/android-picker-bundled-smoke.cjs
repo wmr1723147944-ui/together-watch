@@ -21,6 +21,8 @@ async function run(){
             mime=name.endsWith('.css')?'text/css':'application/javascript';
         }else if(u.origin===origin && u.pathname.startsWith('/api/discover/')){
             if(offline)return new Response('',{status:503});
+            if(u.pathname==='/api/discover/source-quality')
+                return Response.json({version:1,scores:[{source:'pkavi',line:'1',score:960}]});
             const payload=await request.json();
             const data=u.pathname.endsWith('/detail')?{source_id:payload.source,page_url:payload.page_url,item_id:current.item,status:'ok',title:'目录回归',
                 episodes:[{id:current.episode,title:'第1集',launch_path:`/discover/play/${current.source}/${current.item}/${current.episode}`},
@@ -34,6 +36,8 @@ async function run(){
     const js=s=>win.webContents.executeJavaScript(s);
     await win.loadURL(origin+'/discover?picker=1&native=1');
     assert.equal(await js('document.querySelectorAll("[data-live-source]:checked").length'),0);
+    await js('TogetherWatchSourceQuality.refresh()');
+    assert.equal(await js('TogetherWatchSourceQuality.local().score("pkavi","1-7")'),960);
     await js('localStorage.setItem(TogetherWatchSourceLibrary.KEY, JSON.stringify(["pkavi"]))');
     const probe=()=>js(read('episode-picker-probe.js').trim()+'('+JSON.stringify(current)+','+JSON.stringify(origin)+')');
     for(const [source,item,episode] of [['kanju','drama','ep-one'],['xingchen','9129','1-1'],['pkavi','12','1-1'],['233dm','0123456789abcdef01234567','1-1'],['cupfox','12','ep1'],['yhdmoe','12','EP1']]){

@@ -37,6 +37,7 @@ from source_search import SEARCH_VERSION, provider_choices, search_provider, loa
 from room_program import normalize_program
 import danmaku_service
 import client_updates
+import source_quality
 
 
 BASE_DIR = Path(__file__).resolve().parent
@@ -263,7 +264,7 @@ TURN_CONFIGURED = any(
 
 
 app = Flask(__name__)
-CATALOG_UI_VERSION = "personal-source-v1"
+CATALOG_UI_VERSION = "shared-quality-v1"
 app.jinja_env.globals["catalog_ui_version"] = CATALOG_UI_VERSION
 app.config["CLIENT_RELEASE_DIR"] = os.environ.get("CLIENT_RELEASE_DIR", str(BASE_DIR / "client-releases"))
 app.config.update(
@@ -1414,6 +1415,23 @@ def enabled_search_sources():
     if os.environ.get("DISCOVERY_SEARCH_ENABLED", "1").strip().lower() in {"0", "false", "off"}:
         return []
     return provider_choices(parse_host_allowlist(os.environ.get("DISCOVERY_DISABLED_SEARCH_SOURCES", "")))
+
+
+quality_store = source_quality.Store()
+quality_admission = source_quality.Admission()
+quality_report_at = {}
+
+
+@app.get("/api/discover/source-quality")
+@rate_limit("discover-quality", limit=90, window_seconds=60)
+def discover_quality():
+    try:
+        scores = quality_store.access(app.config["ACCOUNT_DATABASE"])
+    except (OSError, source_quality.sqlite3.Error):
+        return jsonify(error="暂时使用本机评分"), 503
+    response = jsonify(version=1, scores=scores)
+    response.headers["Cache-Control"] = "no-store"
+    return response
 
 
 @app.route("/api/discover/sources")
@@ -2602,6 +2620,7 @@ def remove_member(sid, announce=True):
         room_id, username = membership
         role = sid_roles.pop(sid, "member")
         player_report_at.pop(sid, None)
+        quality_report_at.pop(sid, None)
         client_key = sid_client_keys.pop(sid, "")
         room_members[room_id].pop(sid, None)
         room_activity[room_id] = time.time()
@@ -2780,6 +2799,35 @@ def on_leave(_data=None):
 def on_disconnect(_reason=None):
     remove_member(request.sid)
     socket_message_times.pop(request.sid, None)
+
+
+@socketio.on("source_quality")
+def receive_source_quality(data):
+    # Do not forward reports to the room. Clients may use a different local
+    # provider, so check the room revision but do not require the host's line.
+    if not source_quality.valid_sample(data):
+        return
+    with room_lock:
+        membership = sid_membership.get(request.sid)
+        client = sid_client_keys.get(request.sid)
+        if not membership or not client or sid_roles.get(request.sid) != "member":
+            return
+        selection = room_programs.get(membership[0])
+        if (not selection or selection["revision"] != data["revision"]
+                or selection["program"]["source"] not in source_quality.SOURCES
+                or data["source"] not in {p["id"] for p in enabled_search_sources()}):
+            return
+        now = time.monotonic()
+        if now - quality_report_at.get(request.sid, -2) < 2:
+            return
+        quality_report_at[request.sid] = now
+        kind = quality_admission.admit(client, data, now)
+    if kind:
+        try:
+            quality_store.access(app.config["ACCOUNT_DATABASE"], data, kind)
+        except (OSError, source_quality.sqlite3.Error):
+            # Optional statistics must not interrupt playback or room sync.
+            return
 
 
 @socketio.on("player_report")

@@ -64,10 +64,13 @@ test('timing sanitizer cannot forward media URLs, credentials, or arbitrary fiel
     assert.equal(JSON.stringify(data).includes('secret'), false);
     assert.equal(data.events.length, 1); assert.equal(data.session, 7);
     assert.equal(p.timingSample({time:NaN},1), null);
+    assert.equal(p.timingSample({time:0,videoHeight:1080},1).videoHeight,1080);
+    assert.equal(p.timingSample({time:0,videoHeight:'private'},1).videoHeight,0);
 });
 
 test('autoplay-blocked video cannot publish a paused frame as room authority', () => {
     const data = p.timingSample({time:0, ready:true, playing:false, blocked:true}, 1);
+    assert.equal(data.autoplayBlocked,true);
     assert.equal(data.ready, false);
     assert.ok(data.error);
 });
