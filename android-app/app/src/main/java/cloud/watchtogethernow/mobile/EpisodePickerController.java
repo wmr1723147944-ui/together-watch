@@ -64,9 +64,11 @@ final class EpisodePickerController {
     private String playingDirectory="";
     private final Supplier<WebView> playingPage;
     private final EpisodeDirectoryCache directoryCache;
+    private final CatalogMetadataController.Tabs tabs;
 
     EpisodePickerController(Activity activity,String origin,String adapters,String bridge,String nextScript,BooleanSupplier foreground,
-                            Consumer<WebView> configure,Consumer<ProgramPolicy.Selection> choose,Consumer<String> error,Executor disk,Supplier<WebView> playingPage,EpisodeDirectoryCache directoryCache) {
+                            Consumer<WebView> configure,Consumer<ProgramPolicy.Selection> choose,Consumer<String> error,Executor disk,Supplier<WebView> playingPage,EpisodeDirectoryCache directoryCache,CatalogMetadataController.Tabs tabs) {
+        this.tabs=tabs;
         this.activity=activity;this.origin=origin;this.adapters=adapters;this.bridge=bridge;this.foreground=foreground;
         this.configure=configure;this.choose=choose;this.error=error;this.disk=disk;this.nextScript=nextScript;
         this.playingPage=playingPage;
@@ -120,7 +122,7 @@ final class EpisodePickerController {
         // Keep the WebView drawable/touchable. A full opaque loading sibling
         // can occlude the very content/compositor we are waiting to observe.
         shell.addView(loading,1,new LinearLayout.LayoutParams(-1,-2));
-        metadata=new CatalogMetadataController(activity,page,host,adapters,bridge,origin,()->live(epoch) && foreground.getAsBoolean(),configure,disk);
+        metadata=new CatalogMetadataController(activity,page,host,adapters,bridge,origin,()->live(epoch) && foreground.getAsBoolean(),configure,disk,tabs);
         if(!freshDirectory)metadata.preferPlayingPage(playingPage,playingDirectory);
         metadata.useDirectories(directoryCache,!freshDirectory);
         page.setWebViewClient(new WebViewClient(){

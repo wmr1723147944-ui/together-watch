@@ -44,7 +44,16 @@ final class CatalogMetadataController {
     private final Consumer<WebView> configure;
     private final Executor disk;
     private final Handler handler=new Handler(Looper.getMainLooper());
-    private final LinkedHashMap<String,Page> pages=new LinkedHashMap<>();
+    // One tab per source for the lifetime of the activity. A picker owns its
+    // jobs, never the tab or the finder that previously used it.
+    static final class Tabs {
+        final LinkedHashMap<String,Page> pages=new LinkedHashMap<>();
+        void destroy(){
+            for(Page page:pages.values()){detach(page.view);page.view.destroy();}
+            pages.clear();
+        }
+    }
+    private final LinkedHashMap<String,Page> pages;
     private final LinkedHashMap<String,Job> jobs=new LinkedHashMap<>();
     private String documentToken="";
     private int generation;
@@ -56,7 +65,8 @@ final class CatalogMetadataController {
     private final Runnable ticker=this::tick;
 
     CatalogMetadataController(Activity activity,WebView catalogue,ViewGroup queryHost,String adapters,String bridge,String origin,
-                              BooleanSupplier enabled,Consumer<WebView> configure,Executor disk) {
+                              BooleanSupplier enabled,Consumer<WebView> configure,Executor disk,Tabs tabs) {
+        pages=tabs.pages;
         this.activity=activity;this.catalogue=catalogue;this.queryHost=queryHost;this.adapters=adapters;this.bridge=bridge;this.origin=origin;
         this.enabled=enabled;this.configure=configure;this.disk=disk;
         handler.post(ticker);
@@ -81,7 +91,6 @@ final class CatalogMetadataController {
     }
     void close() {
         if(closed)return;closed=true;generation++;handler.removeCallbacksAndMessages(null);cancelAll(false);flush();
-        for(Page page:pages.values()){detach(page.view);page.view.destroy();}pages.clear();
     }
     private static void detach(WebView view) {
         if(view.getParent() instanceof ViewGroup)((ViewGroup)view.getParent()).removeView(view);
@@ -153,7 +162,7 @@ final class CatalogMetadataController {
         catalogue.evaluateJavascript("(()=>{if("+guard()+")window.__twMetadataQueue?.update?.("
             +JSONObject.quote(job.token)+","+JSONObject.quote(job.id)+","+snapshot+");})()",null);
     }
-    private final class Page {
+    private static final class Page {
         final String source;
         final WebView view;
         String requested="";
@@ -162,7 +171,7 @@ final class CatalogMetadataController {
         Job job;
         boolean dead;
         int navigation;
-        Page(String source) {
+        Page(String source,Activity activity,Consumer<WebView> configure,LinkedHashMap<String,Page> pages) {
             this.source=source;view=new WebView(activity);configure.accept(view);
             view.getSettings().setMediaPlaybackRequiresUserGesture(true);
             // Seed a viewport until the attached host/dialog lays the view out.
@@ -178,29 +187,30 @@ final class CatalogMetadataController {
             view.setWebViewClient(new WebViewClient(){
                 @Override public boolean shouldOverrideUrlLoading(WebView v,WebResourceRequest r) {
                     boolean allowed=r.isForMainFrame()?CatalogMetadataPolicy.allowed(source,r.getUrl().toString()):"https".equals(r.getUrl().getScheme());
-                    if(!allowed && r.isForMainFrame() && job!=null)finish(job,status("unavailable"),true);
+                    if(!allowed && r.isForMainFrame() && job!=null)job.owner.finish(job,status("unavailable"),true);
                     return !allowed;
                 }
                 @Override public void onPageStarted(WebView v,String url,Bitmap icon) {
                     navigation++;
-                    if(!CatalogMetadataPolicy.allowed(source,url) && job!=null){v.stopLoading();finish(job,status("unavailable"),true);}
+                    if(!CatalogMetadataPolicy.allowed(source,url) && job!=null){v.stopLoading();job.owner.finish(job,status("unavailable"),true);}
                 }
                 @Override public void onReceivedError(WebView v,WebResourceRequest r,WebResourceError error) {
                     if(r.isForMainFrame() && job!=null && r.getUrl().toString().equals(job.req.optString("url"))) {
-                        if(!retry(job))finish(job,status("unavailable"),true);
+                        if(!job.owner.retry(job))job.owner.finish(job,status("unavailable"),true);
                     }
                 }
                 @Override public void onReceivedSslError(WebView v,SslErrorHandler h,android.net.http.SslError e) {
-                    h.cancel();if(job!=null)finish(job,status("unavailable"),true);
+                    h.cancel();if(job!=null)job.owner.finish(job,status("unavailable"),true);
                 }
                 @Override public boolean onRenderProcessGone(WebView v,RenderProcessGoneDetail detail) {
-                    dead=true;if(job!=null)finish(job,status("unavailable"),true);
-                    pages.remove(source);detach(v);v.destroy();return true;
+                    dead=true;if(job!=null)job.owner.finish(job,status("unavailable"),true);
+                    pages.remove(source,Page.this);detach(v);v.destroy();return true;
                 }
             });
         }
     }
     private final class Job {
+        final CatalogMetadataController owner=CatalogMetadataController.this;
         final String id,token;
         final int epoch;
         final JSONObject req;
@@ -240,7 +250,7 @@ final class CatalogMetadataController {
             if(cached!=null){reply(token,id,cached);return;}
         }
         if(jobs.size()>=2 || jobs.containsKey(id) || page!=null && page.job!=null){reply(token,id,status("busy"));return;}
-        if(page==null){page=new Page(source);pages.put(source,page);}
+        if(page==null){page=new Page(source,activity,configure,pages);pages.put(source,page);}
         Job job=new Job(id,token,epoch,req,page,data.optBoolean("interactive"));
         jobs.put(id,job);page.job=job;
         WebView playing=playingPage.get();

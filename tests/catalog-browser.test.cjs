@@ -100,6 +100,41 @@ test('in-player source lookup stays in the dialog, matches full title and highli
     assert.equal(panel.open,true);
 });
 
+test('old page title is stripped before transmission; alternative search is bounded and never changes playback',async()=>{
+    const f=fixture(['cupfox','yhdmoe']);f.doc.defaultView={};
+    for(const id of ['discoveryDetail','discoveryDetailClose','discoveryDetailTitle','discoveryDetailStatus','discoveryDetailDescription',
+        'discoveryEpisodes','discoveryDetailOriginal','discoveryEpisodeFilter','discoveryEpisodeMore','catalogFindOtherSources','catalogSourceQuery','catalogSourceStatus'])f.elements.set(id,f.doc.createElement('div'));
+    const panel=f.elements.get('discoveryDetail');panel.showModal=function(){this.open=true;};panel.close=function(){this.open=false;};
+    const calls=[];
+    const browser=createBrowser(f.doc,async(url,options)=>{
+        const payload=JSON.parse(options.body);calls.push(payload);
+        const source=payload.source;
+        const results=payload.q==='航海王'?[{title:'航海王 S02',page_url:'https://yhdmoe.com/watch/34'},
+            {title:'航海王 第三季',page_url:'https://yhdmoe.com/watch/35'}]:[];
+        if(!payload.q && source==='yhdmoe')return {ok:true,json:async()=>({
+            source_id:source,page_url:payload.page_url,item_id:'34',status:'ok',episodes:Array.from({length:215},(_,i)=>({
+                id:'EP'+(i+1),title:'EP'+(i+1),launch_path:'/discover/play/yhdmoe/34/EP'+(i+1)}))})};
+        return {ok:true,json:async()=>payload.q?{source_id:source,status:'ok',results}:
+            {source_id:source,page_url:payload.page_url,item_id:'12',title:'海贼王 第二季 第211集在线播放 - 七味网',status:'ok',
+                episodes:[{id:'ep211',title:'第211集',launch_path:'/discover/play/cupfox/12/ep211'}]}};
+    });
+    browser.episodes({source:'cupfox',item:'12',episode:'ep211'});
+    await new Promise(resolve=>setImmediate(resolve));
+    assert.equal(f.elements.get('catalogSourceQuery').value,'海贼王 第二季');
+    assert.deepEqual(calls.filter(c=>c.source==='yhdmoe').map(c=>c.q),['海贼王 第二季','航海王']);
+    const choices=f.elements.get('catalogSourceChoices').children;
+    assert.equal(choices.length,2);
+    assert.match(choices[1].textContent,/别名.*航海王 S02/);
+    assert.equal(choices[0].attributes['aria-pressed'],'true');
+    assert.equal(calls.filter(c=>!c.q).length,1);
+    choices[1].handlers.click();await new Promise(resolve=>setImmediate(resolve));
+    const links=f.elements.get('discoveryEpisodes').children;
+    assert.equal(links[210].attributes['data-suggested'],'true');
+    assert.equal(links[210].href,'/discover/play/yhdmoe/34/EP211');
+    assert.equal(links[209].attributes['data-suggested'],undefined);
+    browser.cancel();
+});
+
 const row=(title='开端',year='2022',page='https://ddys.io/movie/reset')=>({title,year,page_url:page,poster_url:'https://img.ddys.io/movies/reset.webp'});
 
 test('automatic exact-title follow-up enriches the original search card as well as source choices',async()=>{

@@ -356,7 +356,12 @@
         const filter = doc.getElementById('discoveryEpisodeFilter');
         const more = doc.getElementById('discoveryEpisodeMore');
         const lines = doc.getElementById('discoveryLines');
-        const episodeKey=value=>String(value||'').normalize('NFKC').toLowerCase().replace(/\s+/g,'').replace(/^第?0*(\d+)(?:集|话)?$/,'$1');
+        function episodeKey(value) {
+            const label=String(value||'').normalize('NFKC').toLowerCase().trim()
+                .replace(/^(?:线路\s*\d+|原站选集|原站默认线路)\s*[·:|-]\s*/,'');
+            const match=/^(?:第\s*|ep\s*)?0*(\d{1,5})(?:\s*[集话話])?(?:$|\s+[^0-9~至到+/-].*$)/.exec(label);
+            return match && !/预告|特别篇|番外|花絮|总集篇|ova|oad/.test(label)?match[1]:label;
+        }
         let episodes = [], visible = 100, partialRetry = null;
         function showLine(groups, line) {
             episodes = groups.get(line);
@@ -375,6 +380,8 @@
                 groups.get(episode.line).push(episode);
             }
             if (!lines || groups.size < 2) {
+                const focus=episodes.findIndex(e=>e.current || e.suggested);
+                visible=Math.max(100,Math.ceil((focus+1)/100)*100);
                 if (filter) filter.hidden = episodes.length <= 100;
                 renderEpisodes();
                 return 1;
@@ -491,7 +498,8 @@
                 const parts = new URL(url).pathname.split('/');
                 const item = hasAdapter(source) ? adapters.detail(source,url)?.item : source === 'fcma' ? parts.slice(2).join('-') : parts.pop().replace(/\.html$/, '');
                 if (data.source_id !== source || data.page_url !== url || data.item_id !== item || !Array.isArray(data.episodes)) throw new Error('invalid');
-                const detailTitle=row.current_episode && typeof data.title==='string' && data.title.trim() ? data.title.slice(0,160) : row.title;
+                const clean=adapters.cleanTitle || adapters.text;
+                const detailTitle=row.current_episode && row.title==='当前影片 · 选集' ? clean(data.title) || row.title : clean(row.title);
                 const previous = row.current_episode && globalThis.TogetherWatchHistory?.store?.metadata({source,item,episode:row.current_episode});
                 const artwork = safePosters([row.poster_url,...(Array.isArray(row.poster_candidates)?row.poster_candidates:[]),
                     previous?.poster,...(Array.isArray(previous?.poster_candidates)?previous.poster_candidates:[]),

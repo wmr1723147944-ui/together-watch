@@ -190,8 +190,9 @@ async function createDesktop({ server = policy.SERVER, testSource = '', visible 
     const sourceAllowed = url => !!policy.publicHttps(url) || (SMOKE && testSource && typeof url === 'string' && url.startsWith(testSource));
     const roomPartition = session.fromPartition(SMOKE ? `room-test-${win.id}` : 'persist:tw-room');
     const videoPartition = session.fromPartition(SMOKE ? `video-test-${win.id}` : 'persist:tw-video');
-    const metadataBrowser=createMetadataBrowser(win,videoPartition,{hidden:SMOKE});
-    const episodeMetadataBrowser=createMetadataBrowser(win,videoPartition,{hidden:SMOKE});
+    const metadataTabs=new Map();
+    const metadataBrowser=createMetadataBrowser(win,videoPartition,{hidden:SMOKE,pages:metadataTabs});
+    const episodeMetadataBrowser=createMetadataBrowser(win,videoPartition,{hidden:SMOKE,pages:metadataTabs});
     const verification=verificationMode(win,server,{
         smoke:SMOKE || PACKAGE_CHECK,
         park() {
@@ -1587,8 +1588,8 @@ async function createDesktop({ server = policy.SERVER, testSource = '', visible 
         if(verification.onClose(event))return;
         closing=true;
         closeViews();
+        episodeMetadataBrowser.cancelAll();
         metadataBrowser.destroy();
-        episodeMetadataBrowser.destroy();
         if(!SMOKE && !PACKAGE_CHECK){
             event.preventDefault();
             win.hide();

@@ -27,12 +27,13 @@
     // Ignore typography, never season/part/edition words. Unknown years can
     // join an unambiguous title; conflicting known remake years stay separate.
     const filmKey=adapters.filmKey;
+    const cleanTitle=adapters.cleanTitle || adapters.text;
     function groupResults(records, limit = 12) {
         const groups = new Map(), seen = new Set(), titles = new Map(), entries = [];
         for (const record of records) for (const row of (record.rows || []).slice(0, limit)) {
             if (!row || typeof row.title !== 'string') continue;
             const page = shared.safeResultUrl(record.source, row.page_url);
-            const title = row.title.normalize('NFKC').replace(/\s+/g, ' ').trim().slice(0, 160);
+            const title = cleanTitle(row.title);
             if (!page || !title || seen.has(record.source + ':' + page)) continue;
             seen.add(record.source + ':' + page);
             const year = /^(19|20)\d{2}$/.test(String(row.year)) ? String(row.year) : '';
@@ -62,6 +63,7 @@
         const sources = [...root.querySelectorAll('[data-live-source]')];
         const picker=doc.body?.classList?.contains('episode-picker')===true;
         const titles = picker ? null : titleApi?.createIndex();
+        const switchIndex = titles || titleApi?.createIndex();
         let steps = [], directHit = false;
         let pickerClosed=false;
         let generation = 0, records = [], activeQuery = '', completed = 0, pending = 0, groupCount = 0, sourceCount = 0;
@@ -185,7 +187,9 @@
             // and its scroll position; opening/closing this dialog is one layer.
             const known=records.find(r=>r.source===program.source)?.rows?.find(r=>r.page_url===row.page_url);
             const saved=globalThis.TogetherWatchHistory?.store?.metadata(program);
-            const choice={source:program.source,name:source.dataset.sourceName||program.source,row:{...known,...row,title:known?.title||saved?.title||row.title,year:known?.year||saved?.year||''}};
+            const savedTitle=/观看记录$/.test(saved?.title)?'':cleanTitle(saved?.title);
+            const choice={source:program.source,name:source.dataset.sourceName||program.source,row:{...known,...row,
+                title:cleanTitle(known?.title)||savedTitle||row.title,year:known?.year||saved?.year||'',current_label:saved?.label||''}};
             const matching=known && groupResults(records,24).find(g=>g.choices.some(c=>c.source===program.source && c.row.page_url===row.page_url));
             openGroup({title:choice.row.title,year:choice.row.year,poster:known?.poster_url||saved?.poster||'',choices:[choice,...(matching?.choices||[]).filter(c=>c.source!==program.source || c.row.page_url!==row.page_url)]},null);
             return true;
@@ -195,9 +199,9 @@
             if (!context || info.source!==context.selected.source || info.page!==context.selected.row.page_url) return;
             if (context.selected.row.current_episode) {
                 context.episodeLabel=info.currentTitle||context.episodeLabel;
-                if (info.title && context.group.title==='当前影片 · 选集') {
-                    context.group.title=info.title;
-                    if ($('catalogSourceQuery') && !$('catalogSourceQuery').value) $('catalogSourceQuery').value=info.title;
+                if (info.title && info.title!=='当前影片 · 选集' && context.group.title==='当前影片 · 选集') {
+                    context.group.title=cleanTitle(info.title);
+                    if ($('catalogSourceQuery') && !$('catalogSourceQuery').value) $('catalogSourceQuery').value=context.group.title;
                 }
                 if ($('catalogDetailFacts')) $('catalogDetailFacts').textContent='正在观看'+(context.episodeLabel?' · '+context.episodeLabel:'')+' · 换源后请确认对应集数';
             }
@@ -214,9 +218,11 @@
             const context=sourceContext; if(!context)return;
             const choices=$('catalogSourceChoices');choices.replaceChildren();
             const counts=new Map();
-            for(const choice of context.group.choices) {
+            for(const choice of [...context.group.choices].sort((a,b)=>(a.rank||0)-(b.rank||0))) {
                 const ordinal=(counts.get(choice.source)||0)+1;counts.set(choice.source,ordinal);
                 const button=el('button',(choice.name||choice.source)+(ordinal>1?' · 条目 '+ordinal:''));
+                if(choice.rank>0)button.textContent+=' · '+(choice.rank===1?'别名':'相似')+'：'+choice.row.title;
+                else if(context.playing && filmKey(choice.row.title)!==filmKey(context.group.title))button.textContent+=' · '+choice.row.title;
                 button.dataset.source=choice.source;button.type='button';
                 button.setAttribute('aria-pressed',String(choice===context.selected));
                 button.addEventListener('click',()=>{
@@ -234,14 +240,21 @@
             if(!context || context.playing || !$('catalogDetailFacts'))return;
             $('catalogDetailFacts').textContent=(context.group.year||'年份待核对')+' · '+context.group.choices.length+' 个来源条目'+(pending?' · 正在自动补齐来源':'');
         }
-        async function findOtherSources(interactiveSource=null, automatic=false) {
+        async function findOtherSources(interactiveSource=null, automatic=false, verificationQuery='') {
             const context=sourceContext, input=$('catalogSourceQuery'), note=$('catalogSourceStatus');
             if(!context || !input || !note)return;
             if(picker && globalThis.twSourceMetadata && globalThis.twSourceMetadata.supportsSourceSwitch!==true) {
                 note.textContent='播放中换源需要 Windows 0.6.23 / 安卓 0.3.27。旧版仍可选集，或返回找片页更换来源。';return;
             }
-            const needle=shared.normalizeQuery(input.value);
-            if(!needle){note.textContent='请输入完整片名，再查找其他来源。';input.focus();return;}
+            const needle=shared.normalizeQuery(cleanTitle(input.value));
+            if(!needle){note.textContent='请输入片名，再查找其他来源。';input.focus();return;}
+            input.value=needle;
+            const terms=verificationQuery?[verificationQuery]:context.playing && switchIndex?titleApi.sourceTerms(needle,switchIndex):[needle];
+            if(context.playing && context.lookup && filmKey(context.lookup)!==filmKey(needle)){
+                context.group.choices=context.group.choices.filter((choice,i)=>!i || choice===context.selected);
+                sourceButtons();
+            }
+            context.lookup=needle;
             cancelSourceSearch();context.autoStarted=true;const epoch=sourceEpoch;
             const queue=sources.filter(s=>s.checked!==false && (!interactiveSource || s.dataset.liveSource===interactiveSource)
                 && !(automatic && challenged.has(s.dataset.liveSource)));
@@ -257,12 +270,12 @@
             function report() {
                 if(!alive())return;
                 note.replaceChildren(el('span',finished<queue.length?`正在查找其他来源 ${finished} / ${queue.length}，找到后可直接选择。`:
-                    `已列出 ${context.group.choices.length} 个来源条目。只合并同名影片，请核对版本与集数。`));
+                    `已列出 ${context.group.choices.length} 个来源条目。请核对片名、版本与集数。`));
                 for(const issue of issues) {
                     const label=el('span',issue.name+(issue.skipped?'：已跳过。':issue.verify?'：需要本人验证。':'：暂未取得同名结果。'));note.append(label);
                     if(issue.verify && !issue.skipped && shared.nativeMetadata(issue.id)) {
                         const button=el('button','验证并重试');button.type='button';button.disabled=finished<queue.length;
-                        button.addEventListener('click',()=>{if(alive())findOtherSources(issue.id);});note.append(button);
+                        button.addEventListener('click',()=>{if(alive())findOtherSources(issue.id,false,input.value===needle?issue.q:'');});note.append(button);
                         const skip=el('button','暂时跳过');skip.type='button';
                         skip.addEventListener('click',()=>{if(alive()){issue.skipped=true;report();}});note.append(skip);
                     }
@@ -271,13 +284,17 @@
             report();
             async function read(source) {
                 const id=source.dataset.liveSource,name=source.dataset.sourceName||id,controller=new AbortController();sourceControllers.add(controller);
-                const timer=setTimeout(()=>controller.abort(),shared.metadataTimeout(id,!!interactiveSource)+(shared.nativeMetadata(id)?60000:0));let matched=false;
+                const timer=setTimeout(()=>controller.abort(),shared.metadataTimeout(id,!!interactiveSource)+(shared.nativeMetadata(id)?60000:0));let matched=false,exact=false;
                 function receive(data) {
                     if(!alive() || controller.signal.aborted || data?.source_id!==id || data.status!=='ok' || !Array.isArray(data.results))return;
                     const groups=groupResults([{source:id,name,rows:data.results}]);
                     for(const group of groups) {
-                        if(filmKey(group.title)!==filmKey(needle) || (context.group.year && group.year && context.group.year!==group.year))continue;
+                        const rank=filmKey(group.title)===filmKey(needle)?0:
+                            context.playing && titleApi?titleApi.sourceRank(needle,group.title):-1;
+                        if(rank<0 || (context.group.year && group.year && context.group.year!==group.year))continue;
                         matched=true;
+                        if(rank<2)exact=true;
+                        for(const choice of group.choices)choice.rank=rank;
                         for(const choice of group.choices)if(!context.group.choices.some(c=>c.source===choice.source && c.row.page_url===choice.row.page_url)) context.group.choices.push(choice);
                         // Exact-title follow-up results also enrich the original
                         // search card, not just this temporary detail panel.
@@ -291,15 +308,24 @@
                     if(matched && activeQuery && !context.playing && !context.fromFeed)render();
                 }
                 try {
-                    const response=await shared.metadataRequest('search',{source:id,q:needle},fetcher,controller.signal,!!interactiveSource,receive);
-                    if(!alive())return;
-                    if(!response.ok)throw Error('unavailable');
-                    const data=await response.json();if(!alive())return;
-                    if(data.source_id===id && data.status==='ok') { challenged.delete(id); clearPrompt(id); }
-                    if(data.source_id===id && data.status==='verification_required') challenged.add(id);
-                    receive(data);
-                    if(!matched)issues.push({id,name,verify:data.source_id===id && data.status==='verification_required'});
-                } catch {if(alive())issues.push({id,name});}
+                    let verify=false,usedQuery='';
+                    for(const q of terms){
+                        if(!alive() || controller.signal.aborted)break;
+                        usedQuery=q;
+                        const response=await shared.metadataRequest('search',{source:id,q},fetcher,controller.signal,!!interactiveSource,receive);
+                        if(!alive())return;
+                        if(!response.ok)throw Error('unavailable');
+                        const data=await response.json();if(!alive())return;
+                        if(data.source_id!==id)break;
+                        verify=data.status==='verification_required';
+                        if(verify)challenged.add(id);
+                        if(data.status!=='ok')break;
+                        challenged.delete(id);clearPrompt(id);
+                        receive(data);
+                        if(exact || interactiveSource || id===context.group.choices[0].source)break;
+                    }
+                    if(!matched || verify)issues.push({id,name,verify,q:usedQuery});
+                } catch {if(alive() && !matched)issues.push({id,name});}
                 finally {clearTimeout(timer);sourceControllers.delete(controller);if(alive()){finished++;report();}}
             }
             async function worker(lane){while(alive() && lane.length)await read(lane.shift());}
@@ -308,14 +334,21 @@
         }
         function openGroup(group, trigger, fromFeed = false) {
             cancelSourceSearch();
-            sourceContext={group:{...group,choices:[...group.choices]},selected:group.choices[0],trigger,fromFeed,autoStarted:false,playing:!!group.choices[0].row.current_episode,episodeLabel:''};
+            sourceContext={group:{...group,choices:[...group.choices]},selected:group.choices[0],trigger,fromFeed,autoStarted:false,
+                playing:!!group.choices[0].row.current_episode,episodeLabel:group.choices[0].row.current_label||''};
             $('discoveryDetail')?.setAttribute('data-playing',String(sourceContext.playing));
             const otherSources = $('catalogFindOtherSources');
             if (otherSources) {
                 otherSources.hidden = false;otherSources.disabled=false;
                 otherSources.onclick = () => findOtherSources();
             }
-            if($('catalogSourceQuery')) $('catalogSourceQuery').value=group.title==='当前影片 · 选集'?'':group.title;
+            const input=$('catalogSourceQuery');
+            if(input) {
+                input.value=group.title==='当前影片 · 选集'?'':cleanTitle(group.title);
+                input.onkeydown=event=>{
+                    if(event.key==='Enter' && !event.isComposing){event.preventDefault();findOtherSources();}
+                };
+            }
             if($('catalogSourceStatus')) $('catalogSourceStatus').replaceChildren();
             $('catalogDetailFacts').textContent = group.choices[0].row.current_episode ? '正在观看 · 房间保持连接' : (group.year || '年份待核对') + ' · ' + group.choices.length + ' 个条目';
             const poster = $('catalogDetailPoster'); poster.replaceChildren();
@@ -526,7 +559,7 @@
             }
         }
         async function run() {
-            const value = shared.normalizeQuery(query.value);
+            const value = shared.normalizeQuery(cleanTitle(query.value));
             if (!value) { home(); return; }
             stop(); activeQuery = value; query.value = value; const current = generation;
             steps = titles?.plan(value) || [];

@@ -35,7 +35,9 @@ app.whenReady().then(async()=>{
         </script></body>`;
         return new Response(html,{headers:{'content-type':'text/html; charset=utf-8'}});
     });
-    const browser=createMetadataBrowser(parent,ses,{hidden:true});
+    const pages=new Map();
+    const browser=createMetadataBrowser(parent,ses,{hidden:true,pages});
+    const picker=createMetadataBrowser(parent,ses,{hidden:true,pages});
     try {
         for(const source of ['pkavi','233dm','kanju','huarw']) {
             const search={source,q:'测试'};
@@ -45,6 +47,9 @@ app.whenReady().then(async()=>{
             const id=window.id,requests=counter;
             const pending=browser.run(source+'-verify','search',search,true);
             await until(()=>browser.active.size===1);
+            assert.equal((await picker.run(source+'-peer','search',search)).status,'busy');
+            picker.cancelAll();
+            assert.equal(browser.active.size,1,'picker teardown must not cancel a finder challenge');
             assert.equal((await browser.run(source+'-busy','search',search)).status,'busy');
             await window.webContents.executeJavaScript("document.getElementById('mock-human').click()",true);
             const success=await pending;
@@ -52,7 +57,7 @@ app.whenReady().then(async()=>{
             if(['huarw','kanju'].includes(source))assert.equal(success.results[0].poster_url,'https://'+api.sources[source].host+'/poster.jpg','wait briefly for dynamic poster metadata, not image downloads');
             assert.equal(counter,requests,'interactive retry must not reload the challenge');
             assert.equal(window.isDestroyed(),false);assert.equal(window.isVisible(),false);
-            const detail=await browser.run(source+'-detail','detail',{source,page_url:success.results[0].page_url});
+            const detail=await picker.run(source+'-detail','detail',{source,page_url:success.results[0].page_url});
             assert.equal(detail.status,'ok');assert.equal(detail.episodes.length,1);
             assert.equal(window.id,id);assert.equal(window.isDestroyed(),false);
             const again=await browser.run(source+'-again','search',search);
@@ -64,7 +69,7 @@ app.whenReady().then(async()=>{
             assert.equal(resumed.status,'ok','interrupting a query retains the verification session');
             assert.equal(resumed.results.length,1);
             assert.equal(window.isDestroyed(),false);
-            const secondDetail=await browser.run(source+'-detail-again','detail',{source,page_url:success.results[0].page_url});
+            const secondDetail=await picker.run(source+'-detail-again','detail',{source,page_url:success.results[0].page_url});
             assert.equal(secondDetail.status,'ok','cancelled cover loads must not fail a newer request');
             assert.equal(await window.webContents.executeJavaScript('typeof window.twSourceMetadata'),'undefined');
             assert.equal(await window.webContents.executeJavaScript('typeof require'),'undefined');

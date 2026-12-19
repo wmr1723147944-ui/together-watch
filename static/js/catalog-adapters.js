@@ -67,6 +67,26 @@
     const publicId = value => typeof value==='string' && /^[A-Za-z0-9_-]{1,160}(?::[A-Za-z0-9_-]{1,80})?$/.test(value);
     const text = (value, max=160) => typeof value === 'string'
         ? value.replace(/[\x00-\x1f\x7f\u202a-\u202e\u2066-\u2069]/g,' ').replace(/\s+/g,' ').trim().slice(0,max) : '';
+    // Page titles often end in "第14集在线播放 - 站名". Strip only known
+    // wrappers at the edges; hyphens, numbers, season and edition are meaningful.
+    const siteLabel=/(?:看剧\s*AI|星辰(?:影院|影视|电影网)|七味网|233\s*动漫|茶杯狐|樱花动漫|华人影院|风车动漫|(?:www\.)?(?:kanju\.ai|xingchenys\.com|pkavi\.com|233dm\.com|cupfox\.in|yhdmoe\.com|huarw\.com|fcma\.cc))/i;
+    const siteEnd=new RegExp('(?:^|[\\s|_·/—–:>-]+|【|\\[|\\()'+siteLabel.source+'(?:】|\\]|\\))?(?:\\s*[-_|:—].*)?$','i');
+    const siteStart=new RegExp('^(?:【|\\[)?'+siteLabel.source+'(?:】|\\]|\\s*[-_|:—])\\s*','i');
+    function cleanTitle(value) {
+        let name=text(value).normalize('NFKC');
+        if (/^https?:\/\//i.test(name))return '';
+        for(let i=0;i<5;i++){
+            const prev=name;
+            name=name.replace(siteStart,'').replace(siteEnd,'').trim()
+                .replace(/^(?:正在播放|在线播放|在线观看)\s*[:：-]?\s*/,'')
+                .replace(/(年番|第[一二三四五六七八九十\d]+季)\s*\d{1,5}(?=在线(?:播放|观看))/,'$1')
+                .replace(/(S\d{1,3})E\d{1,5}$/i,'$1')
+                .replace(/[\s·|_—–-]*(?:(?:高清|免费|全集|完整版|在线)*(?:在线观看|在线播放|免费播放|免费观看|播放全集|全集观看)|(?:更新至|全)?第?\s*\d{1,5}\s*[集话話](?:完)?|EP\s*\d{1,5}|线路\s*\d+|(?:高清|免费)?全集|观看记录)$/i,'')
+                .replace(/[\s·|_—–-]+$/,'').replace(/^《(.+)》$/,'$1').trim();
+            if(name===prev)break;
+        }
+        return name;
+    }
     function seasonText(value) {
         const digits='〇一二三四五六七八九';
         return String(value??'').normalize('NFKC').toLowerCase()
@@ -179,7 +199,7 @@
         const seen=new Set();
         if (req.kind==='search') {
             for (const row of (Array.isArray(raw.results)?raw.results:[]).slice(0,120)) {
-                const d=detail(req.source,row?.page_url), title=text(row?.title);
+                const d=detail(req.source,row?.page_url), title=cleanTitle(row?.title);
                 if (!d || !title || seen.has(d.page) || !matchesTitle(title,req.q)) continue;
                 seen.add(d.page); result.results.push({title,page_url:d.page,source_id:req.source,source_name:sources[req.source].name,
                     kind:'third_party_index',playback_verified:false,synchronization_verified:false,quality:'未核实',access:'以原站为准',
@@ -189,7 +209,7 @@
                 if (result.results.length>=12) break;
             }
         } else {
-            result.title=text(raw.title); result.description=text(raw.description,500);
+            result.title=cleanTitle(raw.title); result.description=text(raw.description,500);
             if(req.source==='kanju') result.selection_scope=['complete','partial'].includes(raw.selection_scope)?raw.selection_scope:'loaded_page';
             for (const e of (Array.isArray(raw.episodes)?raw.episodes:[]).slice(0,6000)) {
                 const selected=selection(req.source,req.item,e?.id), title=text(e?.title,60);
@@ -359,7 +379,7 @@
             const [line,episode]=program.episode.split('-');label=`线路 ${line} · 第${episode}集`;
         }
         return {program:{source:program.source,item:program.item,episode:program.episode},
-            title:text(doc.querySelector('h1')?.textContent||'',160),label};
+            title:cleanTitle(doc.querySelector('h1')?.textContent||''),label};
     }
-    return {sources,text,filmKey,matchesTitle,publicId,urlFor,detail,selection,fromPage,request,expectedPage,normalizeResult,readDocument,pollDirectory,episodeReady,historyContext,posterDomains,safePosterUrl,posterCandidates,elementPosters};
+    return {sources,text,cleanTitle,filmKey,matchesTitle,publicId,urlFor,detail,selection,fromPage,request,expectedPage,normalizeResult,readDocument,pollDirectory,episodeReady,historyContext,posterDomains,safePosterUrl,posterCandidates,elementPosters};
 });

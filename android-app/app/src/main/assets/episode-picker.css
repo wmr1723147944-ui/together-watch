@@ -17,3 +17,5 @@ header button{padding:7px 12px;font-size:12px;background:transparent}h2{font-siz
 .discovery-episodes{display:grid;grid-template-columns:repeat(auto-fill,minmax(90px,1fr));gap:10px}.discovery-episodes a{display:flex;align-items:center;justify-content:center;min-height:48px;text-decoration:none;border:1px solid #354054;border-radius:10px;background:#242c3a;color:#e3e9f5;padding:10px;font-size:13px;text-align:center;line-height:1.5;overflow-wrap:anywhere}
 .discovery-episodes a[aria-current=true]{color:#ffd4c5;background:#513c39;border-color:#ffac91}.discovery-episodes a[data-suggested=true]{border-color:#8095b6}.discovery-episodes button{grid-column:1/-1}#discoveryEpisodeMore{width:100%;margin-top:14px}
 @media(max-width:340px){#discoveryDetail{padding:12px}.source-query{flex-wrap:wrap}.source-query input{flex-basis:100%}}
+#catalogSourceChoices button{max-width:100%;white-space:normal;overflow-wrap:anywhere}
+#discoveryEpisodes [data-suggested=true]{order:-1;font-weight:650;color:#ffd4c5;background:#513c39;border-color:#ffac91}

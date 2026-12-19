@@ -1,11 +1,12 @@
 'use strict';
 const {BrowserWindow}=require('electron');
 const {api,script}=require('./catalog-adapters.cjs');
-function createMetadataBrowser(parent,session,{hidden=false}={}) {
+function createMetadataBrowser(parent,session,{hidden=false,pages=new Map()}={}) {
     const active=new Map();
     // Bounded, one browsing context per source. Cookies alone do not preserve
     // sessionStorage or an in-progress challenge when a window is destroyed.
-    const pages=new Map();
+    // The finder and episode picker share these tabs, but not request IDs or
+    // cancellation. Only the owning client window destroys the shared pool.
     async function flush() {
         try { session.flushStorageData(); await session.cookies.flushStore(); } catch {}
     }
@@ -41,7 +42,10 @@ function createMetadataBrowser(parent,session,{hidden=false}={}) {
         wc.on('did-fail-load',(_e,code,_d,_u,main)=>{
             if(main && code!==-3 && _u===page.requestUrl)page.job?.finish({status:'unavailable'});
         });
-        window.on('closed',()=>{pages.delete(req.source);page.job?.finish({status:'cancelled'});});
+        window.on('closed',()=>{
+            if(pages.get(req.source)===page)pages.delete(req.source);
+            page.job?.finish({status:'cancelled'});
+        });
         return page;
     }
     function run(id,kind,payload,interactive=false) {

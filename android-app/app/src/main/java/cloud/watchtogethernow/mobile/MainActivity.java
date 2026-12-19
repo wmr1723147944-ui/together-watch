@@ -165,6 +165,7 @@ public final class MainActivity extends ComponentActivity {
     // playback. Replacing a video must not discard search/episode history.
     private WebView catalogWebView, originalFinderWebView;
     private CatalogMetadataController catalogMetadata;
+    private final CatalogMetadataController.Tabs metadataTabs=new CatalogMetadataController.Tabs();
     private boolean originalFinderActive, backPending;
     private WebView roomWebView;
     private RoomPageController roomPage;
@@ -322,11 +323,11 @@ public final class MainActivity extends ComponentActivity {
         catalogMetadata = new CatalogMetadataController(this,catalogWebView,videoContainer,catalogScript,
             readAsset("catalog-metadata-bridge.js"),SERVER_ORIGIN,
             () -> foreground && finding && !originalFinderActive,
-            view -> configureWebView(view,false),cookieWrites);
+            view -> configureWebView(view,false),cookieWrites,metadataTabs);
         catalogMetadata.useDirectories(episodeDirectories,false);
         episodeMediaGuardScript=readAsset("episode-media-guard.js");
         episodePicker=new EpisodePickerController(this,SERVER_ORIGIN,catalogScript,readAsset("catalog-metadata-bridge.js"),readAsset("next-episode.js"),
-            ()->foreground,view->configureWebView(view,false),this::chooseSelection,this::reportError,cookieWrites,()->videoWebView,episodeDirectories);
+            ()->foreground,view->configureWebView(view,false),this::chooseSelection,this::reportError,cookieWrites,()->videoWebView,episodeDirectories,metadataTabs);
         arrangePanels();
     }
 
@@ -2627,6 +2628,7 @@ public final class MainActivity extends ComponentActivity {
         finishPlayerHold(false);
         destroyed = true;
         if(catalogMetadata!=null)catalogMetadata.close();
+        metadataTabs.destroy();
         sessionActive = false;
         if(roomPage!=null)roomPage.close();
         ++bridgeGeneration;

@@ -83,7 +83,7 @@ exports.run=async({server,output,until})=>{
         await js(`document.getElementById('discoveryDetail').style.visibility='';`);
         assert.equal(await check(),'loading');
         await js(`window.first=__twMetadataQueue.drain();
-            __twMetadataQueue.complete(first.token,first.requests[0].id,{status:'ok',title:'测试影片 第二季',episodes:[{id:'ep-e1',title:'第1集'},{id:'ep-e2',title:'第2集'}]});`);
+            __twMetadataQueue.complete(first.token,first.requests[0].id,{status:'ok',title:'测试影片 第二季 第2集在线观看 - 看剧 AI',episodes:[{id:'ep-e1',title:'第1集'},{id:'ep-e2',title:'第2集'}]});`);
         await until('Android picker current episode',()=>js(`!!document.querySelector('#discoveryEpisodes [aria-current]')`));
         assert.equal(await check(),'ready');
         await js(`document.querySelector('.catalog-source-search').open=true;
@@ -91,6 +91,7 @@ exports.run=async({server,output,until})=>{
             __twMetadataQueue.update(search.token,peer.id,{status:'ok',results:[{title:'测试影片 第二季',page_url:'https://www.pkavi.com/mv/12.html'},
                 {title:'测试影片 第一季',page_url:'https://www.pkavi.com/mv/13.html'}]});`);
         assert.deepEqual(await js('search.requests.map(r=>r.payload.source).sort()'),['kanju','pkavi']);
+        assert.ok(await js("catalogSourceQuery.value==='测试影片 第二季' && search.requests.every(r=>r.payload.q===catalogSourceQuery.value)"));
         await until('partial alternative available before all finish',()=>js(`document.querySelectorAll('#catalogSourceChoices button').length===2`));
         assert.equal(await js('TogetherWatchCatalogNavigation.pickerClosed()'),false);
         assert.ok(await js(`document.getElementById('catalogFindOtherSources').disabled`));

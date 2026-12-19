@@ -13,6 +13,7 @@
     <script defer src="/static/android-picker/catalog-metadata-bridge.js"></script>
     <script defer src="/static/android-picker/source-library.js"></script>
     <script defer src="/static/android-picker/source-discovery.js"></script>
+    <script defer src="/static/android-picker/title-search.js"></script>
     <script defer src="/static/android-picker/catalog-browser.js"></script>
 </head>
 <body class="episode-picker">
@@ -37,7 +38,7 @@
             <h2 id="discoveryDetailTitle"></h2><p id="catalogDetailFacts"></p>
             <div id="catalogSourceChoices" role="group" aria-label="影片来源"></div>
             <details class="source-search"><summary>查找其他来源 / 换源</summary>
-                <div class="source-query"><input id="catalogSourceQuery" type="search" maxlength="80" placeholder="完整片名，保留季度" aria-label="影片名称"><button id="catalogFindOtherSources" type="button">查找来源</button></div>
+                <div class="source-query"><input id="catalogSourceQuery" type="search" maxlength="80" placeholder="输入片名，支持别名和纠错" aria-label="影片名称"><button id="catalogFindOtherSources" type="button">查找来源</button></div>
                 <p id="catalogSourceStatus" role="status"></p>
             </details>
             <p id="discoveryDetailDescription" hidden></p>

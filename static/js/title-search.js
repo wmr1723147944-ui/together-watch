@@ -13,7 +13,8 @@
         '从零开始的异世界生活', '名侦探柯南', '火影忍者', '海贼王', '航海王', '一拳超人',
         '庆余年', '琅琊榜', '漫长的季节', '流浪地球', '三体', '甄嬛传', '长安十二时辰'
     ];
-    const aliases = [['海贼王', '航海王'], ['名侦探柯南', '名探偵柯南'], ['一拳超人', '一击男']];
+    const aliases = [['海贼王', '航海王'], ['名侦探柯南', '名探偵柯南'], ['一拳超人', '一击男'],
+        ['re从零开始的异世界生活','从零开始的异世界生活'],['进击的巨人','進擊的巨人']];
     const han = /\p{Script=Han}/u;
     let readings;
     function pronunciations(c) {
@@ -55,7 +56,7 @@
         return a.slice(i + Number(a.length === b.length)) === b.slice(i + 1);
     }
     function edition(key) {
-        return (key.match(/\d+|剧场版|电影版|特别篇|新编集版|年番|ova|oad/g) || []).join('|');
+        return (key.match(/第\d+[季部期]|\d+|剧场版|电影版|特别篇|新编集版|年番|国语|粤语|日语|ova|oad/g) || []).join('|');
     }
     function closeTitle(key, title) {
         return key.length >= 3 && han.test(key) && han.test(title)
@@ -137,5 +138,31 @@
         }
         return {add, reset, suggest, plan};
     }
-    return {createIndex};
+    // Alternative-source searches must not merge a fuzzy hit into an exact
+    // catalogue card. Present it separately and require a deliberate selection.
+    function sourceRank(query,title){
+        const key=filmKey(query), candidate=filmKey(title);
+        if(!key || !candidate)return -1;
+        if(candidate===key)return 0;
+        if(alternate(key)===candidate)return 1;
+        return closeTitle(key,candidate)?2:-1;
+    }
+    function sourceTerms(value,index){
+        const key=filmKey(value);
+        if(!key)return [];
+        const terms=[value];
+        const base=key.replace(/(?:第\d+[季部期]|年番|剧场版|电影版|特别篇|新编集版)+$/,'');
+        const alias=alternate(key);
+        if(alias)terms.push(alias.replace(/第\d+[季部期]$/,'').replace(/^re从零开始/,'Re:从零开始'));
+        for(const step of index.plan(value)){
+            if(closeTitle(key,filmKey(step.q)))terms.push(step.q);
+        }
+        if(!alias && terms.length===1 && han.test(base) && base.length>=4 && base.length<=40){
+            const width=Math.floor(base.length/2);
+            for(const part of [base.slice(0,width),base.slice(-width)])if(han.test(part))terms.push(part);
+        }
+        if(base.length>=2 && han.test(base) && base!==key)terms.push(base.replace(/^re从零开始/,'Re:从零开始'));
+        return [...new Set(terms)].slice(0,3);
+    }
+    return {createIndex,sourceRank,sourceTerms};
 });
