@@ -1,6 +1,9 @@
 'use strict';
-const {BrowserWindow}=require('electron');
+const {BrowserWindow,Menu}=require('electron');
+const fs=require('node:fs'),path=require('node:path');
 const {api,script}=require('./catalog-adapters.cjs');
+const verificationFocus=fs.readFileSync(path.join(__dirname,'verification-focus.js'),'utf8');
+const focusCode=enabled=>'try{('+verificationFocus+')('+enabled+');}catch{}';
 function createMetadataBrowser(parent,session,{hidden=false,pages=new Map()}={}) {
     const active=new Map();
     // Bounded, one browsing context per source. Cookies alone do not preserve
@@ -56,6 +59,13 @@ function createMetadataBrowser(parent,session,{hidden=false,pages=new Map()}={})
             const page=getPage(req),{window,wc,allowed}=page;
             let done=false, timer=null, readTimer=null, reading=false, resumed=false, emptySince=0, posterSince=0, partial=null, lastStatus='unavailable';
             let verificationSince=0;
+            let focusVerification=true, focusContext=null;
+            function updateVerificationView(enabled) {
+                if(!focusContext || wc.isDestroyed() || !allowed(wc.getURL()))return;
+                wc.debugger.sendCommand('Runtime.evaluate',{
+                    contextId:focusContext,expression:focusCode(enabled),timeout:1000,
+                }).catch(()=>{}); // Navigation destroys the previous isolated world.
+            }
             const deadline=Date.now()+(interactive?180000:kind==='detail'?20000:10000);
             function finish(result) {
                 if(done) return; done=true; clearTimeout(timer); clearTimeout(readTimer); active.delete(id);
@@ -64,6 +74,10 @@ function createMetadataBrowser(parent,session,{hidden=false,pages=new Map()}={})
                 if(result.status==='unavailable')page.requestUrl='';
                 flush();
                 if(!window.isDestroyed()) {
+                    if(interactive) {
+                        updateVerificationView(false);
+                        window.setMenu(null);
+                    }
                     if(result.status==='cancelled') {
                         // Superseding a query must stop its navigation, not
                         // discard the site's tab-scoped verification session.
@@ -75,6 +89,21 @@ function createMetadataBrowser(parent,session,{hidden=false,pages=new Map()}={})
                 resolve(api.normalizeResult(req,result));
             }
             page.job={finish,window};active.set(id,page.job);
+            if(interactive) {
+                const option=(label,enabled)=>({
+                    label,type:'radio',checked:enabled,
+                    click:()=>{
+                        if(done)return;
+                        focusVerification=enabled;
+                        updateVerificationView(enabled);
+                    },
+                });
+                window.setMenu(Menu.buildFromTemplate([{label:'验证视图',submenu:[
+                    option('只看验证',true),option('查看完整网页',false),
+                ]}]));
+                window.setAutoHideMenuBar(false);
+                window.setMenuBarVisibility(true);
+            }
             function navigate() {
                 wc.stop();page.requestUrl=req.url;
                 wc.loadURL(req.url).catch(error=>{
@@ -95,10 +124,14 @@ function createMetadataBrowser(parent,session,{hidden=false,pages=new Map()}={})
                 const {executionContextId}=await wc.debugger.sendCommand('Page.createIsolatedWorld',{
                     frameId:frameTree.frame.id,worldName:'TogetherWatchMetadata',grantUniveralAccess:false,
                 });
+                if(done || wc.getURL()!==at)return {status:'unavailable'};
+                if(interactive)focusContext=executionContextId;
                 const result=await wc.debugger.sendCommand('Runtime.evaluate',{
                     contextId:executionContextId,returnByValue:true,timeout:1500,
-                    expression:'(()=>{'+script+';return location.href !== '+JSON.stringify(at)
-                        +' || document.readyState === "loading" ? {status:"unavailable"} : TogetherWatchCatalogAdapters.pollDirectory(document,'+JSON.stringify(req)+','+JSON.stringify(id)+');})()',
+                    expression:'(()=>{if(location.href !== '+JSON.stringify(at)+' || !document.body)return {status:"unavailable"};'
+                        +(interactive && focusVerification?focusCode(true):'')
+                        +'if(document.readyState === "loading")return {status:"unavailable"};'
+                        +script+';return TogetherWatchCatalogAdapters.pollDirectory(document,'+JSON.stringify(req)+','+JSON.stringify(id)+');})()',
                 });
                 return result.exceptionDetails?{status:'unavailable'}:result.result?.value;
             }

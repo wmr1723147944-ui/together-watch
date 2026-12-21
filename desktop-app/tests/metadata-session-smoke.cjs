@@ -31,7 +31,7 @@ app.whenReady().then(async()=>{
                 if(${!isDetail}) {document.title='Just a moment...';setTimeout(show,950);}
                 else ${delayedDetail?'setTimeout(show,12000)':'show()'};
             }
-            else{document.title='系统安全验证';document.body.innerHTML='<button id="mock-human">Mock verification</button>';document.getElementById('mock-human').onclick=()=>{sessionStorage.setItem('mock-approved','yes');show()}}
+            else{document.title='系统安全验证';document.body.innerHTML='<header style="display:flex!important">广告</header><main><aside>推荐</aside><form id="challenge-form"><label>输入验证码<input name="captcha" inputmode="numeric"></label><div class="ads">广告</div><button type="button" id="mock-human">Mock verification</button></form></main><button form="challenge-form" id="confirm">确认</button><div role="alert">提示</div>';document.getElementById('mock-human').onclick=()=>{sessionStorage.setItem('mock-approved','yes');show()}}
         </script></body>`;
         return new Response(html,{headers:{'content-type':'text/html; charset=utf-8'}});
     });
@@ -45,14 +45,46 @@ app.whenReady().then(async()=>{
             assert.equal(first.status,'verification_required');
             const window=BrowserWindow.getAllWindows().find(w=>w!==parent && w.webContents.getURL().startsWith('https://'+api.sources[source].host));
             const id=window.id,requests=counter;
+            const js=expression=>window.webContents.executeJavaScript(expression);
+            // Exercise the interactive window's foreground timers without
+            // showing a test UI. Hidden Chromium tabs can defer lazy posters.
+            window.webContents.setBackgroundThrottling(false);
+            assert.equal(await js('document.querySelector("header").style.display'),'flex','background checks do not change the page');
+            const setMenu=window.setMenu.bind(window);
+            let menu;
+            window.setMenu=value=>{menu=value;setMenu(value);};
             const pending=browser.run(source+'-verify','search',search,true);
             await until(()=>browser.active.size===1);
+            await until(()=>js('document.querySelector("header").style.display==="none"'));
+            assert.equal(await js('["aside",".ads"].every(s=>!document.querySelector(s).offsetWidth) && ["input","#mock-human","#confirm","[role=alert]"].every(s=>document.querySelector(s).offsetWidth)'),true);
+            assert.equal(await js('sessionStorage.getItem("mock-approved")'),null);
+            await js('document.querySelector("input").focus();document.activeElement.value="123";');
+            const [compact,full]=menu.items[0].submenu.items;
+            full.click();
+            await until(()=>js('document.querySelector("header").style.display==="flex"'));
+            await delay(600);
+            assert.equal(await js('document.querySelector("header").style.getPropertyPriority("display")==="important" && !document.querySelector("[data-tw-verification-away]")'),true);
+            compact.click();
+            await until(()=>js('document.querySelector("header").style.display==="none"'));
+            assert.equal(await js('document.activeElement===document.querySelector("input") && document.activeElement.value==="123"'),true);
+            if(source==='pkavi') {
+                await js('document.querySelector("input").setAttribute("aria-describedby","message");document.body.insertAdjacentHTML("beforeend",\'<p id="message">输入四位数字</p>\')');
+                await js('document.body.insertAdjacentHTML("beforeend",\'<div id="late" class="ad-banner">广告</div><iframe title="验证滑块"></iframe>\')');
+                await until(()=>js('!document.getElementById("late").offsetWidth && document.querySelector("iframe").offsetWidth>0'));
+                assert.equal(await js('document.getElementById("message").offsetWidth>0'),true);
+                await js('document.querySelector("iframe").remove();document.querySelector("main").hidden=true');
+                await until(()=>js('document.querySelector("header").style.display==="flex"'));
+                await js('document.querySelector("main").hidden=false');
+                await until(()=>js('document.querySelector("header").style.display==="none"'));
+            }
             assert.equal((await picker.run(source+'-peer','search',search)).status,'busy');
             picker.cancelAll();
             assert.equal(browser.active.size,1,'picker teardown must not cancel a finder challenge');
             assert.equal((await browser.run(source+'-busy','search',search)).status,'busy');
             await window.webContents.executeJavaScript("document.getElementById('mock-human').click()",true);
             const success=await pending;
+            window.webContents.setBackgroundThrottling(true);
+            assert.equal(menu,null);
             assert.equal(success.status,'ok');assert.equal(success.results.length,1);
             if(['huarw','kanju'].includes(source))assert.equal(success.results[0].poster_url,'https://'+api.sources[source].host+'/poster.jpg','wait briefly for dynamic poster metadata, not image downloads');
             assert.equal(counter,requests,'interactive retry must not reload the challenge');

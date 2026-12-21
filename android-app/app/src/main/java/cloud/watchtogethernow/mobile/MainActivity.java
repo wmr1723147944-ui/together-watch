@@ -180,7 +180,7 @@ public final class MainActivity extends ComponentActivity {
     // playback. Replacing a video must not discard search/episode history.
     private WebView catalogWebView, originalFinderWebView;
     private CatalogMetadataController catalogMetadata;
-    private final CatalogMetadataController.Tabs metadataTabs=new CatalogMetadataController.Tabs();
+    private CatalogMetadataController.Tabs metadataTabs;
     private boolean originalFinderActive, backPending;
     private WebView roomWebView;
     private RoomPageController roomPage;
@@ -366,6 +366,7 @@ public final class MainActivity extends ComponentActivity {
         catalogueBackScript = readAsset("catalog-back.js");
         pageLayoutScript = readAsset("android-page-layout.js");
         verificationChoice = readAsset("verification-choice.js");
+        metadataTabs=new CatalogMetadataController.Tabs(readAsset("verification-focus.js"));
         catalogMetadata = new CatalogMetadataController(this,catalogWebView,videoContainer,catalogScript,
             readAsset("catalog-metadata-bridge.js"),SERVER_ORIGIN,
             () -> foreground && finding && !originalFinderActive,
@@ -3056,7 +3057,7 @@ public final class MainActivity extends ComponentActivity {
         finishPlayerHold(false);
         destroyed = true;
         if(catalogMetadata!=null)catalogMetadata.close();
-        metadataTabs.destroy();
+        if(metadataTabs!=null)metadataTabs.destroy();
         sessionActive = false;
         if(roomPage!=null)roomPage.close();
         ++bridgeGeneration;

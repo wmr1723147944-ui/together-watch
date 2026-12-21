@@ -12,6 +12,9 @@ import android.view.ViewGroup;
 import android.view.Window;
 import android.view.WindowManager;
 import android.widget.FrameLayout;
+import android.widget.CheckBox;
+import android.widget.LinearLayout;
+import android.widget.TextView;
 import android.webkit.CookieManager;
 import android.webkit.PermissionRequest;
 import android.webkit.RenderProcessGoneDetail;
@@ -39,7 +42,7 @@ final class CatalogMetadataController {
     private final Activity activity;
     private final WebView catalogue;
     private final ViewGroup queryHost;
-    private final String adapters,bridge,origin;
+    private final String adapters,bridge,origin,verificationFocus;
     private final BooleanSupplier enabled;
     private final Consumer<WebView> configure;
     private final Executor disk;
@@ -48,6 +51,8 @@ final class CatalogMetadataController {
     // jobs, never the tab or the finder that previously used it.
     static final class Tabs {
         final LinkedHashMap<String,Page> pages=new LinkedHashMap<>();
+        final String focusScript;
+        Tabs(String focusScript){this.focusScript=focusScript;}
         void destroy(){
             for(Page page:pages.values()){detach(page.view);page.view.destroy();}
             pages.clear();
@@ -66,7 +71,7 @@ final class CatalogMetadataController {
 
     CatalogMetadataController(Activity activity,WebView catalogue,ViewGroup queryHost,String adapters,String bridge,String origin,
                               BooleanSupplier enabled,Consumer<WebView> configure,Executor disk,Tabs tabs) {
-        pages=tabs.pages;
+        pages=tabs.pages;verificationFocus=tabs.focusScript;
         this.activity=activity;this.catalogue=catalogue;this.queryHost=queryHost;this.adapters=adapters;this.bridge=bridge;this.origin=origin;
         this.enabled=enabled;this.configure=configure;this.disk=disk;
         handler.post(ticker);
@@ -225,6 +230,7 @@ final class CatalogMetadataController {
         Runnable reload;
         Runnable playingFallback;
         boolean pageStarted;
+        boolean focusVerification=true;
         long emptySince;
         long verificationSince;
         long posterSince;
@@ -287,7 +293,25 @@ final class CatalogMetadataController {
             // Only an explicit catalogue button can open this dialog. Search
             // background requests never trigger a verification popup.
             String name=source.equals("xingchen")?"星辰影视":source.equals("pkavi")?"七味网":source.equals("kanju")?"看剧 AI":source.equals("huarw")?"华人影院":"233 动漫";
-            AlertDialog dialog=new AlertDialog.Builder(activity).setTitle("原站查询 · "+name)
+            LinearLayout header=new LinearLayout(activity);
+            header.setGravity(android.view.Gravity.CENTER_VERTICAL);
+            int inset=Math.round(12*activity.getResources().getDisplayMetrics().density);
+            header.setPadding(inset,0,inset,0);
+            TextView title=new TextView(activity);
+            title.setText("原站查询 · "+name);
+            title.setTextSize(16);
+            header.addView(title,new LinearLayout.LayoutParams(0,ViewGroup.LayoutParams.WRAP_CONTENT,1));
+            CheckBox focus=new CheckBox(activity);
+            focus.setText("只看验证");
+            focus.setChecked(true);
+            focus.setMinHeight(4*inset);
+            focus.setOnCheckedChangeListener((button,checked)->{
+                if(!current(job))return;
+                job.focusVerification=checked;
+                updateVerificationView(job,checked);
+            });
+            header.addView(focus);
+            AlertDialog dialog=new AlertDialog.Builder(activity).setCustomTitle(header)
                 .setView(page.view).setNegativeButton("取消",(d,w)->finish(job,status("cancelled"),true))
                 .setNeutralButton("显示键盘",null)
                 .setPositiveButton("已完成，继续",null).create();job.dialog=dialog;
@@ -333,6 +357,14 @@ final class CatalogMetadataController {
         Log.w(LOG_TAG,"read_timeout source="+job.req.optString("source"));
         finish(job,job.partial!=null?job.partial:status(job.lastStatus),true);
     }
+    private String focusCode(boolean enabled) {
+        return "try{("+verificationFocus+")("+enabled+");}catch(e){}";
+    }
+    private void updateVerificationView(Job job,boolean enabled) {
+        String at=job.page.view.getUrl();
+        if(job.interactive && CatalogMetadataPolicy.allowed(job.page.source,at))
+            job.page.view.evaluateJavascript("(()=>{if(location.href!=="+JSONObject.quote(at)+")return;"+focusCode(enabled)+"})()",null);
+    }
     private void read(Job job) {
         if(!current(job)){finish(job,status("cancelled"),true);return;}
         if(SystemClock.elapsedRealtime()>job.deadline){timeout(job);return;}
@@ -342,6 +374,7 @@ final class CatalogMetadataController {
         // shared adapter's bounded, public title/episode metadata is returned.
         // Metadata may already be present while slow images/ads keep the page loading.
         String code="(()=>{if(location.href!=="+JSONObject.quote(at)+" || !document.body)return null;"
+            +(job.interactive && job.focusVerification?focusCode(true):"")
             +adapters+";const a=window.TogetherWatchCatalogAdapters,r="+job.req+";return {expected:a.expectedPage(r,location.href),data:a.pollDirectory(document,r,"+JSONObject.quote(job.id)+")};})()";
         // WebView callbacks can be lost on renderer failure. Keep a deadline
         // watchdog, independent of the JavaScript callback.
@@ -411,6 +444,7 @@ final class CatalogMetadataController {
         // form unless the user chooses a different request.
         if("unavailable".equals(result.optString("status")))job.page.requested="";
         if(!job.page.dead) {
+            if(job.interactive)updateVerificationView(job,false);
             job.page.view.getSettings().setOffscreenPreRaster(false);
             job.page.view.evaluateJavascript("document.querySelectorAll('video,audio').forEach(v=>v.pause())",null);
             job.page.view.onPause();
