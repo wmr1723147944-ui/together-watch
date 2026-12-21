@@ -17,6 +17,34 @@ function harness(builtin=false,inline=false) {
     const agent=context.window.__twDesktopPlayer; agent.sample();
     return {v,agent,event:k=>listeners.get(k)?.(),intent:(name='pointerdown')=>docListeners.get(name)?.({isTrusted:true}),advance:n=>{now+=n;}};
 }
+test('Android app controls require a verified surface and keep the chosen rate until the next poll',async()=>{
+    assert.equal(harness().agent.control('attach'),false);
+    const h=harness(false,true);
+    assert.equal(h.agent.control('speed',1.5),false);
+    assert.ok(h.agent.control('attach'));
+    assert.equal(h.v.controls,false);
+    assert.ok(h.agent.control('speed',1.75));
+    h.agent.apply({id:1,type:'state',speed:1,playing:true,seek:false,time:0,issuedAt:100000});
+    assert.equal(h.v.playbackRate,1.75);
+    h.v.playbackRate=1;h.event('ratechange');
+    assert.equal(h.v.playbackRate,1.75);
+    assert.equal(h.agent.sample().events[0].speed,1.75);
+    h.agent.apply({id:2,type:'state',speed:1.25,playing:true,seek:false,time:0,issuedAt:100000});
+    assert.equal(h.v.playbackRate,1.25);
+    for(const action of ['pause','play']){
+        assert.ok(h.agent.control('toggle'));
+        await Promise.resolve();
+        const {events}=h.agent.sample();
+        assert.equal(events.length,1);
+        assert.equal(events[0].type,action);
+    }
+    assert.ok(h.agent.control('seek',32));
+    assert.equal(h.v.currentTime,32);
+    assert.equal(h.agent.sample().events[0].type,'seek');
+    assert.ok(h.agent.control('detach'));
+    assert.equal(h.v.controls,true);
+    assert.equal(h.agent.control('speed',2),false);
+});
 test('built-in: repair pitch and unsolicited speed without propagating the change',()=>{
     const h=harness(true);
     h.intent(); // Even an unrelated click must not count as choosing a rate.

@@ -36,6 +36,7 @@ final class NativePlayerController {
     private final DanmakuView danmaku;
     private final PlaybackHold hold = new PlaybackHold();
     private float selectedSpeed = 1f;
+    private boolean speedUnsent;
 
     // Only a menu choice or a room command changes the persistent speed.
     // Avoid restarting the audio processor on every position correction.
@@ -44,10 +45,12 @@ final class NativePlayerController {
         if (current.speed != speed || current.pitch != 1f)
             target.setPlaybackParameters(new PlaybackParameters(speed, 1f));
     }
-    private void chooseSpeed(float speed) {
+    float selectedSpeed() { return selectedSpeed; }
+    void chooseSpeed(float speed) {
         if (!Float.isFinite(speed) || speed < .25f || speed > 4f || player == null) return;
         endHold(false);
         selectedSpeed = speed;
+        speedUnsent = true;
         applyTempo(player, speed);
         event("speed");
     }
@@ -159,6 +162,7 @@ final class NativePlayerController {
         release();
         directOutput=direct;
         selectedSpeed=1f;
+        speedUnsent=false;
         session++;
         error = "";
         appliedCommand = 0;
@@ -318,6 +322,7 @@ final class NativePlayerController {
         endHold(false);
         pendingState = null;
         events = new JSONArray();
+        speedUnsent = false;
         if (player != null) player.pause();
     }
     void resumeLoading() {
@@ -334,7 +339,10 @@ final class NativePlayerController {
         // Accessibility / external player controls can interrupt a finger hold.
         // Never report its temporary rate as the room's permanent speed.
         if (hold.active) endHold(false);
-        pendingState = null;
+        // A speed tap during buffering must not cancel a queued play/seek.
+        if ("speed".equals(type)) {
+            if (pendingState != null) put(pendingState, "speed", selectedSpeed);
+        } else pendingState = null;
         if (events.length() >= 16) events = new JSONArray();
         JSONObject event = new JSONObject();
         put(event, "type", type); put(event, "time", player.getCurrentPosition() / 1000.0);
@@ -365,6 +373,7 @@ final class NativePlayerController {
         put(result, "error", error);
         put(result, "events", events);
         events = new JSONArray();
+        speedUnsent = false;
         return result;
     }
 
@@ -376,7 +385,10 @@ final class NativePlayerController {
         }
         if (!"state".equals(command.optString("type"))) return;
         long id = command.optLong("id");
-        if (id < appliedCommand) return;
+        if (id <= appliedCommand) return;
+        // The previous WebView poll can finish after a menu selection. Its
+        // transport still applies, but it cannot know the new rate yet.
+        if (speedUnsent) put(command, "speed", selectedSpeed);
         endHold(false);
         if (player.getPlaybackState() != Player.STATE_READY && player.getPlaybackState() != Player.STATE_ENDED) {
             pendingState = command;

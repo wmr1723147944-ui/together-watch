@@ -32,12 +32,13 @@ import static org.junit.Assert.*;
 public class PlayerControlsLayoutTest {
     private ComparePlayerView video;
     private PlayerControls controls;
+    private NativePlayerController engine;
     private boolean fullscreen;
 
     @Before public void setUp() {
         Activity app=Robolectric.buildActivity(Activity.class).setup().get();
         video=new ComparePlayerView(app);
-        NativePlayerController engine=new NativePlayerController(app,video,message->{},(reason,position)->{});
+        engine=new NativePlayerController(app,video,message->{},(reason,position)->{});
         controls=new PlayerControls(video,engine,new PlayerControls.Actions() {
             public void fullscreen(boolean value) { fullscreen=value; }
             public void step(EpisodePickerController.Step step) {}
@@ -155,6 +156,68 @@ public class PlayerControlsLayoutTest {
             assertTrue(controls.isShowing());
             for(String label:new String[]{"退出全屏","播放进度","画质增强","暂停","弹","倍速","选集","锁屏"})bounds(label);
         }
+    }
+
+    private void selectSpeed(String rate) {
+        Rect speed=bounds("倍速");
+        tap(speed.centerX(),speed.centerY());
+        Dialog sheet=ShadowDialog.getLatestDialog();
+        assertTrue(sheet.isShowing());
+        assertTrue(find(sheet.getWindow().getDecorView(),rate).performClick());
+        assertFalse(sheet.isShowing());
+    }
+
+    @Test public void oldPollCannotUndoSpeedButLaterRoomChangeStillWorks() throws Exception {
+        PlaybackParameters[] rate={PlaybackParameters.DEFAULT};
+        boolean[] playing={true};
+        Class<?> api=androidx.media3.exoplayer.ExoPlayer.class;
+        Player target=(Player)Proxy.newProxyInstance(api.getClassLoader(),new Class[]{api},
+            (proxy,method,args)->switch(method.getName()) {
+                case "getPlaybackParameters" -> rate[0];
+                case "setPlaybackParameters" -> {rate[0]=(PlaybackParameters)args[0];yield null;}
+                case "getPlaybackState" -> Player.STATE_READY;
+                case "getPlayWhenReady" -> playing[0];
+                case "setPlayWhenReady" -> {playing[0]=(boolean)args[0];yield null;}
+                case "getCurrentPosition", "getBufferedPosition" -> 5000L;
+                case "getDuration" -> 600000L;
+                case "getVideoSize" -> androidx.media3.common.VideoSize.UNKNOWN;
+                case "getPlayerError","addListener","removeListener" -> null;
+                case "isCommandAvailable","isCurrentMediaItemSeekable" -> true;
+                case "isCurrentMediaItemLive" -> false;
+                default -> throw new AssertionError(method.getName());
+            });
+        var field=NativePlayerController.class.getDeclaredField("player");
+        field.setAccessible(true);field.set(engine,target);
+        controls.bind(target);
+        layout(1080,1038);
+        selectSpeed("1.75×");
+        var command=new org.json.JSONObject().put("session",engine.gestureSession()).put("id",1)
+            .put("type","state").put("time",5).put("speed",1).put("playing",false);
+        engine.apply(command);
+        assertFalse(playing[0]);
+        assertEquals(1.75f,rate[0].speed,0);
+        assertEquals(1.75,engine.sample().getJSONArray("events").getJSONObject(0).getDouble("speed"),0);
+        engine.apply(command.put("id",2).put("speed",1.25));
+        assertEquals(1.25f,rate[0].speed,0);
+        assertEquals(1f,rate[0].pitch,0);
+    }
+
+    @Test public void verifiedWebVideoUsesSameSpeedMenuAndControlsOnRotation() throws Exception {
+        controls.bind(null);
+        java.util.List<String> sent=new java.util.ArrayList<>();
+        controls.bindSurface(new SurfacePlayback((action,value)->sent.add(action+":"+value)));
+        controls.surfaceSample(new org.json.JSONObject().put("active",true).put("playing",true)
+            .put("duration",1300).put("session","web-2-1").put("speed",1));
+        layout(1080,1038);
+        bounds("全屏");bounds("暂停");bounds("选集");
+        selectSpeed("1.5×");
+        assertEquals(java.util.Arrays.asList("attach:0.0","speed:1.5"),sent);
+        controls.setFullscreenButtonState(true);
+        layout(2362,1080);
+        bounds("退出全屏");bounds("1.5×");bounds("播放进度");bounds("画质增强");
+        controls.setFullscreenButtonState(false);
+        layout(1080,1038);
+        bounds("1.5×");bounds("全屏");
     }
 
     @Test public void pitchIsRepairedAndUnchangedSpeedIsNotReapplied() {

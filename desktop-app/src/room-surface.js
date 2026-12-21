@@ -75,7 +75,10 @@
             (video ? !el.mediaKeys && !el.__twEncrypted && !el.error && !el.srcObject && el.currentSrc===src : el.src===src)
             && framesInLayout().length===(video?0:1);
         surface={el,valid,clear(){
-            if(video)window.__twDesktopPlayer?.focus?.(false,false);
+            if(video){
+                window.__twDesktopPlayer?.control?.('detach');
+                window.__twDesktopPlayer?.focus?.(false,false);
+            }
             document.removeEventListener('play',pauseOther,true);
             for(const event of events)el.removeEventListener(event,invalidate);
             if(invalid)el.style.setProperty('visibility',priorVisibility,priority);
@@ -140,6 +143,7 @@
                 if(!surface || !surface.valid() || !last || id!==data.id)return;
                 const agent=window.__twDesktopPlayer;
                 if(data.type==='sample')port.postMessage({type:'sample',id,value:agent.sample()});
+                if(data.type==='control')agent.control(data.action,data.value);
                 if(data.type==='fullscreen')agent.focus(data.enabled===true,false,true);
                 if(data.type==='park')agent.park();
                 if(data.type==='apply'){
@@ -228,6 +232,12 @@
         return true;
     }
     window.__twSurface={prepare,probe,valid,stop,get remote(){return !!surface && !!link;},
+        control(action,value){
+            if(!valid() || !['attach','toggle','seek','speed'].includes(action))return false;
+            if(link)link.port.postMessage({type:'control',id:identity,action,value});
+            else return window.__twDesktopPlayer?.control(action,value)===true;
+            return true;
+        },
         fullscreen(enabled){
             if(!valid())return;
             if(link)link.port.postMessage({type:'fullscreen',id:identity,enabled:enabled===true});

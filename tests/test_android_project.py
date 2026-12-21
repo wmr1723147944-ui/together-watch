@@ -8,6 +8,20 @@ ANDROID = ROOT / "android-app"
 
 
 class AndroidProjectTests(unittest.TestCase):
+    def test_slow_scans_and_decoder_failures_do_not_open_original_site(self):
+        root = ANDROID / 'app/src/main/java/cloud/watchtogethernow/mobile'
+        activity = (root / 'MainActivity.java').read_text(encoding='utf-8')
+        auto = activity.split('private void startAssistedPlayback(', 1)[1].split('private void returnToWeb(', 1)[0]
+        self.assertIn('prepareWaitingVideo()', auto)
+        self.assertNotIn('returnToWeb(', auto)
+        failed = activity.split('if(webHandoff.fromPlayingWeb(', 1)[1].split('boolean exact=', 1)[0]
+        self.assertIn('retryCurrentSurface()', failed)
+        self.assertNotIn('returnToWeb(', failed)
+        self.assertIn('!failedHandoffUrl.equals(candidate.optString("url"))', activity)
+        surface = activity.split('private void tryRoomSurface()', 1)[1].split('private static boolean confirmedMedia', 1)[0]
+        self.assertLess(surface.index('!"true".equals(result)'), surface.index('preferWebThisPage=true'))
+        self.assertIn('bindSurfaceControls()', surface)
+
     def test_double_tap_uses_native_room_intent_and_excludes_other_gestures(self):
         root = ANDROID / 'app/src/main/java/cloud/watchtogethernow/mobile'
         activity = (root / 'MainActivity.java').read_text(encoding='utf-8')

@@ -161,11 +161,25 @@ async function run(){
     assert.ok(await child(bar+'?.offsetHeight>0'),'tap wakes the entire controls row');
     await js('window.__twSurface.fullscreen(false)');
     await until('return to embedded controls',()=>child('!document.querySelector("[data-tw-playback-bar]") && document.querySelector("video").controls'));
+    assert.equal(await js('window.__twSurface.control("attach")'),true);
+    assert.equal(await js('window.__twSurface.control("speed",1.75)'),true);
+    await until('Android speed reaches the remote decoder and the room',async()=>{
+        const report=await js(sample);
+        return report?.events?.some(e=>e.type==='speed' && e.speed===1.75) &&
+            await child('!document.querySelector("video").controls && document.querySelector("video").playbackRate===1.75');
+    });
+    const before=await child('document.querySelector("video").currentTime');
+    const started=Date.now();
+    await delay(850);
+    const speed=(await child('document.querySelector("video").currentTime')-before)*1000/(Date.now()-started);
+    assert.ok(speed>1.4 && speed<2.1,'measured video speed: '+speed);
+    console.log('PASS Android verified web playback: measured '+speed.toFixed(2)+'x, no duplicate controls.');
     const state={session:timing.session,id:1,type:'state',seek:true,time:25,playing:false,speed:1,issuedAt:Date.now()};
     await js('window.__twAndroidPage.apply('+JSON.stringify(state)+')');
     await until('room pause and seek hit the selected decoder',()=>child('document.querySelector("video").paused && Math.abs(document.querySelector("video").currentTime-25)<0.5'));
     await child('document.querySelector("video").src="/replacement.mp4"');
     await until('new media revokes the old room surface',async()=>await js(sample)===null);
+    assert.equal(await js('window.__twSurface.control("speed",2)'),false);
     await js('window.__twSurface.stop()');
     console.log('PASS Android bridge: extensionless feature, blob adoption, sync pause/seek and replacement revocation.');
     await js('document.querySelector("iframe").remove()');

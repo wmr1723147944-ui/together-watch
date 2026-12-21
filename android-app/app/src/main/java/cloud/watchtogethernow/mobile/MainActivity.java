@@ -110,6 +110,7 @@ public final class MainActivity extends ComponentActivity {
     private final PlaybackPreparation preparation=new PlaybackPreparation();
     private final PlaybackRecovery.PageRefresh playbackRefresh=new PlaybackRecovery.PageRefresh();
     private final NativeHandoff webHandoff = new NativeHandoff();
+    private String handoffUrl="", failedHandoffUrl="";
     private final PlaybackRequestHeaders playbackHeaders = new PlaybackRequestHeaders();
     private String handoffScript = "";
     private String lineRescue="", sourceFallback="";
@@ -305,8 +306,17 @@ public final class MainActivity extends ComponentActivity {
             recoveryPosition=position;
             if(peerStream!=null){peerFailed(peerStream);return;}
             if(webHandoff.fromPlayingWeb(videoPageGeneration,programRevision) && foreground && !finding && currentProgramPage()){
-                returnToWeb(true);
-                setStatus("内置播放器未能打开这条线路，已保留网页播放。");
+                // The old decoder may have stopped or changed episode. Restore
+                // it muted behind the gate, then verify the actual video again.
+                failedHandoffUrl=handoffUrl;
+                webHandoff.clear();
+                exitNativeFullscreen();
+                nativePlayerView.setVisibility(View.GONE);
+                videoWebView.setVisibility(View.VISIBLE);
+                videoWebView.evaluateJavascript(handoffScript+"('resume')",null);
+                retryCurrentSurface();
+                updateRoomControls();
+                setStatus("正在确认本集的兼容播放画面…");
                 return;
             }
             boolean exact=!finding && !awaitingEpisode && !protectedPage && programSelection!=null
@@ -326,7 +336,15 @@ public final class MainActivity extends ComponentActivity {
         });
         playerControls=new PlayerControls(nativePlayerView,nativePlayer,new PlayerControls.Actions(){
             @Override public void fullscreen(boolean fullscreen) {
+                if(roomSurface){
+                    if(fullscreen)enterWebFullscreen();else hideFullscreenVideo();
+                    return;
+                }
                 FullscreenRequest.apply(fullscreen,nativeFullscreen,MainActivity.this::enterNativeFullscreen,MainActivity.this::exitNativeFullscreen);
+            }
+            @Override public void webEnhancement(){chooseEnhancement();}
+            @Override public void refreshOverlay(){
+                if(webFullscreenDanmaku!=null)webFullscreenDanmaku.setVisibility(nativePlayer.danmakuEnabled()?View.VISIBLE:View.GONE);
             }
             @Override public void step(EpisodePickerController.Step step) { stepRoomEpisode(step); }
             @Override public void episodes() { showCurrentEpisodes(); }
@@ -482,8 +500,9 @@ public final class MainActivity extends ComponentActivity {
     }
 
     private void updatePlayerTitle() {
-        String title=nativeHistoryContext==null?"":nativeHistoryContext.optString("title");
-        String episode=nativeHistoryContext==null?"":nativeHistoryContext.optString("label");
+        JSONObject context=roomSurface?currentHistoryContext:nativeHistoryContext;
+        String title=context==null?"":context.optString("title");
+        String episode=context==null?"":context.optString("label");
         String caption=PlayerChrome.title(title,episode);
         playerControls.setTitle(caption);
         ((TextView)findViewById(R.id.navigationTitle)).setText(caption);
@@ -494,7 +513,12 @@ public final class MainActivity extends ComponentActivity {
         updateCatalogChrome();
         boolean watching=sessionActive && !finding;
         browserToolbar.setVisibility(watching?View.VISIBLE:View.GONE);
-        boolean nativeVideo=watching && nativePlayer.isActive() && videoContainer.getVisibility()==View.VISIBLE;
+        boolean nativeVideo=watching && (nativePlayer.isActive() || roomSurface) && videoContainer.getVisibility()==View.VISIBLE;
+        if(roomSurface){
+            playerControls.setVisibility(watching && playerControls.surface()!=null && playerControls.surface().active()?View.VISIBLE:View.GONE);
+            if(webFullscreenDanmaku!=null)
+                webFullscreenDanmaku.setVisibility(watching && nativePlayer.danmakuEnabled()?View.VISIBLE:View.GONE);
+        }
         TextView heading=findViewById(R.id.navigationTitle);
         heading.setVisibility(watching && !nativeVideo?View.GONE:View.VISIBLE);
         if(nativeVideo)updatePlayerTitle();else heading.setText("一起看");
@@ -598,7 +622,7 @@ public final class MainActivity extends ComponentActivity {
         roomInput.setText(room);
         sourcePageUrl = videoUrl;
         preferWebThisPage = false;
-        roomSurface=false;
+        if(roomSurface)clearSurface();
         protectedPage = false;
         discoveryPage = -1;
         sessionActive = true;
@@ -638,7 +662,7 @@ public final class MainActivity extends ComponentActivity {
     }
 
     private void stepRoomEpisode(EpisodePickerController.Step step) {
-        if(!sessionActive || !foreground || finding || requestBusy || ownerKey.isEmpty() || !nativePlayer.isActive() || !EpisodePickerController.supported(programSelection))return;
+        if(!sessionActive || !foreground || finding || requestBusy || ownerKey.isEmpty() || (!nativePlayer.isActive() && !roomSurface) || !EpisodePickerController.supported(programSelection))return;
         finishPlayerHold(false);
         episodePicker.step(programSelection,step);
     }
@@ -894,6 +918,7 @@ public final class MainActivity extends ComponentActivity {
     }
     private void retryCurrentProgram() {
         if(!sessionActive || finding || requestedPageUrl.isEmpty())return;
+        failedHandoffUrl="";
         attemptedPaths.clear();
         retriedSurface=false;
         if(preferWebThisPage && resolverPageReady && guardEpisodeMedia() && !protectedPage && currentProgramPage()){
@@ -914,6 +939,7 @@ public final class MainActivity extends ComponentActivity {
         openProgramPage(requestedPageUrl,true);
     }
     private void openProgramPage(String page,boolean recovering) {
+        failedHandoffUrl="";
         if(!recovering)attemptedPaths.clear();
         retriedSurface=false;
         stopPeer();peerTried=recovering;peerReload=false;
@@ -1081,7 +1107,7 @@ public final class MainActivity extends ComponentActivity {
     }
 
     private void sendPlayerDanmaku(String text) {
-        if(!sessionActive || !foreground || finding || !nativePlayer.isActive() || !trustedRoomPage()) {
+        if(!sessionActive || !foreground || finding || (!nativePlayer.isActive() && !roomSurface) || !trustedRoomPage()) {
             reportError("房间还没连上，稍后再发吧");
             return;
         }
@@ -1188,6 +1214,7 @@ public final class MainActivity extends ComponentActivity {
             String reason="adapter_error";
             try {if(result.length()>65536)throw new IOException("oversize");JSONObject raw=new JSONObject(result);sample=PlaybackBoundary.sample(raw,page);localSession=raw.optLong("session",-1);reason=raw.optString("reason","no_video");}catch(Exception ignored){}
             if(roomSurface) {
+                playerControls.surfaceSample(sample);
                 setStatus(sample.optBoolean("ready")?"兼容播放 · 已接上本集":"兼容播放 · 正在连接房间进度…");
             } else if(assisting() && preparation.assisting(page,android.os.SystemClock.elapsedRealtime())){
                 setStatus(sample.optBoolean("ready")?"网页播放 · 有可用线路时自动接回":"正在自动接回本集。若网页暂停，可点一下播放。");
@@ -1253,7 +1280,7 @@ public final class MainActivity extends ComponentActivity {
                     if(overlay!=null){
                         lastDanmakuPacket=overlay;if(webFullscreenDanmaku!=null)webFullscreenDanmaku.update(overlay);
                         if(nativePlayer.isActive())nativePlayer.overlay(overlay);
-                        else if(localSession>=0){
+                        else if(localSession>=0 && !roomSurface){
                             JSONObject pageOverlay=fullscreenView==null?overlay:new JSONObject().put("enabled",false).put("items",new JSONArray());
                             videoWebView.evaluateJavascript("window.__twAndroidPage?.overlay("+pageOverlay+")",null);
                         }
@@ -1539,7 +1566,8 @@ public final class MainActivity extends ComponentActivity {
                     if(guardEpisodeMedia() && (!featureCandidate(candidate) || discovery.optInt("longFormPlayers")!=1))continue;
                     if(!resolveFrameCandidate(candidate))continue;
                     rememberCandidate(candidate.optString("url"), candidate);
-                    if (featureCandidate(candidate) && mediaCandidates.containsKey(candidate.optString("url"))) active.add(candidate);
+                    if (featureCandidate(candidate) && mediaCandidates.containsKey(candidate.optString("url"))
+                        && !failedHandoffUrl.equals(candidate.optString("url"))) active.add(candidate);
                 }
                 readyWebSamples=!preferWebThisPage && active.isEmpty() && discovery.optInt("longFormPlayers")==1
                     && discovery.optInt("readyBlobPlayers")==1?Math.min(2,readyWebSamples+1):0;
@@ -1569,6 +1597,8 @@ public final class MainActivity extends ComponentActivity {
                         boolean advanced=assisting()?preparation.advancing(generation,url,playing,position)
                             :preparation.observe(url,playing,position);
                         if(advanced)openNative(url,position,true);
+                        else if(!playing && canAssist(false) && (embedded || discovery.optBoolean("surfaceReady")))
+                            tryRoomSurface();
                         else if(!playing)startAssistedPlayback(false);
                         return;
                     }
@@ -1597,12 +1627,39 @@ public final class MainActivity extends ComponentActivity {
             if(!preparation.assisting(videoPageGeneration,now) || webReadyPage==videoPageGeneration || !videoContainer.isShown())return;
         }else if(!preparingBuiltin() || !preparation.active(now) ||
             !WebViewFeature.isFeatureSupported(WebViewFeature.MUTE_AUDIO) || !WebViewCompat.isAudioMuted(videoWebView))return;
-        videoWebView.evaluateJavascript(surfaceScript+"window.__twSurface?.prepare("+programJson(programSelection)+","+revealed+")",null);
+        // Allow a single retry of an interrupted start even when the page
+        // stays muted behind the gate. A denied play still needs a user tap.
+        boolean retry=revealed || preparation.needsHelp(now);
+        videoWebView.evaluateJavascript(surfaceScript+"window.__twSurface?.prepare("+programJson(programSelection)+","+retry+")",null);
     }
     private void clearSurface(){
         if(fullscreenView!=null && fullscreenView==videoWebView)hideFullscreenVideo();
+        if(playerControls!=null && playerControls.surface()!=null){
+            playerDoubleTap.reset();
+            playerControls.bindSurface(null);
+            ((ViewGroup)playerControls.getParent()).removeView(playerControls);
+            nativePlayerView.installControls(playerControls);
+            playerControls.setVisibility(View.VISIBLE);
+            removeWebOverlay();
+        }
         roomSurface=false;
         if(videoWebView!=null)videoWebView.evaluateJavascript("window.__twSurface?.stop()",null);
+    }
+    private void placeSurfaceControls(boolean full){
+        FrameLayout host=full?fullscreenContainer:videoContainer;
+        ((ViewGroup)playerControls.getParent()).removeView(playerControls);
+        removeWebOverlay();
+        addWebOverlay(host);
+        host.addView(playerControls,new FrameLayout.LayoutParams(-1,-1));
+        playerControls.setFullscreenButtonState(full);
+    }
+    private void bindSurfaceControls(){
+        final int page=videoPageGeneration;
+        playerControls.bindSurface(new SurfacePlayback((action,value)->{
+            if(page!=videoPageGeneration || !roomSurface || finding || !foreground || destroyed)return;
+            videoWebView.evaluateJavascript("window.__twSurface?.control("+js(action)+","+value+")",null);
+        }));
+        placeSurfaceControls(false);
     }
     private void retryCurrentSurface(){
         cancelHandoff();++videoPageGeneration;
@@ -1621,12 +1678,13 @@ public final class MainActivity extends ComponentActivity {
         final String p="{source:"+js(programSelection.source)+",item:"+js(programSelection.item)+",episode:"+js(programSelection.episode)+"}";
         videoWebView.evaluateJavascript(surfaceScript+"window.__twSurface?.probe("+p+")",result->{
             if(!"true".equals(result) || page!=videoPageGeneration || revision!=programRevision || destroyed)return;
-            if(!preparingBuiltin() || !currentProgramPage() || protectedPage || awaitingEpisode ||
+            if(!preparingBuiltin() || !currentProgramPage() || protectedPage || awaitingEpisode || episodePicker.isOpen() ||
                 nativeHandoffPage==page || activeCandidateCount>0 || !preparation.active(android.os.SystemClock.elapsedRealtime())){clearSurface();return;}
             ++videoPageGeneration;
             roomSurface=true;preferWebThisPage=true;readyWebSamples=0;
             preparation.stop();
             resumeMediaPage(videoWebView,true);
+            bindSurfaceControls();
             applyWebPicture(false);
             watchForNative();
             showVideoTab();setStatus("兼容播放 · 已接上当前视频");
@@ -1745,6 +1803,7 @@ public final class MainActivity extends ComponentActivity {
         hideFullscreenVideo();
         destroyCompanion();
         if(resolverPageReady && (programRevision==0 || currentProgramPage())) {
+            handoffUrl=url;
             webHandoff.begin(videoPageGeneration,programRevision,fromWeb);
             videoWebView.evaluateJavascript(handoffScript+(fromWeb?"('handoff')":"('hold')"),null);
         }
@@ -1766,6 +1825,7 @@ public final class MainActivity extends ComponentActivity {
         if(peerStream!=null)peerDecoded=true;
         if(destroyed || !sessionActive || finding || !nativePlayer.isActive())return;
         if(!webHandoff.commit(videoPageGeneration,programRevision))return;
+        handoffUrl=failedHandoffUrl="";
         ++videoPageGeneration;
         // Only a decoded native frame permits disposing the fallback document.
         videoWebView.loadUrl("about:blank");
@@ -1789,20 +1849,11 @@ public final class MainActivity extends ComponentActivity {
     }
     private void startAssistedPlayback(boolean decoderPending){
         if(!canAssist(decoderPending))return;
-        final int page=videoPageGeneration;
-        final long revision=programRevision;
-        String p="{source:"+js(programSelection.source)+",item:"+js(programSelection.item)+",episode:"+js(programSelection.episode)+"}";
-        videoWebView.evaluateJavascript(surfaceScript+"window.__twSurface?.mayAssist("+p+")",result->{
-            if(!"true".equals(result) || page!=videoPageGeneration || revision!=programRevision || !canAssist(decoderPending))return;
-            returnToWeb();
-            watchForNative();
-            setStatus("正在自动接回本集。若网页暂停，可点一下播放。");
-        });
+        // Time spent scanning is not evidence of a playable video. Retry
+        // behind the gate; only a verified surface can replace it automatically.
+        prepareWaitingVideo();
     }
     private void returnToWeb() {
-        returnToWeb(false);
-    }
-    private void returnToWeb(boolean resumeHandoff) {
         preparation.cancelAssist();
         if(!sessionActive || finding || requestedPageUrl.isEmpty())return;
         clearSurface();
@@ -1822,7 +1873,6 @@ public final class MainActivity extends ComponentActivity {
         videoWebView.setVisibility(View.VISIBLE);
         preferWebThisPage = true;
         mainHandler.removeCallbacks(prepareTick);
-        if(keepPage && resumeHandoff)videoWebView.evaluateJavascript(handoffScript+"('resume')",null);
         resumeMediaPage(videoWebView,true);
         if(keepPage){
             readyWebSamples=0;showVideoTab();
@@ -1867,7 +1917,7 @@ public final class MainActivity extends ComponentActivity {
             !resolverPageReady?(expired?"播放页加载超时，可以重新识别或换源。":"正在加载本集的播放页 · "+videoWebView.getProgress()+"%"):
             awaitingEpisode?(expired?"未能确认所选集数，未切换到其他视频。":"正在核对所选集数…"):
             expired?(mediaCandidates.isEmpty()?(scanDiagnostic.isEmpty()?"没有识别到可内置播放的视频。":scanDiagnostic):"找到了视频线路，但无法确定哪条是正片。可点「选线路」。"):
-            canAssist(false) && mediaCandidates.isEmpty()?"正在尝试网页播放，识别到本集后会自动接回…":
+            canAssist(false) && mediaCandidates.isEmpty()?"正在检查本集画面，确认后自动播放…":
             "正在识别本集的视频（还剩 "+preparation.secondsLeft(android.os.SystemClock.elapsedRealtime())+" 秒）…";
         ((TextView)playbackGate.findViewById(R.id.gateMessage)).setText(note);
         if((expired || webReady) && foreground)setStatus(webReady?"网页播放器已就绪，可直接继续本集。":note);
@@ -1932,7 +1982,8 @@ public final class MainActivity extends ComponentActivity {
         if(sessionActive && !finding)updatePlaybackStatus();
     }
     private void updatePlaybackStatus() {
-        boolean ready=nativePlayer!=null && nativePlayer.isActive() && statusText.getText().toString().startsWith("内置播放已就绪");
+        boolean ready=nativePlayer!=null && nativePlayer.isActive() && statusText.getText().toString().startsWith("内置播放已就绪")
+            || roomSurface && statusText.getText().toString().startsWith("兼容播放 · 已接上");
         statusText.setVisibility(ready?View.GONE:View.VISIBLE);
     }
 
@@ -2116,7 +2167,7 @@ public final class MainActivity extends ComponentActivity {
             super.onPageStarted(view, url, favicon);
             if(roomSurface){
                 if(fullscreenView==videoWebView)hideFullscreenVideo();
-                roomSurface=false;preferWebThisPage=false;
+                clearSurface();preferWebThisPage=false;
                 readyWebSamples=0;mediaCandidates.clear();
                 preparation.start(android.os.SystemClock.elapsedRealtime());
                 prepareMutedPage();
@@ -2246,7 +2297,7 @@ public final class MainActivity extends ComponentActivity {
 
         @Override
         public void onShowCustomView(View view, CustomViewCallback callback) {
-            if(!finding && !preferWebThisPage){callback.onCustomViewHidden();return;}
+            if(!finding && (!preferWebThisPage || roomSurface)){callback.onCustomViewHidden();return;}
             showFullscreenVideo(view, callback);
         }
 
@@ -2455,7 +2506,8 @@ public final class MainActivity extends ComponentActivity {
             holdTouchTarget=fullscreenView!=null?fullscreenView:holdNativeMode?nativePlayerView:videoWebView;
             touchCandidate=foreground && sessionActive && !finding && !awaitingEpisode && (holdNativeMode || !videoLoading)
                 && containsTouch(holdTouchTarget,holdX,holdY) && !containsTouch(fullscreenControls,holdX,holdY)
-                && !(holdNativeMode && touchesPlayerControl(nativePlayerView,holdX,holdY));
+                && !(holdNativeMode && touchesPlayerControl(nativePlayerView,holdX,holdY))
+                && !(roomSurface && touchesPlayerControl(playerControls,holdX,holdY));
             if(touchCandidate) {
                 int[] location=new int[2];holdTouchTarget.getLocationOnScreen(location);
                 holdNx=(holdX-location[0])/Math.max(1,holdTouchTarget.getWidth());
@@ -2474,6 +2526,10 @@ public final class MainActivity extends ComponentActivity {
             }
             doubleTapEligible=touchCandidate && holdNativeMode;
             doubleTapSession=holdNativeMode?nativePlayer.gestureSession():-1;
+            if(touchCandidate && roomSurface && playerControls.surface()!=null && playerControls.surface().active()){
+                doubleTapEligible=true;
+                doubleTapSession=playerControls.surface().session();
+            }
             if(!doubleTapEligible)playerDoubleTap.reset();
             if(touchCandidate) {
                 final int token=holdToken;
@@ -2520,7 +2576,9 @@ public final class MainActivity extends ComponentActivity {
             boolean consumed=playerTouchConsumed, tap=touchCandidate;
             boolean doubleTap=false;
             int tapSession=nativePlayer!=null?nativePlayer.gestureSession():-1;
-            if(tap && doubleTapEligible && holdNativeMode && doubleTapSession==tapSession && !consumed && !holdRequested && !holdGestureActive
+            SurfacePlayback web=playerControls==null?null:playerControls.surface();
+            if(web!=null)tapSession=web.session();
+            if(tap && doubleTapEligible && (holdNativeMode || web!=null) && doubleTapSession==tapSession && !consumed && !holdRequested && !holdGestureActive
                 && Math.hypot(event.getRawX()-holdX,event.getRawY()-holdY)<=ViewConfiguration.get(this).getScaledTouchSlop())
                 doubleTap=playerDoubleTap.tap(tapSession,event.getDownTime(),event.getEventTime(),event.getRawX(),event.getRawY(),
                     ViewConfiguration.getDoubleTapTimeout(),ViewConfiguration.get(this).getScaledDoubleTapSlop());
@@ -2533,7 +2591,8 @@ public final class MainActivity extends ComponentActivity {
             if(doubleTap){
                 MotionEvent cancel=MotionEvent.obtain(event);cancel.setAction(MotionEvent.ACTION_CANCEL);
                 super.dispatchTouchEvent(cancel);cancel.recycle();
-                if(nativePlayer.gestureToggle(tapSession))playerControls.show();
+                if(web!=null){web.toggle();playerControls.show();}
+                else if(nativePlayer.gestureToggle(tapSession))playerControls.show();
                 return true;
             }
             // The view may have been reattached or covered during rotation.
@@ -2548,7 +2607,7 @@ public final class MainActivity extends ComponentActivity {
                 return true;
             }
             boolean handled=super.dispatchTouchEvent(event);
-            if(tap && fullscreenView!=null) {
+            if(tap && fullscreenView!=null && !roomSurface) {
                 if(fullscreenControls!=null && fullscreenControls.getVisibility()==View.VISIBLE)hideFullscreenUi.run();
                 else showFullscreenControls();
             }
@@ -2681,11 +2740,22 @@ public final class MainActivity extends ComponentActivity {
         ));
         fullscreenContainer.setVisibility(View.VISIBLE);
         enterImmersive();
-        if(view==videoWebView)videoWebView.evaluateJavascript("window.__twSurface?.fullscreen(true)",null);
-        webFullscreenDanmaku=new DanmakuView(this,()->danmakuTime+(danmakuPlaying?Math.min(1.5,(android.os.SystemClock.elapsedRealtime()-danmakuSampleAt)/1000.0)*danmakuSpeed:0),()->0);
-        fullscreenContainer.addView(webFullscreenDanmaku,new FrameLayout.LayoutParams(-1,-1));
-        webFullscreenDanmaku.update(lastDanmakuPacket);
+        if(view==videoWebView && roomSurface){placeSurfaceControls(true);return;}
+        addWebOverlay(fullscreenContainer);
         addWebFullscreenControls();
+    }
+
+    private void addWebOverlay(FrameLayout host){
+        webFullscreenDanmaku=new DanmakuView(this,()->danmakuTime+(danmakuPlaying?Math.min(1.5,(android.os.SystemClock.elapsedRealtime()-danmakuSampleAt)/1000.0)*danmakuSpeed:0),()->0);
+        host.addView(webFullscreenDanmaku,new FrameLayout.LayoutParams(-1,-1));
+        webFullscreenDanmaku.setVisibility(nativePlayer.danmakuEnabled() && !finding?View.VISIBLE:View.GONE);
+        webFullscreenDanmaku.update(lastDanmakuPacket);
+    }
+    private void removeWebOverlay(){
+        if(webFullscreenDanmaku==null)return;
+        webFullscreenDanmaku.update(null);
+        ((ViewGroup)webFullscreenDanmaku.getParent()).removeView(webFullscreenDanmaku);
+        webFullscreenDanmaku=null;
     }
 
     private void hideFullscreenVideo() {
@@ -2693,10 +2763,10 @@ public final class MainActivity extends ComponentActivity {
         finishPlayerHold(false);
         fullscreenContainer.removeView(fullscreenView);
         if(fullscreenView==videoWebView){
-            videoWebView.evaluateJavascript("window.__twSurface?.fullscreen(false)",null);
             videoContainer.addView(videoWebView,0,new FrameLayout.LayoutParams(-1,-1));
         }
-        if(webFullscreenDanmaku!=null){webFullscreenDanmaku.update(null);fullscreenContainer.removeView(webFullscreenDanmaku);webFullscreenDanmaku=null;}
+        if(roomSurface && fullscreenView==videoWebView)placeSurfaceControls(false);
+        else removeWebOverlay();
         removeFullscreenControls();
         fullscreenContainer.setVisibility(View.GONE);
         fullscreenView = null;
@@ -2841,7 +2911,7 @@ public final class MainActivity extends ComponentActivity {
         if(!focused) { finishPlayerHold(false);mainHandler.removeCallbacks(hideFullscreenUi);hideFullscreenUi.run(); }
         if (focused && (nativeFullscreen || fullscreenView != null)) {
             applyImmersive(true);
-            if(nativeFullscreen)playerControls.show();else showFullscreenControls();
+            if(nativeFullscreen || roomSurface)playerControls.show();else showFullscreenControls();
         }
     }
 

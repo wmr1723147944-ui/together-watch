@@ -32,15 +32,18 @@ final class PlayerPanel {
     private final ComparePlayerView video;
     private final NativePlayerController engine;
     private final PlayerControls.Actions actions;
+    private final PlayerControls controls;
+    private SurfacePlayback surface;
     private boolean fullscreen;
     private Dialog dialog;
     private LinearLayout content;
     private int session;
 
-    PlayerPanel(ComparePlayerView video,NativePlayerController engine,PlayerControls.Actions actions) {
+    PlayerPanel(ComparePlayerView video,NativePlayerController engine,PlayerControls.Actions actions,PlayerControls controls) {
         this.video=video;
         this.engine=engine;
         this.actions=actions;
+        this.controls=controls;
     }
     void setFullscreen(boolean value) {
         dismiss();
@@ -55,6 +58,14 @@ final class PlayerPanel {
     }
     void settings(PlayerChrome layout) {
         start("播放设置");
+        if(surface!=null){
+            note("兼容播放 · 清晰度和音轨由来源提供");
+            option("本机画质增强",false,this::enhancement);
+            option("房间倍速",false,this::speed);
+            if(!layout.composer)option("发一条弹幕",false,this::compose);
+            open(false);
+            return;
+        }
         note(engine.streamInfo());
         if(layout.autoNext)option("自动连播  ·  "+(engine.autoNext()?"已开启":"已关闭"),engine.autoNext(),()->{
             engine.setAutoNext(!engine.autoNext());
@@ -74,14 +85,19 @@ final class PlayerPanel {
     void speed() {
         start("播放倍速");
         note("调整后会同步给房间里的其他人");
-        float current=video.getPlayer().getPlaybackParameters().speed;
+        float current=surface==null?engine.selectedSpeed():surface.speed;
         for(float rate:new float[]{.5f,.75f,1f,1.25f,1.5f,1.75f,2f}) {
             option(PlayerChrome.rate(rate)+(rate==1?"  ·  正常速度":""),Math.abs(current-rate)<.001f,
-                ()->video.getPlayer().setPlaybackSpeed(rate));
+                ()->{
+                    if(surface==null)engine.chooseSpeed(rate);
+                    else surface.chooseSpeed(rate);
+                    controls.show();
+                });
         }
         open(false);
     }
     void enhancement() {
+        if(controls.surface()!=null){actions.webEnhancement();return;}
         start("本机画质增强");
         note("Anime4K  ·  只处理本机画面，不改变片源分辨率");
         for(int i=0;i<AnimeEnhancement.LABELS.length;i++) {
@@ -191,7 +207,9 @@ final class PlayerPanel {
         content=null;
     }
     private boolean valid() {
-        return dialog!=null && dialog.isShowing() && engine.isActive() && session==engine.gestureSession();
+        return dialog!=null && dialog.isShowing() && surface==controls.surface() &&
+            (surface==null?engine.isActive() && session==engine.gestureSession()
+                         :surface.active() && session==surface.session());
     }
     private int dp(int n){return Math.round(n*video.getResources().getDisplayMetrics().density);}
     private TextView line(String label,int size,int color) {
@@ -220,7 +238,8 @@ final class PlayerPanel {
 
     private void start(String title) {
         dismiss();
-        session=engine.gestureSession();
+        surface=controls.surface();
+        session=surface==null?engine.gestureSession():surface.session();
         dialog=new Dialog(video.getContext(),android.R.style.Theme_Material_NoActionBar);
         dialog.requestWindowFeature(Window.FEATURE_NO_TITLE);
         dialog.setCanceledOnTouchOutside(true);
@@ -252,7 +271,7 @@ final class PlayerPanel {
         if(typing)window.setSoftInputMode(WindowManager.LayoutParams.SOFT_INPUT_STATE_ALWAYS_VISIBLE
             |WindowManager.LayoutParams.SOFT_INPUT_ADJUST_RESIZE);
         dialog.show();
-        window.setLayout(fullscreen?Math.min(dp(340),video.getWidth()):-1,fullscreen?-1:-2);
+        window.setLayout(fullscreen?Math.min(dp(340),controls.getWidth()):-1,fullscreen?-1:-2);
         if(fullscreen)WindowCompat.getInsetsController(window,scroll).hide(WindowInsetsCompat.Type.systemBars());
         scroll.setOnApplyWindowInsetsListener((view,insets)->{
             var safe=WindowInsetsCompat.toWindowInsetsCompat(insets,view).getInsets(

@@ -7,10 +7,10 @@
     // A decoder's temporary clock (including live catch-up) isn't a user
     // speed selection. Never put that clock in room snapshots.
     const builtin = !!window.__twBuiltin;
-    let selectedRate = 1;
+    let selectedRate = 1, appControls = false;
     const inlineToken = () => document.documentElement?.getAttribute?.('data-tw-inline-mode');
     function manualRate() {
-        if (builtin || focused?.bar || Date.now() > userUntil) return false;
+        if (builtin || appControls || focused?.bar || Date.now() > userUntil) return false;
         // In a cropped view the only remaining menu is the browser's own.
         // A tap anywhere else is not permission to relay a site's catch-up rate.
         return !inlineToken() || (video.controls && document.activeElement===video &&
@@ -29,7 +29,7 @@
         else preservePitch();
     }
     function seekTo(time) {
-        if (!(builtin || focused?.bar) || !video || !Number.isFinite(time) || !Number.isFinite(video.duration)) return false;
+        if (!(builtin || appControls || focused?.bar) || !video || !Number.isFinite(time) || !Number.isFinite(video.duration)) return false;
         endHold(false, false);
         pending = null;
         const target = Math.max(0, Math.min(time, video.duration));
@@ -42,7 +42,7 @@
         return true;
     }
     function chooseSpeed(rate) {
-        if (!(builtin || focused?.bar) || !video || !Number.isFinite(rate) || rate < .25 || rate > 4) return false;
+        if (!(builtin || appControls || focused?.bar) || !video || !Number.isFinite(rate) || rate < .25 || rate > 4) return false;
         endHold(false);
         if (rate !== selectedRate) {
             selectedRate = rate;
@@ -50,6 +50,37 @@
             events.push({type:'speed', time:video.currentTime, speed:rate});
             if (events.length > 16) events.shift();
         }
+        return true;
+    }
+    // Only a verified video-only surface can opt into the Android overlay.
+    // It sends explicit gestures, not browser focus or synthetic DOM clicks.
+    function control(action, value) {
+        const mark = inlineToken();
+        if (!mark) return false;
+        if (action === 'attach') bindInline(mark);
+        if (!video || video.getAttribute('data-tw-inline') !== mark) return false;
+        if (action === 'attach' || action === 'detach') {
+            appControls = action === 'attach';
+            video.controls = !appControls;
+            return true;
+        }
+        if (!appControls) return false;
+        if (action === 'speed') return chooseSpeed(value);
+        if (action === 'seek') return seekTo(value);
+        if (action !== 'toggle') return false;
+        endHold(false);
+        const target = video, session = serial;
+        const record = type => {
+            if (!appControls || target !== video || session !== serial) return;
+            blocked = false;
+            events.push({type,time:target.currentTime,speed:selectedRate});
+            if (events.length > 16) events.shift();
+        };
+        if (target.paused || target.ended) {
+            target.play().then(() => record('play')).catch(() => {
+                if (target === video && session === serial) blocked = true;
+            });
+        } else { target.pause(); record('pause'); }
         return true;
     }
     const videos = root => {
@@ -63,7 +94,7 @@
         endHold(false, false);
         if (focused) focus(false, false);
         for (const remove of cleanup) remove();
-        cleanup = []; video = next; serial++; events = []; pending = null; appliedCommand = 0;
+        cleanup = []; video = next; serial++; events = []; pending = null; appliedCommand = 0; appControls = false;
         if (!video) return;
         userUntil = holdMuteUntil = 0;
         selectedRate = 1;
@@ -77,6 +108,7 @@
         for (const [name, type] of [['play','play'],['pause','pause'],['seeked','seek'],['ratechange','speed']]) {
             listen(video, name, () => {
                 checkRate();
+                if (appControls) return;
                 if (type === 'speed' && (!manualRate() || video.playbackRate === selectedRate)) return;
                 if ((builtin || focused?.bar) && type === 'seek') return;
                 if (holding || (Date.now() < holdMuteUntil && (type === 'speed' || type === 'seek'))) return;
@@ -103,7 +135,7 @@
         if(mark)bindInline(mark);
         else if (!video?.isConnected || !area(video)) bind(videos(document).filter(v => area(v)).sort((a,b) => area(b)-area(a))[0] || null);
         if (!video) return null;
-        if(mark && !focused?.bar && !video.controls) video.controls=true;
+        if(mark && !focused?.bar && video.controls === appControls) video.controls=!appControls;
         checkRate();
         if (holding && video.ended) endHold(true);
         else if (holding && (video.paused || video.readyState < 3 || Math.abs(video.playbackRate-holding.boosted)>.01)) endHold(false);
@@ -129,7 +161,7 @@
         if (Number.isFinite(video.duration) && video.duration > 0) time = Math.min(time, video.duration);
         pending = command.seek ? { time, at: Date.now(), playing: command.playing, speed: command.speed } : null;
         if (command.seek) video.currentTime = time;
-        selectedRate = command.speed;
+        if (!appControls || !events.some(e=>e.type==='speed')) selectedRate = command.speed;
         setRate(selectedRate);
         if (command.playing) {
             if (video.paused || video.ended) video.play().then(() => { blocked = false; }).catch(() => { blocked = true; pending = null; });
@@ -298,5 +330,5 @@
         endHold(false);
         video?.pause();
     }
-    window.__twDesktopPlayer = { sample, apply, chooseSpeed, seekTo, focus, canHold, beginHold, endHold, park, overlay(data) { window.__twDanmakuOverlay?.set(video,data); } };
+    window.__twDesktopPlayer = { sample, apply, control, chooseSpeed, seekTo, focus, canHold, beginHold, endHold, park, overlay(data) { window.__twDanmakuOverlay?.set(video,data); } };
 })();

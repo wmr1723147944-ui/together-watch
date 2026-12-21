@@ -28,6 +28,8 @@ final class PlayerControls extends FrameLayout {
         void step(EpisodePickerController.Step step);
         void episodes();
         void send(String text);
+        default void webEnhancement() {}
+        default void refreshOverlay() {}
     }
     static final int ACCENT=0xffdfbdff;
     private final ComparePlayerView video;
@@ -43,6 +45,7 @@ final class PlayerControls extends FrameLayout {
         @Override public void onEvents(Player source,Player.Events events) { render(); }
     };
     private Player player;
+    private SurfacePlayback surface;
     private boolean fullscreen, locked, showing, canStep, canPick, touching;
     private int scrubSession=-1;
     private PlayerChrome layout;
@@ -51,7 +54,7 @@ final class PlayerControls extends FrameLayout {
         super(video.getContext());
         this.video=video;
         this.engine=engine;
-        panel=new PlayerPanel(video,engine,actions);
+        panel=new PlayerPanel(video,engine,actions,this);
         setContentDescription("显示或隐藏播放控制栏");
         setOnClickListener(v->{if(showing)hide();else show();});
 
@@ -87,7 +90,7 @@ final class PlayerControls extends FrameLayout {
         bottom.addView(seek,new LinearLayout.LayoutParams(-1,dp(36)));
         timeline.addListener(new TimeBar.OnScrubListener() {
             @Override public void onScrubStart(TimeBar bar,long position) {
-                scrubSession=engine.gestureSession();
+                scrubSession=surface==null?engine.gestureSession():surface.session();
                 removeCallbacks(timeout);
                 elapsed.setTextColor(ACCENT);
                 onScrubMove(bar,position);
@@ -99,7 +102,10 @@ final class PlayerControls extends FrameLayout {
                 int session=scrubSession;
                 scrubSession=-1;
                 elapsed.setTextColor(0xffffffff);
-                if(!canceled && session>=0 && showing && !locked)engine.gestureSeek(session,position/1000.0);
+                if(!canceled && session>=0 && showing && !locked) {
+                    if(surface!=null)surface.seek(session,position);
+                    else engine.gestureSeek(session,position/1000.0);
+                }
                 render();
                 scheduleHide();
             }
@@ -107,7 +113,10 @@ final class PlayerControls extends FrameLayout {
 
         LinearLayout buttons=row();
         previous=icon(buttons,R.drawable.player_previous,"上一集",()->actions.step(EpisodePickerController.Step.PREVIOUS));
-        play=icon(buttons,R.drawable.player_play,"播放",()->engine.gestureToggle(engine.gestureSession()));
+        play=icon(buttons,R.drawable.player_play,"播放",()->{
+            if(surface!=null)surface.toggle();
+            else engine.gestureToggle(engine.gestureSession());
+        });
         next=icon(buttons,R.drawable.player_next,"下一集",()->actions.step(EpisodePickerController.Step.NEXT));
         buttons.addView(new View(getContext()),new LinearLayout.LayoutParams(0,1,1));
         composer=action(null,"发条弹幕",panel::compose);
@@ -115,6 +124,7 @@ final class PlayerControls extends FrameLayout {
         composer.setBackground(ripple(0x38ffffff));
         danmaku=action(buttons,"弹",()->{
             engine.setDanmakuEnabled(!engine.danmakuEnabled());
+            actions.refreshOverlay();
             updateDanmaku();
             danmakuFeedback();
         });
@@ -186,6 +196,22 @@ final class PlayerControls extends FrameLayout {
         }
     }
     void setTitle(String text){ title.setText(text); }
+    void bindSurface(SurfacePlayback playback) {
+        hide();
+        locked=false;
+        panel.dismiss();
+        surface=playback;
+    }
+    SurfacePlayback surface(){ return surface; }
+    void surfaceSample(org.json.JSONObject sample) {
+        if(surface==null)return;
+        if(surface.update(sample)) {
+            panel.dismiss();
+            scrubSession=-1;
+            setVisibility(VISIBLE);
+            show();
+        } else render();
+    }
     void setFullscreenButtonState(boolean value) {
         fullscreen=value;
         locked=false;
@@ -243,27 +269,29 @@ final class PlayerControls extends FrameLayout {
     }
     private void render() {
         removeCallbacks(tick);
-        if(!showing || locked || player==null)return;
-        boolean playing=player.getPlayWhenReady() && player.getPlaybackState()!=Player.STATE_ENDED;
+        if(!showing || locked || (player==null && surface==null))return;
+        boolean ended=surface==null && player.getPlaybackState()==Player.STATE_ENDED;
+        boolean playing=surface!=null?surface.playing:player.getPlayWhenReady() && !ended;
         play.setImageResource(playing?R.drawable.player_pause:R.drawable.player_play);
-        play.setContentDescription(playing?"暂停":player.getPlaybackState()==Player.STATE_ENDED?"重播":"播放");
-        float speedValue=player.getPlaybackParameters().speed;
+        play.setContentDescription(playing?"暂停":ended?"重播":"播放");
+        float speedValue=surface!=null?surface.speed:player.getPlaybackParameters().speed;
         speed.setText(speedValue==1?"倍速":PlayerChrome.rate(speedValue));
         speed.setContentDescription("播放倍速，当前 "+PlayerChrome.rate(speedValue));
-        long length=player.getDuration(), position=player.getCurrentPosition();
+        long length=surface!=null?surface.duration:player.getDuration();
+        long position=surface!=null?surface.position:player.getCurrentPosition();
         if(scrubSession<0) {
             elapsed.setText(PlayerChrome.clock(position));
             duration.setText(length>0?PlayerChrome.clock(length):"--:--");
             timeline.setDuration(length);
             timeline.setPosition(position);
-            timeline.setBufferedPosition(player.getBufferedPosition());
-            timeline.setEnabled(engine.gestureSeekable());
+            timeline.setBufferedPosition(surface!=null?position:player.getBufferedPosition());
+            timeline.setEnabled(surface!=null?length>0:engine.gestureSeekable());
         }
-        if(isShown() && getWindowVisibility()==VISIBLE)postDelayed(tick,400);
+        if(surface==null && isShown() && getWindowVisibility()==VISIBLE)postDelayed(tick,400);
     }
 
     void show() {
-        if(player==null)return;
+        if(player==null && surface==null)return;
         showing=true;
         top.setVisibility(locked?GONE:VISIBLE);
         bottom.setVisibility(locked?GONE:VISIBLE);
@@ -364,7 +392,7 @@ final class PlayerControls extends FrameLayout {
     private void setup(LinearLayout row,View v,Runnable click) {
         v.setBackground(ripple(0));
         v.setFocusable(true);
-        v.setOnClickListener(ignored->{if(player!=null)click.run();});
+        v.setOnClickListener(ignored->{if(player!=null || surface!=null && surface.active())click.run();});
         if(row!=null)row.addView(v,new LinearLayout.LayoutParams(dp(48),dp(48)));
     }
     private RippleDrawable ripple(int fill) {
