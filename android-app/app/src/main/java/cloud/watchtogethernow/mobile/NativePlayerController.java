@@ -138,7 +138,8 @@ final class NativePlayerController {
     void setEnhancement(int which) {
         enhancement=which;
         displayPrefs.edit().putString("enhancement",AnimeEnhancement.MODES[which]).apply();
-        if(player!=null && !directOutput)applyEnhancement(player);
+        if(player==null)return;
+        if(!directOutput)applyEnhancement(player);
         else if(directOutput && which!=0)listener.onStatus("当前设备已回退到原画，将在下一集重试增强");
     }
     private int effectRevision;

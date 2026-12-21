@@ -4,6 +4,33 @@ import static org.junit.Assert.*;
 import org.junit.Test;
 
 public class PlaybackPreparationTest {
+    @Test public void compatiblePlaybackStillAcceptsLateMediaButOnlyForThisDocument(){
+        PlaybackPreparation p=new PlaybackPreparation();
+        p.start(100);p.stop();p.assist(8,5000);
+        assertFalse(p.active(7000));
+        assertFalse(p.assisting(8,100000));
+        assertTrue(p.wantsReturn(8));
+        assertFalse(p.advancing(8,"manifest",true,95));
+        assertFalse(p.advancing(8,"manifest",true,95));
+        assertTrue(p.advancing(8,"manifest",true,97));
+        assertFalse(p.advancing(9,"manifest",true,98));
+        p.cancelAssist();
+        assertFalse(p.wantsReturn(8));
+        assertFalse(p.advancing(8,"manifest",true,99));
+    }
+    @Test public void pausedPreloadSeekAndChangedPlayerNeedFreshProgress(){
+        PlaybackPreparation p=new PlaybackPreparation();p.assist(2,0);
+        assertFalse(p.advancing(2,"intro",true,16));
+        assertFalse(p.advancing(2,"main",true,20));
+        assertFalse(p.advancing(2,"main",true,10));
+        assertFalse(p.advancing(2,"main",false,11));
+        assertFalse(p.advancing(2,"main",true,12));
+        assertTrue(p.advancing(2,"main",true,13));
+        p.resetSample();
+        assertFalse(p.advancing(2,"main",true,15));
+        p.start(30000);
+        assertFalse(p.advancing(2,"main",true,16));
+    }
     @Test public void automaticallyAssistOnlyAfterScanningAndNeverStealAnActiveHandoff(){
         PlaybackPreparation p=new PlaybackPreparation();
         p.start(0);p.advance(PlaybackPreparation.CONFIRM,300);

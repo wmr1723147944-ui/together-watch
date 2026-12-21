@@ -61,7 +61,7 @@ final class PlayerPanel {
             settings(layout);
         });
         option("片源清晰度",false,this::quality);
-        if(!layout.enhancement)option("本机画质增强  ·  "+AnimeEnhancement.LABELS[engine.enhancement()].split(" · ")[0],false,this::enhancement);
+        option("本机画质增强  ·  "+AnimeEnhancement.LABELS[engine.enhancement()].split(" · ")[0],false,this::enhancement);
         if(fullscreen)option("画面比例  ·  "+(crop()?"铺满裁边":"完整显示"),false,this::fit);
         if(!layout.speed)option("房间倍速",false,this::speed);
         if(!layout.composer)option("发一条弹幕",false,this::compose);

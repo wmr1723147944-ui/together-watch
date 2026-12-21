@@ -133,6 +133,26 @@ async function run(){
     let timing;
     await until('room receives a timing sample',async()=>{timing=await js(sample);return timing?.active && timing.ready;});
     assert.ok(!JSON.stringify(timing).includes('blob:'));
+    const picture=asset('android-app/app/src/main/assets/web-picture.js');
+    assert.equal(await js(picture+'("quality")'),true);
+    assert.match(await js('getComputedStyle(document.querySelector("iframe")).filter'),/contrast/);
+    await js(picture+'("off")');
+    assert.equal(await js('getComputedStyle(document.querySelector("iframe")).filter'),'none');
+    // Android keeps probing after a blob surface was adopted. Only a manifest
+    // bound to this exact playing video can supply a fresh handoff sample.
+    const live='if(window.__twSurface?.valid()){'+probe+'}else{null;}';
+    await child('window.hls={media:document.querySelector("video"),url:"https://www.pkavi.com/live.m3u8"};true');
+    let first;
+    await until('late bound manifest after compatibility playback',async()=>{
+        const row=(await js(live))?.candidates[0];
+        if(!row?.active || !row.attached || row.mime!=='application/x-mpegURL')return false;
+        first=row;return true;
+    });
+    await until('the same manifest is advancing',async()=>{
+        const row=(await js(live))?.candidates[0];
+        return row?.url===first.url && row.salt===first.salt && row.position>first.position && row.frameSample>first.frameSample;
+    });
+    await child('delete window.hls');
     const bar='document.querySelector("[data-tw-playback-bar]")?.shadowRoot.querySelector("div")';
     await js('window.__twSurface.fullscreen(true)');
     await until('Android embedded controls',()=>child(bar+'?.offsetHeight>0'));

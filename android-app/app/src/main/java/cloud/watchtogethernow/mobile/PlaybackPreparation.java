@@ -32,8 +32,21 @@ final class PlaybackPreparation {
     boolean shouldAssist(long now,boolean decoderPending){
         return active(now) && assistedPage<0 && needsHelp(now) && (!decoderPending || now-scanStarted>=14000);
     }
-    void assist(int page,long now){assistedPage=page;assistUntil=now+90000;}
-    void cancelAssist(){assistedPage=-1;}
-    boolean assisting(int page,long now){return page>=0 && assistedPage==page && now<assistUntil;}
+    // The fast polling window may expire before a site attaches its manifest.
+    // Keep the intent scoped to this document, never to the next episode.
+    private String playingUrl="";
+    private double playingPosition;
+    void assist(int page,long now){cancelAssist();assistedPage=page;assistUntil=now+90000;}
+    void cancelAssist(){assistedPage=-1;resetSample();}
+    boolean wantsReturn(int page){return page>=0 && assistedPage==page;}
+    boolean assisting(int page,long now){return wantsReturn(page) && now<assistUntil;}
+    void resetSample(){playingUrl="";playingPosition=0;}
+    boolean advancing(int page,String url,boolean playing,double position){
+        if(!wantsReturn(page))return false;
+        if(!playing || url.isEmpty() || !Double.isFinite(position) || position<=0){resetSample();return false;}
+        boolean advanced=url.equals(playingUrl) && position>playingPosition;
+        playingUrl=url;playingPosition=position;
+        return advanced;
+    }
     void stop(){cancelAssist();deadline=0;}
 }

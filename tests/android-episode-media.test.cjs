@@ -3,6 +3,31 @@ const assert=require('node:assert/strict');
 const fs=require('node:fs'),vm=require('node:vm');
 const adapters=require('../static/js/catalog-adapters.js');
 const guard=fs.readFileSync('android-app/app/src/main/assets/episode-media-guard.js','utf8');
+test('an already playing compatibility surface can expose its own HLS manifest late without reloading',()=>{
+    const scan=fs.readFileSync('android-app/app/src/main/assets/media-discovery.js','utf8');
+    const binding=fs.readFileSync('desktop-app/src/media-bindings.js','utf8');
+    let time=0,valid=true;
+    const window={__twSurface:{valid:()=>valid},TogetherWatchCatalogAdapters:{historyContext:()=>({program:target})}};
+    const document={defaultView:window,querySelectorAll:q=>q==='video'?[video]:[]};
+    const video={currentSrc:'blob:https://www.kanju.ai/five',readyState:4,videoWidth:1080,currentTime:9,duration:1260,
+        paused:false,ownerDocument:document,getBoundingClientRect:()=>({width:640,height:360}),querySelectorAll:()=>[]};
+    const context=vm.createContext({window,document,URL,target,location:new URL('https://www.kanju.ai/player/drama'),
+        Date:{now:()=>time},performance:{getEntriesByType:()=>[{name:'https://cdn.example/promo.m3u8'}]}});
+    const probe=()=>vm.runInContext('if(window.__twSurface?.valid()){'+guard+
+        ';window.__twEpisodeMediaGuard.read(target,function(){'+binding+';return (\n'+scan+'\n);})}else{null;}',context);
+    probe();time=2400;
+    assert.equal(probe().surfaceReady,true);
+    time=92000;video.currentTime=101;
+    assert.equal(probe().candidates.length,0);
+    window.hls={media:video,url:'https://cdn.example/feature.m3u8'};
+    assert.equal(probe().episodeSettled,false);
+    time+=2500;video.currentTime=103.5;
+    assert.equal(probe().candidates[0].url,window.hls.url);
+    time+=2500;video.currentTime=106;
+    const row=probe().candidates[0];
+    assert.ok(row.active && row.attached);assert.equal(row.position,106);
+    valid=false;assert.equal(probe(),null);
+});
 const target={source:'kanju',item:'drama',episode:'ep-five'};
 const candidate=(url='https://cdn.example/episode5.mp4',extra={})=>({url,visible:true,attached:true,duration:2700,...extra});
 function harness(){
