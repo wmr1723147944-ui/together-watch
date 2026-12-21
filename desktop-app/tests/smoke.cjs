@@ -186,6 +186,9 @@ socketio.run(app, host='127.0.0.1', port=${port}, debug=False, allow_unsafe_werk
         if(process.env.TW_SMOKE_INLINE_ONLY==='1'){
             await require('./inline-smoke.cjs').run({createDesktop,server,until});return;
         }
+        if(process.env.TW_SMOKE_RESCUE_ONLY==='1'){
+            await require('./playback-rescue-smoke.cjs').run({createDesktop,server,until});return;
+        }
         if (process.env.TW_SMOKE_XINGCHEN_ONLY === '1') {
             await require('./xingchen-smoke.cjs').run({createDesktop,server,until});return;
         }

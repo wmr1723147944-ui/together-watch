@@ -58,6 +58,7 @@ final class EpisodePickerController {
     private EpisodeStepAttempt attempt;
     private boolean failed;
     private Consumer<ProgramPolicy.Selection> guestChoice;
+    private String fallbackRequest;
     private FrameLayout backgroundHost;
     private TextView loading;
     private final PickerLoadState loadState=new PickerLoadState();
@@ -89,13 +90,18 @@ final class EpisodePickerController {
         }catch(java.io.IOException ignored){}
     }
     boolean isOpen(){return dialog!=null && backgroundHost==null;}
+    boolean findingReplacement(){return backgroundHost!=null && fallbackRequest!=null;}
     private boolean live(int epoch){return epoch==generation && dialog!=null && page!=null && !failed;}
     static boolean supported(ProgramPolicy.Selection p){return p!=null && p.exact() && p.source.matches("cupfox|yhdmoe|huarw|kanju|pkavi|233dm|xingchen");}
     void show(ProgramPolicy.Selection program) {show(program,null,false);}
     void guest(ProgramPolicy.Selection program,boolean automatic,Consumer<ProgramPolicy.Selection> onLocal){
+        guest(program,automatic,null,onLocal);
+    }
+    void guest(ProgramPolicy.Selection program,boolean automatic,String fallback,Consumer<ProgramPolicy.Selection> onLocal){
         if(!supported(program) || isOpen())return;
         close();
         guestChoice=onLocal;
+        fallbackRequest=fallback;
         show(program,null,false,automatic);
     }
     private void show(ProgramPolicy.Selection program,Step step,boolean freshDirectory) {
@@ -203,7 +209,7 @@ final class EpisodePickerController {
         });
         if(automatic){
             page.loadUrl(origin+PickerAssets.ENTRY);
-            handler.postDelayed(()->{if(live(epoch))close();},6000);
+            handler.postDelayed(()->{if(live(epoch))close();},fallbackRequest==null?6000:12500);
             handler.post(()->autoRoute(epoch));
             return;
         }
@@ -222,8 +228,9 @@ final class EpisodePickerController {
         if(!documentState.canProbe() || !CatalogMetadataPolicy.catalogue(page.getUrl(),origin)){
             handler.postDelayed(()->autoRoute(epoch),160);return;
         }
+        String request=fallbackRequest==null?"nav.guestAuto("+pickerProgram()+")":fallbackRequest;
         String js="(()=>{const nav=window.TogetherWatchCatalogNavigation;if(!window.__twMetadataQueue||!nav?.guestAuto)return null;"
-            +"if(!window.__twAutoStarted){window.__twAutoStarted=true;nav.guestAuto("+pickerProgram()+").then(p=>window.__twAutoPath=p,()=>window.__twAutoPath='');}"
+            +"if(!window.__twAutoStarted){window.__twAutoStarted=true;"+request+".then(p=>window.__twAutoPath=p,()=>window.__twAutoPath='');}"
             +"return window.__twAutoPath??null;})()";
         evaluate(epoch,js,raw->{
             if(!live(epoch))return;
@@ -369,7 +376,7 @@ final class EpisodePickerController {
         ++generation;handler.removeCallbacksAndMessages(null);
         if(metadata!=null){metadata.close();metadata=null;}
         Dialog old=dialog;dialog=null;
-        guestChoice=null;
+        guestChoice=null;fallbackRequest=null;
         if(backgroundHost!=null){
             if(backgroundHost.getParent() instanceof android.view.ViewGroup)((android.view.ViewGroup)backgroundHost.getParent()).removeView(backgroundHost);
             backgroundHost.removeAllViews();backgroundHost=null;

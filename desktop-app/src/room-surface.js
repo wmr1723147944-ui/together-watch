@@ -91,9 +91,9 @@
 
     // Some pages replace the pending stream while the hidden view is loading.
     // Allow one fresh attempt after an interrupted load, never after a denial.
-    let primed=false,interrupted=false;
+    let primed='',interrupted=false;
     function startWaitingVideo(revealed){
-        if((primed && !(revealed && interrupted)) || surface || window.__twMediaHold ||
+        if(surface || window.__twMediaHold ||
             (revealed && window.navigator?.userActivation?.hasBeenActive) || blocked() || framesInLayout().length)return false;
         const videos=Array.from(document.querySelectorAll('video')).filter(large);
         const v=videos[0];
@@ -103,11 +103,12 @@
         const sources=v.querySelectorAll('source[src]');
         const src=v.currentSrc || v.src || (sources.length===1 && sources[0].src);
         if(!src || !/^(blob:)?https:\/\//i.test(src))return false;
+        if(primed===src && !(revealed && interrupted))return false;
         try {
             const url=new URL(src.replace(/^blob:/,''));
             if(url.username || url.password || excluded.test(url.hostname))return false;
-            primed=true;interrupted=false;
-            v.play().catch(e=>{interrupted=!revealed && e?.name==='AbortError';});
+            primed=src;interrupted=false;
+            v.play().catch(e=>{if(primed===src)interrupted=!revealed && e?.name==='AbortError';});
             return true;
         } catch {return false;}
     }

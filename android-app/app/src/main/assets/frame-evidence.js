@@ -27,7 +27,7 @@
                 if (u.protocol!=='https:' || u.username || u.password || excluded.test(u.hostname)) return;
                 const bytes=await crypto.subtle.digest('SHA-256',new TextEncoder().encode(e.data.salt+u.href));
                 const hash=Array.from(new Uint8Array(bytes),x=>x.toString(16).padStart(2,'0')).join('');
-                response={hash,position,duration,hls:mime==='application/x-mpegURL',short:duration<120,
+                response={hash,position,duration,hls:mime==='application/x-mpegURL',short:duration<120,decoded:rows[0].decoded===true,
                     active:rows[0].active===true,progressive:rows[0].confirmed && rows[0].progressive===true};
             } catch (_) { /* Unsupported players stay in their own page. */ }
             finally { port.postMessage(response);port.close(); }
@@ -66,7 +66,7 @@
                 if (record.pending!==port || records.get(frame)!==record || frame.src!==record.src) return;
                 record.pending=null;
                 if(!data || performance.now()-now>1800){record.result=null;return;}
-                record.result={hash:data.hash,position:data.position,duration:data.duration,hls:data.hls,
+                record.result={hash:data.hash,position:data.position,duration:data.duration,hls:data.hls,decoded:data.decoded===true,
                     active:data.active===true,progressive:data.progressive===true,
                     short:data.short===true,protectedVideo:data.protectedVideo===true,salt:record.salt,at:now,received:performance.now()};
             };

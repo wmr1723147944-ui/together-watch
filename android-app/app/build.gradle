@@ -16,8 +16,8 @@ android {
         applicationId "cloud.watchtogethernow.mobile"
         minSdk 26
         targetSdk 36
-        versionCode 83
-        versionName "0.3.78"
+        versionCode 84
+        versionName "0.3.79"
 
         buildConfigField "String", "SERVER_ORIGIN", '"https://watchtogethernow.cloud"'
         buildConfigField "String", "LEGAL_NOTICE_VERSION", '"2026-07-28"'
@@ -42,7 +42,7 @@ android {
 
 // Package the same reviewed player timing/episode rules used on Windows.
 def sharedPlayerAssets = tasks.register('prepareSharedPlayerAssets', Sync) {
-    from(rootProject.file('../desktop-app/src')) { include 'peer-index.js' }
+    from(rootProject.file('../desktop-app/src')) { include 'peer-index.js', 'line-rescue.js', 'source-fallback.js' }
     into layout.buildDirectory.dir('generated/sharedPlayerAssets')
     from(rootProject.file('../desktop-app/src')) { include 'player-agent.js', 'danmaku-overlay.js', 'media-handoff.js', 'media-bindings.js', 'room-surface.js', 'verification-choice.js' }
     from(rootProject.file('../static/js')) { include 'catalog-adapters.js' }

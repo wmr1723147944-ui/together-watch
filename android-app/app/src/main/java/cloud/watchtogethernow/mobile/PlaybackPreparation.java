@@ -43,6 +43,9 @@ final class PlaybackPreparation {
     void resetSample(){playingUrl="";playingPosition=0;}
     boolean advancing(int page,String url,boolean playing,double position){
         if(!wantsReturn(page))return false;
+        return observe(url,playing,position);
+    }
+    boolean observe(String url,boolean playing,double position){
         if(!playing || url.isEmpty() || !Double.isFinite(position) || position<=0){resetSample();return false;}
         boolean advanced=url.equals(playingUrl) && position>playingPosition;
         playingUrl=url;playingPosition=position;
