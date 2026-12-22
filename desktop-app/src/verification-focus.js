@@ -26,7 +26,8 @@
         'input[name*="verify" i]', 'input[id*="verify" i]', 'input[placeholder*="验证码"]',
         'input[placeholder*="校验码"]', 'input[type="password"]', 'input.mac_verify'
     ].join(',');
-    const panel = '#challenge-form, #challenge-stage, #verify-box, .verify-box, .captcha-box, .captcha-panel, .mac_msg_jump, .mac_verify_box, .verify-form';
+    const jump = '.mx-mac_msg_jump, .mac_msg_jump';
+    const panel = jump + ', #challenge-form, #challenge-stage, #verify-box, .verify-box, .captcha-box, .captcha-panel, .mac_verify_box, .verify-form';
     const modal = 'dialog[open], [role="dialog"], [aria-modal="true"], .layui-layer, .modal.show';
     const advert = '.ad, .ads, .ad-banner, .ad-container, .advertisement, [data-ad-slot], ins.adsbygoogle, iframe[src*="doubleclick.net/"]';
     const visible = node => {
@@ -38,13 +39,28 @@
         return true;
     };
     const challengePage = /安全验证|人机验证|安全检查|访问验证|验证码|just a moment|security check/i.test(document.title);
+    const action = '.verify_submit, .btnverify, [data-action="verify"]';
     const candidates = [field, '#challenge-form'];
     if (challengePage) candidates.push('input[type="number"], input[type="tel"], input[inputmode="numeric"], input[name="code" i], input#code');
     const roots = new Set();
     const fields = [...document.querySelectorAll(candidates.join(','))].filter(visible);
+    // Some sites use a div with only a verification button. Others show a
+    // status screen first, then insert the challenge into the same wrapper.
+    if (challengePage) {
+        for (const box of document.querySelectorAll(jump)) {
+            if (visible(box) && [...box.querySelectorAll(action)].some(visible)) roots.add(box);
+        }
+    }
+    // The provider footer may be a sibling, not part of the wrapper.
+    const diagnostic = '.ray-id, #ray-id';
+    if ((challengePage || /请稍候|attention required/i.test(document.title)) && document.querySelector(diagnostic)) {
+        for (const box of document.querySelectorAll('.main-wrapper, #main-wrapper')) {
+            if (visible(box) && box.querySelector('.main-content, #main-content')) roots.add(box);
+        }
+    }
     // A separate slider/iframe can appear after the form opens. It is not a
     // second form, and must remain visible without unmasking the rest of the site.
-    const targets = fields.length ? fields : [...document.querySelectorAll(widget)].filter(visible);
+    const targets = fields.length || roots.size ? fields : [...document.querySelectorAll(widget)].filter(visible);
     for (const node of targets) {
         // Prefer the entire dialog/form, including labels, refresh and submit.
         // Never isolate an individual input whose other controls are unknown.
@@ -59,7 +75,7 @@
 
     // Keep separate error messages, confirm/refresh controls and challenge
     // popups (some providers mount a second iframe directly under body).
-    const keep = [modal, widget, field, '[role="alert"]', '[aria-live]', 'button[form]', 'input[form]',
+    const keep = [modal, widget, field, action, diagnostic, '[role="alert"]', '[aria-live]', 'button[form]', 'input[form]',
         'img[src*="captcha" i]', 'img[src*="verify" i]', '.mac_verify_img', '[aria-describedby]', '.error', '.help-block'].join(',');
     const descriptions = new Set();
     for (const el of [root, ...root.querySelectorAll('[aria-labelledby], [aria-describedby]')]) {
@@ -80,8 +96,10 @@
             away.add(sibling);
         }
     }
-    for (const el of root.querySelectorAll(advert)) {
-        if (!protects(el) && !el.querySelector('input, button, label')) away.add(el);
+    // An otherwise neutral sibling can enclose an ad iframe. Hide only the
+    // identified slot, never an ancestor of the verification panel.
+    for (const el of document.body.querySelectorAll(advert)) {
+        if (!el.contains(root) && !protects(el) && !el.querySelector('input, button, label')) away.add(el);
     }
     restoreUnused();
     for (const el of away) {
